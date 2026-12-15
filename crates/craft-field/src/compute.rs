@@ -1,4 +1,4 @@
-//! Host-owned, one-pass RGBA8 shader for a fully selected rectangle. No shader text comes from packages.
+//! Host-owned, one-pass RGBA8 shader for a selected rectangle. No shader text comes from packages.
 
 use crate::{Field, MAX_NODES, Node};
 use std::fmt::Write;
@@ -34,7 +34,7 @@ impl ComputePlan {
 
 impl Field {
     /// Return None for a valid graph needing the CPU. Always validate work before lowering.
-    /// Use only with straight RGBA8 and neutral input gains, without brush or selection blending.
+    /// Use straight RGBA8 and neutral gains. Bind selection and brush bytes together at binding 4.
     pub fn rgba8_compute(&self, width: usize, height: usize) -> Result<Option<ComputePlan>, &'static str> {
         let info = self.admitted(width, height)?;
         if width * height > Self::MAX_REFERENCE_PIXELS || self.uses_time() || self.uses_meter() || self.has_outputs() {
@@ -54,7 +54,10 @@ fn shade(@builtin(global_invocation_id) id: vec3u) {
     if (any(id.xy >= dims)) { return; }
     let i = id.y*dims.x + id.x;
     let original = unpack4x8unorm(src[i]);
-    if (original.a == 0.0) { dst[i] = src[i]; return; }
+    let selection = weights[i] & 255u;
+    let brush = (weights[i] >> 8u) & 255u;
+    let mask = (selection*brush + 127u) / 255u;
+    if (original.a == 0.0 || mask == 0u) { dst[i] = src[i]; return; }
     let center = vec2f(id.xy)+vec2f(0.5);
     let size = vec2f(dims);
 "#,
@@ -73,6 +76,9 @@ fn shade(@builtin(global_invocation_id) id: vec3u) {
             use Node::*;
             let expr = match node {
                 Source | Original => "original.rgb".into(),
+                Coverage => "vec3f(f32(selection)/255.0,f32(brush)/255.0,original.a)".into(),
+                Offset(a) => format!("displace(vec2i(id.xy),original.rgb,v{a}.xy)"),
+                Slope => "gradient(vec2i(id.xy),original.rgb)".into(),
                 Reference => "mix(original.rgb,other.rgb,vec3f(other.a))".into(),
                 RefAlpha => "vec3f(other.a)".into(),
                 Position => "vec3f((2.0*center-size)*vec2f(1.0,-1.0)/min(size.x,size.y),0.0)".into(),
@@ -108,13 +114,24 @@ fn shade(@builtin(global_invocation_id) id: vec3u) {
                 Length(a) => format!("vec3f(length(v{a}))"),
                 Normalize(a) => format!("unit_vector(v{a})"),
                 Distance(a, b) => format!("vec3f(distance(v{a},v{b}))"),
+                BoxDistance(a, b) => format!("vec3f(box_range(v{a},v{b}))"),
+                Segment(a, b, c) => format!("vec3f(line_range(v{a},v{b},v{c}))"),
+                Diffuse(a, b) => format!("vec3f(saturate(dot(unit_vector(v{a}),unit_vector(v{b}))))"),
+                Reflect(a, b) => format!("reflect(v{a},unit_vector(v{b}))"),
+                Spin(a, b, c) => format!("spin(v{a},v{b},v{c}.x)"),
+                Hash(a) => format!("vec3f(cell_hash(vec3i(floor(v{a}))))"),
+                Noise(a) => format!("vec3f(value_noise(v{a}))"),
                 Rotate(a, b) => format!("turn(v{a},v{b}.x)"),
                 _ => return Ok(None),
             };
             writeln!(&mut source, "    let v{index} = clamp({expr},vec3f(-65536.0),vec3f(65536.0));").map_err(|_| "Cannot lower graph.")?;
         }
-        writeln!(&mut source, "    dst[i] = pack4x8unorm(vec4f(saturate(v{}),original.a));\n}}", self.nodes.len() - 1)
-            .map_err(|_| "Cannot close shader.")?;
+        writeln!(
+            &mut source,
+            "    dst[i] = pack4x8unorm(vec4f(original.rgb+(saturate(v{})-original.rgb)*(f32(mask)/255.0),original.a));\n}}",
+            self.nodes.len() - 1
+        )
+        .map_err(|_| "Cannot close shader.")?;
         Ok(Some(ComputePlan { code: source, uniforms, size, reference }))
     }
 }

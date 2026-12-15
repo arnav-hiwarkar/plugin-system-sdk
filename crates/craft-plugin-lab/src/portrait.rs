@@ -98,6 +98,8 @@ pub struct Pass {
 
 /// The editor can display the small preview and adopt the exact retained output on Apply.
 pub struct Output {
+    /// True only when this retained image came from a successful accelerated dispatch.
+    pub accelerated: bool,
     pub rgb: Vec<[u8; 3]>,
     pub touched: usize,
     pub changed: usize,
@@ -138,7 +140,21 @@ struct LowBand {
     pixels: Vec<[u8; 3]>,
 }
 
+/// Borrowed native inputs for one admitted request. No handles or document access.
+pub struct PixelInputs<'a> {
+    pub source: &'a [[u8; 4]],
+    pub selection: &'a [u8],
+    pub brush: Option<&'a [u8]>,
+    pub reference: Option<&'a [[u8; 4]]>,
+}
+
+/// A trusted host backend. Return masked straight RGBA8 or None to defer to the CPU.
+pub trait PixelAccelerator {
+    fn preview(&self, plan: &craft_field::ComputePlan, pixels: PixelInputs<'_>, cancelled: &dyn Fn() -> bool) -> Option<Vec<u8>>;
+}
+
 struct Input<'a> {
+    accelerator: Option<&'a dyn PixelAccelerator>,
     width: usize,
     source: &'a [[u8; 4]],
     mask: &'a [u8],
@@ -205,9 +221,22 @@ impl Selection {
         grade: Option<&craft_field::grade::Grade>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Output, &'static str> {
+        self.render_using(pass, paint, grade, None, cancelled)
+    }
+
+    /// Opt into a host backend for this preview only. Apply uses the retained RGB from either path.
+    pub fn render_using(
+        &mut self,
+        pass: &Pass,
+        paint: Option<&craft_brush_pack::Mask>,
+        grade: Option<&craft_field::grade::Grade>,
+        accelerator: Option<&dyn PixelAccelerator>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Output, &'static str> {
         let reuse = self.reusable();
         pass.evaluate(
             Input {
+                accelerator,
                 width: self.width,
                 source: &self.pixels,
                 mask: &self.coverage,
@@ -267,7 +296,7 @@ impl Pass {
         grade: Option<&craft_field::grade::Grade>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Output, &'static str> {
-        self.evaluate(Input { width, source, mask, reference: None, low: None }, paint, grade, cancelled)
+        self.evaluate(Input { accelerator: None, width, source, mask, reference: None, low: None }, paint, grade, cancelled)
     }
 
     fn evaluate(
@@ -277,7 +306,7 @@ impl Pass {
         grade: Option<&craft_field::grade::Grade>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Output, &'static str> {
-        let Input { width, source, mask, reference, low: cache } = input;
+        let Input { accelerator, width, source, mask, reference, low: cache } = input;
         if reference.is_some() != self.field.as_ref().is_some_and(craft_field::Field::uses_reference) {
             return Err("Supply the reference layer requested at review.");
         }
@@ -296,8 +325,22 @@ impl Pass {
         if cancelled() {
             return Err("Preview cancelled.");
         }
-        let mut kernel = self.field.as_ref().map(|f| f.prepare_portrait(width, height)).transpose()?;
-        let source_needed = kernel.as_ref().is_none_or(|k| k.needs_source());
+        let result = if let (Some(backend), Some(field)) = (accelerator, &self.field)
+            && self.detail_gain == 1.0
+            && self.tone_gain == 1.0
+            && let Some(plan) = field.rgba8_compute(width, height)?
+        {
+            let pixels = PixelInputs { source, selection: mask, brush: paint.map(|m| m.data()), reference };
+            backend.preview(&plan, pixels, &cancelled).filter(|b| b.len() == plan.byte_len())
+        } else {
+            None
+        };
+        if cancelled() {
+            return Err("Preview cancelled.");
+        }
+        let accelerated = result.is_some();
+        let mut kernel = self.field.as_ref().filter(|_| !accelerated).map(|f| f.prepare_portrait(width, height)).transpose()?;
+        let source_needed = !accelerated && kernel.as_ref().is_none_or(|k| k.needs_source());
         let low_needed = (self.detail_gain != self.tone_gain && source_needed) || kernel.as_ref().is_some_and(|k| k.needs_mean());
         let selected_only = self.field.as_ref().is_some_and(craft_field::Field::uses_raster);
         let read = |i: usize| {
@@ -351,7 +394,10 @@ impl Pass {
                     original
                 } else {
                     touched += 1;
-                    if let Some(grade) = grade {
+                    if let Some(bytes) = &result {
+                        let i = 4 * (start + x);
+                        [bytes[i], bytes[i + 1], bytes[i + 2]]
+                    } else if let Some(grade) = grade {
                         let color = grade.rgb8(original);
                         if m == 255 {
                             color
@@ -419,7 +465,10 @@ impl Pass {
         if touched == 0 {
             return Err("The mask covers no visible pixels.");
         }
-        Ok(Output { rgb, touched, changed, peak, spans, size, thumbnail, before })
+        if cancelled() {
+            return Err("Preview cancelled.");
+        }
+        Ok(Output { accelerated, rgb, touched, changed, peak, spans, size, thumbnail, before })
     }
 }
 
