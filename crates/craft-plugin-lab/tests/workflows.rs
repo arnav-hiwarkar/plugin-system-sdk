@@ -1,0 +1,122 @@
+use craft_plugin_lab::{
+    beacon,
+    dialogue::{self, Angle, Cut, WINDOW, propose},
+    mend,
+};
+
+#[test]
+fn moving_peak_and_changing_coverage_control_even_the_halo() {
+    let mut prior = (6, 9);
+    for x in [6, 11, 16] {
+        let mut frame = vec![[0.0, 0.0, 0.0, 1.0]; 40 * 20];
+        let i = 9 * 40 + x;
+        frame[i] = [1.0; 4];
+        frame[39] = [8.0, 8.0, 8.0, 1.0];
+        let mut mask = vec![0; frame.len()];
+        mask[i] = 255;
+        mask[i + 6] = 128;
+        let result = beacon::follow(40, &frame, &mask, prior).unwrap();
+        assert_eq!(result, beacon::follow(40, &frame, &mask, prior).unwrap());
+        assert_eq!(result.center, (x, 9));
+        assert!(result.pixels[i][0] > frame[i][0]);
+        let full = beacon::follow(40, &frame, &vec![255; frame.len()], prior).unwrap();
+        assert!(full.pixels[i + 6][0] > 0.0);
+        assert_eq!(result.pixels[i + 6][0], full.pixels[i + 6][0] * (128.0 / 255.0));
+        for j in 0..mask.len() {
+            if mask[j] == 0 {
+                assert_eq!(result.pixels[j], frame[j]);
+            }
+        }
+        prior = result.center;
+    }
+}
+
+#[test]
+fn lost_and_invalid_frames_refuse() {
+    let frame = [[0.0, 0.0, 0.0, 1.0]; 9];
+    assert_eq!(beacon::follow(3, &frame, &[255; 9], (0, 0)), Err(beacon::Refusal::Lost));
+    assert_eq!(beacon::follow(3, &frame, &[], (0, 0)), Err(beacon::Refusal::Layout));
+    assert_eq!(beacon::follow(3, &[[f32::NAN; 4]; 9], &[0; 9], (0, 0)), Err(beacon::Refusal::InvalidColor));
+}
+
+#[test]
+fn interruptions_reset_evidence_and_short_shots_are_suppressed() {
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    for c in b"RRTR RRRTLLLLRRRRRLLLLL" {
+        for i in 0..WINDOW {
+            let wave = if i % 2 == 0 { i16::MIN } else { i16::MAX };
+            left.push(if matches!(c, b'L' | b'T') { wave } else { 0 });
+            right.push(if matches!(c, b'R' | b'T') { wave } else { 0 });
+        }
+    }
+    let mix: Vec<_> = (0..left.len()).map(|i| i as i16).collect();
+    let plan = propose(&left, &right, &mix).unwrap();
+    assert!(std::ptr::eq(plan.master, mix.as_slice()));
+    assert_eq!(
+        plan.video,
+        [
+            Cut { sample: 0, angle: Angle::Left },
+            Cut { sample: 8 * WINDOW, angle: Angle::Right },
+            Cut { sample: 13 * WINDOW, angle: Angle::Left },
+            Cut { sample: 18 * WINDOW, angle: Angle::Right }
+        ]
+    );
+    assert_eq!(plan, propose(&left, &right, &mix).unwrap());
+    assert_eq!(propose(&left, &right, &mix[1..]), Err(dialogue::Refusal::Sync));
+    assert_eq!(propose(&[], &[], &[]), Err(dialogue::Refusal::Duration));
+}
+
+#[test]
+fn texture_match_ignores_all_damage_and_preserves_every_other_byte() {
+    let clean: Vec<_> = (0..32 * 18).map(|i| [(i % 4 * 40) as u8, (i / 32 * 9) as u8, 55]).collect();
+    let damaged: Vec<_> = (0..clean.len()).map(|i| i % 32 == 16 || i % 32 == 12).collect();
+    let selected: Vec<_> = (0..clean.len()).map(|i| i % 32 >= 14 && (2..16).contains(&(i / 32))).collect();
+    let mut scan = clean.clone();
+    for (p, &bad) in scan.iter_mut().zip(&damaged) {
+        if bad {
+            *p = [255; 3];
+        }
+    }
+    let output = mend::repair(32, &scan, &damaged, &selected).unwrap();
+    for i in 0..clean.len() {
+        assert_eq!(output[i], if selected[i] { clean[i] } else { scan[i] });
+    }
+    assert_eq!(output, mend::repair(32, &scan, &damaged, &selected).unwrap());
+}
+
+#[test]
+fn refuses_unrecoverable_or_excessive_damage() {
+    assert_eq!(mend::repair(3, &[[0; 3]; 9], &[true; 9], &[true; 9]), Err(mend::Refusal::NoDonor(0)));
+    assert_eq!(mend::repair(65, &[[0; 3]; 4225], &[true; 4225], &[true; 4225]), Err(mend::Refusal::TooMuchDamage));
+}
+
+#[test]
+fn early_lead_waits_for_hold_and_a_late_tie_breaks_the_return_streak() {
+    let mut left = vec![0; WINDOW * 16];
+    let mut right = vec![2000; WINDOW * 16];
+    left[5 * WINDOW..].fill(2000);
+    right[5 * WINDOW..].fill(0);
+    right[7 * WINDOW..8 * WINDOW].fill(2000);
+    let mix = vec![300; left.len()];
+    let plan = propose(&left, &right, &mix).unwrap();
+    assert_eq!(
+        plan.video,
+        [Cut { sample: 0, angle: Angle::Left }, Cut { sample: 5 * WINDOW, angle: Angle::Right }, Cut { sample: 11 * WINDOW, angle: Angle::Left }]
+    );
+    let end = WINDOW * 15;
+    assert_eq!(propose(&left[..end], &right[..end], &mix[..end]).unwrap().video, plan.video[..2]);
+}
+
+#[test]
+fn only_clean_full_patches_can_supply_an_edge_pixel() {
+    let mut scan = [[30, 60, 90]; 25];
+    scan[0] = [0; 3];
+    let mut damage = [false; 25];
+    damage[0] = true;
+    let mut selected = [false; 25];
+    selected[0] = true;
+    assert_eq!(mend::repair(5, &scan, &damage, &selected).unwrap()[0], [30, 60, 90]);
+    damage[12] = true;
+    assert_eq!(mend::repair(5, &scan, &damage, &selected), Err(mend::Refusal::NoDonor(0)));
+}

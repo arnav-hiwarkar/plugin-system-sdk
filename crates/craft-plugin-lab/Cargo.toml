@@ -1,0 +1,13 @@
+[package]
+name = "craft-plugin-lab"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+craft-glow-host = { path = "../craft-glow-host" }
