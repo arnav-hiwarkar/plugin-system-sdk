@@ -432,6 +432,25 @@ impl Studio {
         }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
+            let operation = self.draft.settings.operation();
+            if craft_plugin_review::GradientInput::Automatic.supports(operation) {
+                let path = matches!(operation, Reference::Beacon | Reference::Formation);
+                let available = !path || self.draft.program.is_some() || self.draft.field.is_some();
+                if ui
+                    .add_enabled(available, egui::Button::new("Edit gradient"))
+                    .on_disabled_hover_text("Draw a path first or choose Pendulum or Bridge.")
+                    .on_hover_text(if path { "Change tint along the current path." } else { "Map input brightness to a color strip." })
+                    .clicked()
+                {
+                    match crate::blocks::Workspace::gradient(&self.draft) {
+                        Ok(workspace) => {
+                            self.notice = None;
+                            self.blocks = Some(workspace);
+                        }
+                        Err(e) => self.notice = Some(Err(e)),
+                    }
+                }
+            }
             if craft_plugin_review::Cubic::starter(self.draft.settings.operation()).is_some()
                 && ui.button("Draw curve").on_hover_text("Preview a cubic path or palette. Keep it to replace the program.").clicked()
             {

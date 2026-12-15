@@ -8,11 +8,16 @@ pub enum Action {
     Cancel,
 }
 
+enum Pad {
+    Curve(crate::curve::Pad),
+    Gradient(crate::gradient::Pad),
+}
+
 pub struct Workspace {
     pub original: Draft,
     pub source: Vec<u8>,
     blocks: Vec<Block>,
-    pad: Option<crate::curve::Pad>,
+    pad: Option<Pad>,
     selected: usize,
     dirty: bool,
     detach: bool,
@@ -47,7 +52,15 @@ impl Workspace {
     pub fn curve(draft: &Draft) -> Result<Self, String> {
         let mut workspace = Self::open(draft)?;
         workspace.detach = craft_plugin_review::Cubic::from_blocks(draft.settings.operation(), &workspace.blocks).is_none();
-        workspace.pad = Some(crate::curve::Pad::open(draft.settings.operation(), &workspace.blocks)?);
+        workspace.pad = Some(Pad::Curve(crate::curve::Pad::open(draft.settings.operation(), &workspace.blocks)?));
+        Ok(workspace)
+    }
+
+    pub fn gradient(draft: &Draft) -> Result<Self, String> {
+        let mut workspace = Self::open(draft)?;
+        let pad = crate::gradient::Pad::open(draft.settings.operation(), &workspace.blocks)?;
+        workspace.detach = pad.replaces_program();
+        workspace.pad = Some(Pad::Gradient(pad));
         Ok(workspace)
     }
 
@@ -397,21 +410,23 @@ impl Workspace {
     pub fn show(&mut self, ui: &mut Ui, time: f32, valid: bool) -> Action {
         let inspected = self.inspected();
         let changed = if let Some(pad) = &mut self.pad {
-            let changed = pad.show(ui, time);
-            let to_blocks = ui.button("Continue in blocks").clicked();
-            if changed {
-                match pad.curve.blocks(self.original.settings.operation()) {
-                    Ok(blocks) => {
-                        self.selected = blocks.len().saturating_sub(1);
-                        self.blocks = blocks;
-                    }
-                    Err(e) => {
-                        self.error = Some(e);
-                        return Action::Stay;
-                    }
+            let result = match pad {
+                Pad::Curve(pad) => pad.show(ui, time).then(|| pad.curve.blocks(self.original.settings.operation())),
+                Pad::Gradient(pad) => pad.show(ui, time).then(|| pad.blocks()),
+            };
+            let changed = match result {
+                Some(Ok(blocks)) => {
+                    self.selected = blocks.len().saturating_sub(1);
+                    self.blocks = blocks;
+                    true
                 }
-            }
-            if to_blocks {
+                Some(Err(e)) => {
+                    self.error = Some(e);
+                    false
+                }
+                None => false,
+            };
+            if ui.add_enabled(!changed && self.error.is_none(), egui::Button::new("Continue in blocks")).clicked() {
                 self.pad = None;
             }
             changed
