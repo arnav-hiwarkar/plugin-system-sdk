@@ -131,63 +131,151 @@ impl Diffusion {
     }
 
     pub fn apply(self, pixels: &mut [Pixel], w: usize, stop: &impl Fn() -> bool) -> Result<(), &'static str> {
+        #[cfg(feature = "parallel-optics")]
+        let parallel = pixels.len() >= 262_144 && w >= 256 && rayon::current_num_threads() > 1;
+        #[cfg(not(feature = "parallel-optics"))]
+        let parallel = false;
+        self.sweep(pixels, w, stop, parallel)
+    }
+
+    // The cancellation callback can depend on the native calling thread. Never
+    // hand it to a worker. Join at most 64 Ki pixels of independent rows at once.
+    fn horizontal_band(self, src: &[Pixel], rows: &mut [Rgb], w: usize, stop: &impl Fn() -> bool, parallel: bool) -> Result<(), &'static str> {
+        #[cfg(feature = "parallel-optics")]
+        if parallel {
+            use rayon::prelude::*;
+            let batch = (65536 / w) * w;
+            for (input, output) in src.chunks(batch).zip(rows.chunks_mut(batch)) {
+                check(stop)?;
+                output.par_chunks_exact_mut(w).zip(input.par_chunks_exact(w)).for_each(|(out, row)| self.horizontal(row, out));
+            }
+            return Ok(());
+        }
+        #[cfg(not(feature = "parallel-optics"))]
+        let _ = parallel;
+        for (input, output) in src.chunks_exact(w).zip(rows.chunks_exact_mut(w)) {
+            check(stop)?;
+            self.horizontal(input, output);
+        }
+        Ok(())
+    }
+
+    fn sweep(self, pixels: &mut [Pixel], w: usize, stop: &impl Fn() -> bool, parallel: bool) -> Result<(), &'static str> {
         if self.tint == ZERO {
             return Ok(());
         }
         let h = pixels.len() / w;
         let q = self.decay;
-        // Save only the causal state at each band boundary. Replay each band
-        // once from that state before its reverse sweep. Rows still needed
-        // by an earlier band have not been overwritten.
+        // Save the causal state at each band boundary. The two vertical recurrences
+        // keep their original row order. Independent horizontal filters and the final
+        // transfer reuse this same allocation regardless of the worker count.
         let bands = h.div_ceil(BAND);
         let mut checkpoints = allocate((bands - 1) * w, ZERO)?;
         let mut rows = allocate(h.min(BAND) * w, ZERO)?;
         let mut state = allocate(w, ZERO)?;
         let mut back = allocate(w, ZERO)?;
-        for (b, end) in checkpoints.chunks_exact_mut(w).enumerate() {
-            for y in b * BAND..(b + 1) * BAND {
+        for (src, end) in pixels.chunks_exact(BAND * w).zip(checkpoints.chunks_exact_mut(w)) {
+            self.horizontal_band(src, &mut rows, w, stop, parallel)?;
+            for row in rows.chunks_exact(w) {
                 check(stop)?;
-                self.horizontal(&pixels[y * w..][..w], &mut rows[..w]);
-                for (v, &x) in state.iter_mut().zip(&rows[..w]) {
+                for (v, &x) in state.iter_mut().zip(row) {
                     *v = scan(x, *v, q);
                 }
             }
             end.copy_from_slice(&state);
         }
-        for b in (0..bands).rev() {
-            let first = b * BAND;
-            let count = BAND.min(h - first);
+        for (b, target) in pixels.chunks_mut(BAND * w).enumerate().rev() {
             if b == 0 {
                 state.fill(ZERO);
             } else {
                 state.copy_from_slice(&checkpoints[(b - 1) * w..][..w]);
             }
-            for j in 0..count {
+            let rows = &mut rows[..target.len()];
+            self.horizontal_band(target, rows, w, stop, parallel)?;
+            for row in rows.chunks_exact_mut(w) {
                 check(stop)?;
-                let row = &mut rows[j * w..][..w];
-                self.horizontal(&pixels[(first + j) * w..][..w], row);
                 for (v, x) in state.iter_mut().zip(row) {
                     *v = scan(*x, *v, q);
                     *x = *v;
                 }
             }
-            for j in (0..count).rev() {
+            for (j, row) in rows.chunks_exact_mut(w).enumerate().rev() {
                 check(stop)?;
-                let y = first + j;
-                let target = &mut pixels[y * w..][..w];
-                for ((v, &x), p) in back.iter_mut().zip(&rows[j * w..][..w]).zip(target) {
-                    *v = if y == h - 1 { x.map(|k| k / (1.0 + q)) } else { scan(x, *v, q) };
-                    self.add(p, *v);
+                if b * BAND + j == h - 1 {
+                    for (v, x) in back.iter_mut().zip(row) {
+                        *v = x.map(|k| k / (1.0 + q));
+                        *x = *v;
+                    }
+                } else {
+                    for (v, x) in back.iter_mut().zip(row) {
+                        *v = scan(*x, *v, q);
+                        *x = *v;
+                    }
+                }
+            }
+            #[cfg(feature = "parallel-optics")]
+            if parallel {
+                use rayon::prelude::*;
+                for (dst, lights) in target.chunks_mut(65536).zip(rows.chunks(65536)) {
+                    check(stop)?;
+                    dst.par_chunks_mut(1024).zip(lights.par_chunks(1024)).for_each(|(chunk, light)| {
+                        for (p, &x) in chunk.iter_mut().zip(light) {
+                            self.add(p, x);
+                        }
+                    });
+                }
+                continue;
+            }
+            for (dst, lights) in target.chunks_exact_mut(w).zip(rows.chunks_exact(w)) {
+                check(stop)?;
+                for (p, &x) in dst.iter_mut().zip(lights) {
+                    self.add(p, x);
                 }
             }
         }
-        Ok(())
+        check(stop)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "parallel-optics")]
+    #[test]
+    fn parallel_sweeps_match_ordered_scalar_bits_and_cancel_on_the_owner_thread() {
+        let (w, h) = (2003, 141);
+        let input: Vec<Pixel> = (0..w * h)
+            .map(|i| {
+                let t = (i % 991) as f32 / 990.;
+                let a = if i % 13 == 0 { 0. } else { t };
+                [(t - 0.2) * a, a * t * 3., a * t, a]
+            })
+            .collect();
+        for perceptual in [false, true] {
+            let filter = Diffusion { decay: diffusion_decay(42), k: [0.2, 0.7, 0.1], threshold: 0.41, knee: 0.2, tint: [0.1, 2., 0.], perceptual };
+            let mut expected = input.clone();
+            filter.sweep(&mut expected, w, &|| false, false).unwrap();
+            let mut actual = input.clone();
+            filter.sweep(&mut actual, w, &|| false, true).unwrap();
+            for (a, b) in actual.iter().zip(expected) {
+                assert_eq!(a.map(f32::to_bits), b.map(f32::to_bits));
+            }
+            let calls = std::cell::Cell::new(0);
+            let owner = std::thread::current().id();
+            let result = filter.sweep(
+                &mut actual,
+                w,
+                &|| {
+                    assert_eq!(std::thread::current().id(), owner);
+                    calls.set(calls.get() + 1);
+                    calls.get() == 2
+                },
+                true,
+            );
+            assert!(result.is_err());
+        }
+    }
 
     #[test]
     fn shared_response_stays_close_to_the_analytic_transfer() {

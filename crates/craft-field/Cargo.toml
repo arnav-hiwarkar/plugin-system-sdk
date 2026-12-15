@@ -9,5 +9,9 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+parallel-optics = ["dep:rayon"]
+
 [dependencies]
+rayon = { version = "1", optional = true }
 serde.workspace = true
