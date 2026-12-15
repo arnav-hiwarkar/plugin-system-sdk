@@ -9,6 +9,9 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+author = []
+
 [dependencies]
 craft-ext-core.workspace = true
 serde.workspace = true

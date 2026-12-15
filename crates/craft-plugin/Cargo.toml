@@ -10,7 +10,7 @@ repository.workspace = true
 workspace = true
 
 [features]
-recipes = ["dep:craft-plugin-review"]
+recipes = ["dep:craft-plugin-review", "craft-plugin-review/author"]
 
 [dependencies]
 craft-plugin-review = { path = "../craft-plugin-review", optional = true }

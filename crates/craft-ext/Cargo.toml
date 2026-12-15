@@ -10,7 +10,7 @@ publish = false
 workspace = true
 
 [dependencies]
-craft-plugin-review = { path = "../craft-plugin-review" }
+craft-plugin-review = { path = "../craft-plugin-review", features = ["author"] }
 craft-ext-core.workspace = true
 craft-glow-host = { path = "../craft-glow-host" }
 proc-macro2 = { version = "1", features = ["span-locations"] }

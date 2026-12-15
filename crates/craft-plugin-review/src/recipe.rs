@@ -62,7 +62,7 @@ impl Recipe {
         Ok(recipe)
     }
 
-    fn validate(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         if self.schema != SCHEMA_ID {
             return Err("Unsupported recipe schema. Expected craft.recipe.1.".into());
         }

@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "author")]
+mod author;
 mod carrier;
 mod controls;
 pub use controls::{Control, Slider};

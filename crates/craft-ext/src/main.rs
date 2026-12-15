@@ -43,7 +43,7 @@ fn run() -> Result<()> {
             line(&format!("Edit {file}, then run craft-ext pack {file}"))
         }
         ["pack", path] => {
-            let recipe = Recipe::parse(&bounded(Path::new(path), MAX_PACKAGE_BYTES)?)?;
+            let recipe = Recipe::from_source(&bounded(Path::new(path), MAX_PACKAGE_BYTES)?)?;
             let bytes = recipe.pack()?;
             let file = Path::new(path).with_extension("craftplugin");
             let status = Review::default().import(&bytes)?;
