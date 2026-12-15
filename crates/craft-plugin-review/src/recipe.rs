@@ -5,9 +5,9 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 3];
+pub const API: [u16; 2] = [1, 4];
 pub use craft_brush_pack::PackFile;
-pub use craft_field::{Field, Node};
+pub use craft_field::{Field, Node, grade::Grade};
 
 /// A declaration can be edited in JSON or built from the typed SDK. Only validated bytes cross into review.
 #[derive(Debug, Serialize, Deserialize)]
@@ -73,13 +73,16 @@ impl Recipe {
         if major != API[0] || minor > API[1] {
             return Err(format!("Recipe requires API {major}.{minor}. This kit supports {}.{}.", API[0], API[1]));
         }
+        if minor < 4 && matches!(self.settings, Settings::Grade { .. }) {
+            return Err("Color grades require recipe API 1.4.".into());
+        }
         if let Some(field) = &self.field {
             let portrait = matches!(self.settings, Settings::Portrait { .. });
             if minor < 1 || (minor < 2 && (!portrait || field.nodes.iter().any(|n| matches!(n, Node::Div(..) | Node::Sin(_))))) {
                 return Err("Use API 1.1 for pixel fields, 1.2 for motion, microphone weighting, Div or Sin.".into());
             }
             if !portrait && field.nodes.contains(&Node::Position) {
-                return Err("Position requires picture coordinates. Use Source for time or microphone levels.".into());
+                return Err("Position is available only for spatial pixel operations. Use Source in this adapter.".into());
             }
             field.validate()?;
         }
@@ -112,6 +115,7 @@ impl Settings {
             Settings::Dialogue { hold_windows, confirm_windows, margin_db } => {
                 (5..=100).contains(&hold_windows) && (1..=hold_windows).contains(&confirm_windows) && (0.0..=24.0).contains(&margin_db)
             }
+            Settings::Grade { contrast, saturation, strength } => unit(strength) && [contrast, saturation].iter().all(|v| (0.0..=2.0).contains(v)),
             Settings::Portrait { radius, detail_gain, tone_gain } => {
                 (1..=8).contains(&radius) && (0.0..=2.0).contains(&detail_gain) && (0.0..=2.0).contains(&tone_gain)
             }

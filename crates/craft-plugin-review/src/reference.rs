@@ -11,6 +11,7 @@ pub enum Reference {
     Beacon,
     Dialogue,
     Portrait,
+    Grade,
 }
 
 #[derive(Debug)]
@@ -68,6 +69,7 @@ impl Reference {
             Self::Beacon => "Beacon",
             Self::Dialogue => "Dialogue",
             Self::Portrait => "Portrait",
+            Self::Grade => "Grade",
         }
     }
 
@@ -76,6 +78,7 @@ impl Reference {
             Self::Beacon => "com.artcraft.beacon",
             Self::Dialogue => "com.artcraft.dialogue",
             Self::Portrait => "com.artcraft.portrait",
+            Self::Grade => "com.artcraft.grade",
         }
     }
 
@@ -84,6 +87,7 @@ impl Reference {
             Self::Beacon => "effectcraft",
             Self::Dialogue => "filmcraft",
             Self::Portrait => "photocraft",
+            Self::Grade => "RGB grade adapter",
         }
     }
 

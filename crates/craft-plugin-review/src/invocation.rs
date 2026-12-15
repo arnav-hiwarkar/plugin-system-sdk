@@ -13,6 +13,7 @@ use std::sync::{
 pub enum Settings {
     Beacon { search: usize, threshold: f32, radius: f32, intensity: f32, color: [f32; 3], streak: f32, angle_degrees: f32, ring: f32 },
     Dialogue { hold_windows: usize, confirm_windows: usize, margin_db: f32 },
+    Grade { contrast: f32, saturation: f32, strength: f32 },
     Portrait { radius: usize, detail_gain: f32, tone_gain: f32 },
 }
 
@@ -21,6 +22,7 @@ impl Settings {
         match self {
             Self::Beacon { .. } => Reference::Beacon,
             Self::Dialogue { .. } => Reference::Dialogue,
+            Self::Grade { .. } => Reference::Grade,
             Self::Portrait { .. } => Reference::Portrait,
         }
     }
@@ -32,6 +34,7 @@ impl Reference {
         match self {
             Self::Beacon => include_bytes!("../../../examples/reference/Beacon.craftplugin"),
             Self::Dialogue => include_bytes!("../../../examples/reference/Dialogue.craftplugin"),
+            Self::Grade => include_bytes!("../../../examples/reference/Grade.craftplugin"),
             Self::Portrait => include_bytes!("../../../examples/reference/Portrait.craftplugin"),
         }
     }
@@ -49,6 +52,7 @@ impl Reference {
                 ring: 0.2,
             },
             Self::Dialogue => Settings::Dialogue { hold_windows: 5, confirm_windows: 3, margin_db: 1.7609125 },
+            Self::Grade => Settings::Grade { contrast: 1.12, saturation: 0.8, strength: 1.0 },
             Self::Portrait => Settings::Portrait { radius: 3, detail_gain: 0.4, tone_gain: 1.0 },
         }
     }
@@ -57,6 +61,7 @@ impl Reference {
         match self {
             Self::Beacon => "Read the selected layer to preview a light. Apply adds one editable effect.",
             Self::Dialogue => "Analyze two camera microphones. Apply changes video cuts only. Master audio stays unchanged.",
+            Self::Grade => "Preview an RGB color transform. Apply changes color on this target only.",
             Self::Portrait => "Read the selected layer pixels and mask. Apply changes color inside the mask and preserves opacity.",
         }
     }
@@ -150,6 +155,16 @@ pub struct PortraitResources<'a> {
 const STALE: &str = "The package or target changed. Review again. Nothing was applied.";
 
 impl Review {
+    /// A file picker may accept more than one explicit native operation.
+    pub fn offer_one_of(&self, supported: &[Reference], capabilities: Capabilities) -> Result<Offer, String> {
+        let operation = self.operation().ok_or("Choose an editor recipe or a reference package.")?;
+        if !supported.contains(&operation) {
+            let choices = supported.iter().map(|s| s.name()).collect::<Vec<_>>().join(" or ");
+            return Err(format!("This file supplies {}. Choose {choices}.", operation.name()));
+        }
+        self.offer_with(operation, capabilities)
+    }
+
     /// Negotiate only the operation that this native adapter can perform.
     pub fn offer(&self, supported: Reference) -> Result<Offer, String> {
         self.offer_with(supported, Capabilities::default())
@@ -235,6 +250,18 @@ impl<T: PartialEq> Grant<T> {
             _ if values.is_empty() => Ok(None),
             _ => Err("This package has no custom controls.".into()),
         }
+    }
+
+    /// Bake only the reviewed grade with the host's current controls.
+    pub fn grade(&self, review: &Review, current: &T, values: &[f32], settings: Settings) -> Result<crate::recipe::Grade, String> {
+        if self.check(review, current)?.operation() != Reference::Grade {
+            return Err("Choose a Grade package.".into());
+        }
+        let Settings::Grade { contrast, saturation, strength } = settings else {
+            return Err("Use grade controls.".into());
+        };
+        let field = self.field_with(review, current, values)?;
+        crate::recipe::Grade::bake(field.as_ref(), contrast, saturation, strength).map_err(str::to_string)
     }
 
     pub fn portrait<'a>(&self, review: &'a Review, current: &T) -> Result<PortraitResources<'a>, String> {

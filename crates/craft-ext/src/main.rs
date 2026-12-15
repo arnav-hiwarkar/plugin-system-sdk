@@ -14,7 +14,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext new <beacon|portrait|dialogue> --id <owned-id> [--controls] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <beacon|dialogue|portrait> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext new <beacon|portrait|dialogue|grade> --id <owned-id> [--controls] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <beacon|dialogue|portrait|grade> | inspect <artifact>";
 
 fn main() -> ExitCode {
     match run() {
@@ -43,6 +43,7 @@ fn run() -> Result<()> {
         ["new", name, "--id", id, "--controls"] => {
             let (entry, _) = operation(name)?;
             let template = match entry {
+                Reference::Grade => include_str!("../../../examples/recipes/Harbor.json"),
                 Reference::Beacon => include_str!("../../../examples/recipes/Pendulum.json"),
                 Reference::Dialogue => include_str!("../../../examples/recipes/Crosstalk.json"),
                 Reference::Portrait => include_str!("../../../examples/recipes/Prism.json"),
@@ -68,6 +69,16 @@ fn run() -> Result<()> {
             };
             publish(&file, &bytes, false)?;
             line(&format!("{} · {} · digest {} · Off", display(&file)?, status.id, status.digest))
+        }
+        ["cube", path] => {
+            let recipe = Recipe::from_source(&bounded(Path::new(path), MAX_PACKAGE_BYTES)?)?;
+            let craft_plugin_review::Settings::Grade { contrast, saturation, strength } = recipe.settings else {
+                return Err("Choose a grade source JSON file.".into());
+            };
+            let table = craft_plugin_review::recipe::Grade::bake(recipe.field.as_ref(), contrast, saturation, strength)?;
+            let file = Path::new(path).with_extension("cube");
+            publish(&file, table.cube().as_bytes(), false)?;
+            line(display(&file)?)
         }
         ["build"] => project::command(project::Command::Build),
         ["test", "--expect", "glow-a"] => project::command(project::Command::Test),
@@ -140,6 +151,7 @@ fn sync_dir(dir: &Path) -> Result<()> {
 
 fn operation(name: &str) -> Result<(Reference, &'static str)> {
     Ok(match name {
+        "grade" => (Reference::Grade, "Grade.craftplugin"),
         "beacon" => (Reference::Beacon, "Beacon.craftplugin"),
         "dialogue" => (Reference::Dialogue, "Dialogue.craftplugin"),
         "portrait" => (Reference::Portrait, "Portrait.craftplugin"),

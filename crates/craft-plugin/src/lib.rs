@@ -25,7 +25,7 @@ macro_rules! plugin {
     };
 }
 
-/// Recipe API 1.3. Author programs can construct a package offline. No author code runs in the editor.
+/// Recipe API 1.4. Author programs can construct a package offline. No author code runs in the editor.
 ///
 /// ```
 /// use craft_plugin::author::{Field, Node, Recipe, Settings};
@@ -43,7 +43,7 @@ macro_rules! plugin {
 pub mod author {
     pub use craft_plugin_review::{
         Control, Settings, Slider,
-        recipe::{API, Field, Node, PackFile, Recipe, SCHEMA_ID},
+        recipe::{API, Field, Grade, Node, PackFile, Recipe, SCHEMA_ID},
         reference::Reference,
     };
 }
