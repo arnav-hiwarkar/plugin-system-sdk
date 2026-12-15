@@ -105,6 +105,54 @@ fn diffuse(index:u32, horizontal:bool){
     }
 }
 
+// The CPU and shader share Q12 radial factors and Q13 texel positions.
+// Each channel reads at most four admitted pixels. Missing taps are black.
+fn read_lens(pos:vec2i)->vec4f {
+    if any(pos<vec2i(0)) || any(pos>=vec2i(cfg.dims.xy)){return vec4f(0.0);}
+    return src[u32(pos.y)*cfg.dims.x+u32(pos.x)];
+}
+fn barrel(x:u32,y:u32,p:vec4f)->vec4f {
+    if p.a==0.0{return p;}
+    let xy=vec2i(vec2u(x,y));
+    let delta=xy*2+vec2i(1)-vec2i(cfg.dims.xy);
+    let norm=(abs(delta)*4096)/vec2i(cfg.dims.xy);
+    let r2=(norm.x*norm.x+norm.y*norm.y+4096)>>13u;
+    let gain=1.0-cfg.args.z*(f32(r2)*(1.0/4096.0));
+    var color=p.rgb;
+    for(var c=0u;c<3u;c++){
+        let k=((i32(cfg.args.x)+i32(c)*i32(cfg.args.y))*r2+2048)>>12u;
+        if k==0{continue;}
+        let pos=xy*8192+delta*k;
+        let base=pos>>vec2u(13u);
+        let uv=vec2f(pos&vec2i(8191))*(1.0/8192.0);
+        let top=read_lens(base)*(1.0-uv.x)+read_lens(base+vec2i(1,0))*uv.x;
+        let bottom=read_lens(base+vec2i(0,1))*(1.0-uv.x)+read_lens(base+vec2i(1,1))*uv.x;
+        let tap=top*(1.0-uv.y)+bottom*uv.y;
+        color[c]=tap[c];
+        if tap.a>p.a {color[c]*=p.a/tap.a;}
+    }
+    return vec4f(color*gain,p.a);
+}
+fn grain_noise(key:u32)->f32 {
+    var n=key;
+    n=(n^(n>>16u))*0x7feb352du;
+    n=(n^(n>>15u))*0x846ca68bu;
+    n=n^(n>>16u);
+    return (f32(n>>16u)-32767.5)*(1.0/32768.0);
+}
+fn speckle(x:u32,y:u32,p:vec4f)->vec4f {
+    let cell=u32(cfg.args.z);
+    let key=cfg.dims.w^((x/cell)*0x9e3779b9u)^((y/cell)*0x85ebca6bu);
+    let mono=grain_noise(key);
+    var color=p.rgb;
+    for(var c=0u;c<3u;c++){
+        let separate=grain_noise(key^((c+1u)*0xc2b2ae35u));
+        let delta=(mono+(separate-mono)*cfg.args.y)*cfg.args.x;
+        color[c]+=p.a*delta;
+    }
+    return vec4f(color,p.a);
+}
+
 @compute @workgroup_size(8,8)
 fn shade(@builtin(global_invocation_id) id:vec3u){
     let w=cfg.dims.x;
@@ -154,6 +202,10 @@ fn shade(@builtin(global_invocation_id) id:vec3u){
         let dy=(intensity(l,b)-intensity(l,t))+2.0*(intensity(x,b)-intensity(x,t))+(intensity(r,b)-intensity(r,t));
         let edge=saturate((length(vec2f(dx,dy))*0.25-cfg.args.x)/cfg.args.y);
         dst[i]=vec4f(p.rgb+(edge*edge*(3.0-2.0*edge)*p.a)*cfg.tint.rgb,p.a);
+    }else if op==10u{
+        dst[i]=barrel(x,y,p);
+    }else if op==11u{
+        dst[i]=speckle(x,y,p);
     }else if op==5u{
         dst[i]=vec4f(p.rgb*pattern[y],p.a);
     }else if op==4u{

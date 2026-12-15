@@ -386,3 +386,27 @@ fn timing_packages_cannot_switch_actions_or_scope_after_review() {
         assert!(r.pack().is_err());
     }
 }
+
+#[cfg(feature = "author")]
+#[test]
+fn lens_and_grain_need_v14_without_timing_on_clip_or_selection() {
+    use craft_plugin_review::{Adapter::*, Template};
+    for name in ["Glasshouse", "SilverDust", "Darkroom", "Porthole"] {
+        let mut recipe = Template::named(name).unwrap().create("org.example.glass").unwrap().recipe().unwrap();
+        let mut review = Review::default();
+        assert!(!review.import(&recipe.pack().unwrap()).unwrap().enabled);
+        for host in [EffectLayerV13, FilmClipV12, PhotoSelectionV12] {
+            assert!(review.offer_for(host).err().unwrap().contains("v14"));
+        }
+        for host in [EffectLayerV14, FilmClipV14, PhotoSelectionV14] {
+            assert!(review.offer_for(host).unwrap().required.optics_v5);
+            assert_eq!(host.capabilities().timing, matches!(host, EffectLayerV14));
+        }
+        assert!(review.offer_for(FilmDialogueV9).is_err());
+        recipe.api = [1, 33];
+        assert!(recipe.pack().is_err());
+        recipe.api = [1, 34];
+        recipe.optics.as_mut().unwrap().version = 4;
+        assert!(recipe.pack().is_err());
+    }
+}

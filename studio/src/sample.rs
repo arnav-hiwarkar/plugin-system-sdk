@@ -597,6 +597,31 @@ mod tests {
 
     #[cfg(feature = "gpu-preview")]
     #[test]
+    fn grain_and_lens_keep_signed_colors_and_alpha_on_odd_tiles() {
+        use craft_plugin_lab::optics::{Optics, Pass, Primaries};
+        let lens = Pass::Lens { bend: 0.31, fringe: 0.23, shade: 0.43 };
+        let grain = Pass::Grain { amount: 0.04, chroma: 0.82, cell: 3, seed: u32::MAX };
+        for passes in [vec![lens], vec![grain], vec![grain, lens]] {
+            let stack = Optics { version: 5, passes }.bind(None, 1., 1., 0.75).unwrap();
+            for scale in [1., 0.125] {
+                let compare = craft_pixel_gpu::Gpu::comparison();
+                let source = |i: usize| {
+                    let a = (i % 5) as f32 * 0.25;
+                    [a * (i % 13) as f32, a * 0.4, -a, a]
+                };
+                let expected = stack.render(113, 79, scale, Primaries::Rec2020, source, || false).unwrap();
+                let actual = stack.render_checked([113, 79], scale, Primaries::Rec2020, source, || false, Some(&compare)).unwrap();
+                assert!(expected == actual);
+                for (i, p) in actual.iter().enumerate() {
+                    assert_eq!(p[3], source(i)[3]);
+                }
+                eprintln!("Lens or grain at {scale} · {}", compare.report());
+            }
+        }
+    }
+
+    #[cfg(feature = "gpu-preview")]
+    #[test]
     fn reduced_scanlines_share_the_native_pixel_grid() {
         use craft_plugin_lab::optics::{Optics, Pass, Primaries};
         let plan = Optics { version: 1, passes: vec![Pass::Crt { pitch: 5, scan: 0.55, grille: 0.28, split: 3 }] };
@@ -616,6 +641,10 @@ mod tests {
     fn gpu_requests_preserve_the_cpu_sample() {
         let stop = AtomicBool::new(false);
         for name in [
+            "Porthole",
+            "SilverDust",
+            "Glasshouse",
+            "Darkroom",
             "Aureole",
             "Firelight",
             "Radiance",

@@ -25,7 +25,7 @@ Try `create MicCheck --id studio.example.mics --for filmcraft` for a two-microph
 
 ## Build a spatial effect, a panel or a motion rig
 
-This walkthrough covers recipe API 1.33. EffectLayerV13, FilmClipV12 and PhotoSelectionV12 accept inline panels and matrix filters. FilmDialogueV9 supports conditional panels, native radio groups, units, named values and steps. Each host still checks the actual selection, media, requested operations and working space. A template destination means the adapter understands the recipe.
+This walkthrough covers recipe API 1.34. EffectLayerV14, FilmClipV14 and PhotoSelectionV14 accept inline panels and matrix filters. FilmDialogueV9 supports conditional panels, native radio groups, units, named values and steps. Each host still checks the actual selection, media, requested operations and working space. A template destination means the adapter understands the recipe.
 
 Start in a clean folder with an ID you own.
 
@@ -47,6 +47,14 @@ Use [Afterlight](../examples/recipes/Afterlight.json) for threshold bloom, [Scan
 * API 1.29 adds optics version 2. A Kernel takes nine row-major signed weights from top left to bottom right, with absolute sum at most 16, amount 0–1, gain 0–2 and bias −2 to 2. Program output multiplies amount, gain and bias. [Clarity](../examples/recipes/Clarity.json) and [Chisel](../examples/recipes/Chisel.json) show sharpening and directional relief. The CPU keeps only three input rows for this pass. Edges repeat. Where a neighbor has less coverage, the center color fills the missing coverage. Alpha stays unchanged.
 * Pixels are premultiplied in the host's linear working primaries. Grade contrast and saturation run before the passes. Strength mixes with the original. The common limit is 9,437,184 pixels and 16,384 per side. Reduced preview sampling can change the apparent detail. The optional GPU path uses fixed host shaders, up to 2,097,152 pixels and 134,217,728 taps. Studio and PhotoCraft compare optical proposals against CPU output. Device refusal, mismatch or excess work leaves the CPU path available. EffectCraft (plugin-gpu) and FilmCraft (gpu-grade-sample) offer opt-in optical comparison during private video preview. They compare every linear component before Strength, share source-pixel CRT row and column coverage at reduced scales, and keep the CPU result on any difference. This adds comparison work and leaves playback and export on CPU.
 * EffectCraft requires a visible non-adjustment layer in a supported built-in working space. FilmCraft requires an online local movie or still and Rec.709 or Rec.2020 primaries. PhotoCraft supports untagged sRGB and Display P3 under the corresponding built-in working spaces, supported tagged RGB16, and embedded linear-sRGB float for optics. Higher depths use CPU only with 2,097,152 pixels and 128 tiles maximum. See the editor guides for profile restrictions.
+
+### Curved glass and grain
+
+API 1.34 adds optical stack v5 for the v14 layer, clip and selection pickers. Use **+ Lens** or **+ Grain** in Studio. [Porthole](../examples/recipes/Porthole.json) and [SilverDust](../examples/recipes/SilverDust.json) isolate each pass. [Glasshouse](../examples/recipes/Glasshouse.json) runs highlight diffusion, 360 scan lines, a bowed screen and grain with independent controls. [Darkroom](../examples/recipes/Darkroom.json) combines sharpening, amber halation and paper grain. Select **Preview through** to inspect an intermediate result. Choose **Full stack** to export.
+
+* Lens samples the same approved plane outward from its center. Bend, fringe and shade range from 0 to 1. At the corners the maximum radial expansion is 50% plus up to 3.125% for green and 6.25% for blue. Shade reduces corner brightness. Outside pixels contribute black. Bilinear reads use fixed-point locations on both CPU and GPU. The alpha footprint stays at its original coordinates. The CPU processes the two halves from the center out with one temporary row.
+* Grain adds a deterministic signed linear offset weighted by opacity. Amplitude is 0 to 0.5, color variation 0 to 1, cell size 1 to 32 pixels and the seed an unsigned 32-bit integer. The pattern is fixed in the approved image. A reduced preview attenuates subpixel grains and rounds cell widths to whole pixels. This is static texture. Animated noise and changing glitch patterns require a time input.
+* The field's RGB scales bend, fringe and shade for Lens, or amplitude, color and cell width for Grain. The seed stays fixed. The existing four-pass, input-size and GPU budgets still apply. The GPU charges 12 taps per lens pixel and four for grain. Exact editor comparison falls back to CPU on a difference.
 
 ### Resolution-aware screens and soft glow
 

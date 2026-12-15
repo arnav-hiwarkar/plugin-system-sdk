@@ -7,7 +7,7 @@ use craft_plugin_review::{
 };
 use eframe::egui::{self, Ui};
 
-pub const GUIDE: &str = "Source is pass order from 0 to 1 (0 for a single pass). RGB multiplies gain, threshold and radius or softness. CRT uses scan, grille and split. Line screens use depth, phase and gain. Kernels use amount, gain and bias. Removing the final pass restores ordinary RGB grading.";
+pub const GUIDE: &str = "Source is pass order from 0 to 1 (0 for a single pass). RGB multiplies gain, threshold and radius or softness. Lens uses bend, fringe and vignette. Grain uses amplitude, color and cell size. CRT uses scan, grille and split. Line screens use depth, phase and gain. Kernels use amount, gain and bias. Removing the final pass restores ordinary RGB grading.";
 
 /// Bind all controls before selecting a stage. Shortening a recipe before
 /// binding would move the remaining field samples to different positions.
@@ -20,6 +20,8 @@ pub fn bound(draft: &craft_plugin_review::recipe::Recipe) -> Result<Vec<Pass>, S
 
 fn name(pass: &Pass) -> &'static str {
     match pass {
+        Pass::Lens { .. } => "Lens",
+        Pass::Grain { .. } => "Grain",
         Pass::Diffusion { .. } => "Diffusion",
         Pass::SoftGlow { .. } => "Soft glow",
         Pass::Bloom { .. } => "Bloom",
@@ -32,6 +34,8 @@ fn name(pass: &Pass) -> &'static str {
 
 fn summary(pass: Pass) -> String {
     match pass {
+        Pass::Lens { bend, fringe, shade } => format!("bend {bend:.3} · fringe {fringe:.3} · vignette {shade:.3}"),
+        Pass::Grain { amount, chroma, cell, seed } => format!("amplitude {amount:.3} · color {chroma:.3} · {cell} px · seed {seed}"),
         Pass::Diffusion { radius, threshold, gain, .. }
         | Pass::SoftGlow { radius, threshold, gain, .. }
         | Pass::Bloom { radius, threshold, gain, .. } => format!("radius {radius} px · threshold {threshold:.3} · gain {gain:.3}"),
@@ -126,6 +130,8 @@ fn optics(ui: &mut Ui, plan: &mut Option<Optics>) -> bool {
     ui.add_enabled_ui(count < 4, |ui| {
         ui.horizontal_wrapped(|ui| {
             for (label, pass) in [
+                ("+ Lens", Pass::Lens { bend: 0.12, fringe: 0.18, shade: 0.4 }),
+                ("+ Grain", Pass::Grain { amount: 0.02, chroma: 0.25, cell: 2, seed: 137 }),
                 ("+ Diffusion", Pass::Diffusion { radius: 12, threshold: 0.5, knee: 0.0, gain: 2.0, tint: [1.0; 3], perceptual: true }),
                 ("+ Soft glow", Pass::SoftGlow { radius: 18, threshold: 0.35, knee: 0.12, gain: 0.8, tint: [1.0; 3] }),
                 ("+ Bloom", Pass::Bloom { radius: 12, threshold: 0.65, knee: 0.2, gain: 1.0, tint: [1.0; 3] }),
@@ -142,7 +148,9 @@ fn optics(ui: &mut Ui, plan: &mut Option<Optics>) -> bool {
         });
     });
     if changed && let Some(stack) = plan {
-        stack.version = if stack.passes.iter().any(|p| matches!(p, Pass::Diffusion { .. })) {
+        stack.version = if stack.passes.iter().any(|p| matches!(p, Pass::Lens { .. } | Pass::Grain { .. })) {
+            5
+        } else if stack.passes.iter().any(|p| matches!(p, Pass::Diffusion { .. })) {
             4
         } else if stack.passes.iter().any(|p| matches!(p, Pass::Raster { .. } | Pass::SoftGlow { .. })) {
             3
@@ -163,6 +171,22 @@ fn controls(ui: &mut Ui, pass: &mut Pass) -> bool {
         };
     }
     match pass {
+        Pass::Lens { bend, fringe, shade } => {
+            slider!("Barrel bend", bend, 0.0..=1.0);
+            slider!("Color fringe", fringe, 0.0..=1.0);
+            slider!("Vignette", shade, 0.0..=1.0);
+            ui.weak("Samples outward from the image center. Outside the image is black. Alpha stays in place.");
+        }
+        Pass::Grain { amount, chroma, cell, seed } => {
+            slider!("Linear amplitude", amount, 0.0..=0.5);
+            slider!("Color variation", chroma, 0.0..=1.0);
+            slider!("Cell size px", cell, 1..=32);
+            ui.horizontal(|ui| {
+                ui.label("Fixed seed");
+                changed |= ui.add(egui::DragValue::new(seed)).changed();
+            });
+            ui.weak("Static texture. The same seed and dimensions produce the same pattern on every frame.");
+        }
         Pass::Diffusion { radius, knee, perceptual, .. } => {
             slider!("Decay radius px", radius, 1..=96);
             slider!("Knee", knee, 0.0..=4.0);

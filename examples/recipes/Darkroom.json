@@ -1,0 +1,92 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.darkroom",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    34
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "index = source",
+    "one = value 1",
+    "sharp = slider 0.26 0 1 Detail",
+    "halo = slider 0.52 0 1 Halation",
+    "press = join sharp one one",
+    "haze = join halo one one",
+    "dust = slider 0.12 0 1 Grain",
+    "color = slider 0.15 0 1 Color",
+    "size = slider 0.34 0 1 Coarseness",
+    "texture = join dust color size",
+    "early = value 0.25",
+    "late = value 0.75",
+    "second = step early index",
+    "third = step late index",
+    "print = mix press haze second",
+    "out = mix print texture third"
+  ],
+  "variations": [],
+  "optics": {
+    "version": 5,
+    "passes": [
+      {
+        "Kernel": {
+          "weights": [
+            0,
+            -1,
+            0,
+            -1,
+            5,
+            -1,
+            0,
+            -1,
+            0
+          ],
+          "amount": 0.45,
+          "gain": 1,
+          "bias": 0
+        }
+      },
+      {
+        "Diffusion": {
+          "radius": 17,
+          "threshold": 0.48,
+          "knee": 0.24,
+          "gain": 0.9,
+          "tint": [
+            1,
+            0.34,
+            0.18
+          ],
+          "perceptual": false
+        }
+      },
+      {
+        "Grain": {
+          "amount": 0.08,
+          "chroma": 1.0,
+          "cell": 6,
+          "seed": 751
+        }
+      }
+    ]
+  },
+  "layout": {
+    "Detail": {
+      "section": "Print"
+    },
+    "Grain": {
+      "section": "Paper texture"
+    }
+  }
+}

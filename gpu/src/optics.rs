@@ -12,7 +12,7 @@ pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, scale: f32
     }
     let height = linear.len() / width;
     Stack::admit(width, height).ok()?;
-    Optics { version: 4, passes: passes.to_vec() }.validate().ok()?;
+    Optics { version: 5, passes: passes.to_vec() }.validate().ok()?;
     let taps: usize = passes
         .iter()
         .map(|pass| match pass {
@@ -24,6 +24,8 @@ pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, scale: f32
                 }
             }
             Pass::SoftGlow { radius, .. } | Pass::Bloom { radius, .. } => 4 * usize::from(*radius) + 2,
+            Pass::Lens { .. } => 12,
+            Pass::Grain { .. } => 4,
             Pass::Kernel { .. } => 9,
             Pass::Outline { .. } => 13,
             Pass::Crt { .. } => 3,
@@ -196,6 +198,8 @@ impl Renderer {
                     record(op, radius.into(), [threshold, knee, 0.0], [0.0; 3], [0.0; 9])?;
                     record(op + 1, radius.into(), [0.0; 3], tint.map(|v| v * gain), [0.0; 9])?;
                 }
+                Pass::Lens { bend, fringe, shade } => record(10, 0, [(bend * 2048.).round(), (fringe * 128.).round(), shade], [0.; 3], [0.; 9])?,
+                Pass::Grain { amount, chroma, cell, seed } => record(11, seed, [amount, chroma, cell as f32], [0.; 3], [0.; 9])?,
                 Pass::Outline { threshold, softness, gain, tint } => record(2, 1, [threshold, softness, 0.0], tint.map(|v| v * gain), [0.0; 9])?,
                 Pass::Raster { lines, depth, phase, gain } => record(5, lines.into(), [depth, phase, gain], [0.0; 3], [0.0; 9])?,
                 Pass::Crt { pitch, scan, grille, split } => record(3, pitch.into(), [scan, grille, split as f32], [0.0; 3], [0.0; 9])?,

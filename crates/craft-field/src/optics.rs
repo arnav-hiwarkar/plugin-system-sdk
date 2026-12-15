@@ -1,6 +1,7 @@
 //! Ordered linear-light passes. Only typed numbers survive review and native persistence.
 use serde::{Deserialize, Serialize};
 mod diffusion;
+mod glass;
 pub use diffusion::{diffusion_decay, diffusion_response};
 
 type Pixel = [f32; 4];
@@ -83,6 +84,19 @@ const SIDE: usize = 16384;
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Pass {
+    /// Outward barrel displacement with increasing RGB separation and edge shading.
+    Lens {
+        bend: f32,
+        fringe: f32,
+        shade: f32,
+    },
+    /// Static, alpha-weighted linear grain. No external randomness or clock.
+    Grain {
+        amount: f32,
+        chroma: f32,
+        cell: u8,
+        seed: u32,
+    },
     /// Two-sided exponential tails along each axis. Perceptual mode applies
     /// an sRGB-shaped response in the current primaries, then returns to linear.
     Diffusion {
@@ -173,11 +187,15 @@ pub struct Stack {
 
 impl Optics {
     pub fn validate(&self) -> Result<(), &'static str> {
-        if !(1..=4).contains(&self.version) || !(1..=4).contains(&self.passes.len()) {
-            return Err("Use optics v1–v4 with one to four passes.");
+        if !(1..=5).contains(&self.version) || !(1..=4).contains(&self.passes.len()) {
+            return Err("Use optics v1–v5 with one to four passes.");
         }
         for &p in &self.passes {
             let valid = match p {
+                Pass::Lens { bend, fringe, shade } => self.version >= 5 && unit(bend) && unit(fringe) && unit(shade),
+                Pass::Grain { amount, chroma, cell, .. } => {
+                    self.version >= 5 && (0.0..=0.5).contains(&amount) && unit(chroma) && (1..=32).contains(&cell)
+                }
                 Pass::Diffusion { .. } if self.version < 4 => false,
                 Pass::SoftGlow { .. } if self.version < 3 => false,
                 Pass::Diffusion { radius, threshold, knee, gain, tint, .. }
@@ -208,7 +226,7 @@ impl Optics {
                 Pass::Crt { pitch, scan, grille, split } => (2..=64).contains(&pitch) && unit(scan) && unit(grille) && split <= 32,
             };
             if !valid {
-                return Err("Check optical radius, light, threshold, tint and scanline ranges.");
+                return Err("Check the stack version and optical control ranges, including radius, light, threshold, tint, lens and grain.");
             }
         }
         Ok(())
@@ -225,6 +243,16 @@ impl Optics {
             f.prepare(n, 1)?.row(0, &mut controls[..n])?;
             for (p, [a, b, c]) in plan.passes.iter_mut().zip(controls) {
                 match p {
+                    Pass::Lens { bend, fringe, shade } => {
+                        *bend *= a;
+                        *fringe *= b;
+                        *shade *= c;
+                    }
+                    Pass::Grain { amount, chroma, cell, .. } => {
+                        *amount *= a;
+                        *chroma *= b;
+                        *cell = ((*cell as f32 * c).round() as u8).max(1);
+                    }
                     Pass::Raster { depth, phase, gain, .. } => {
                         *depth *= a;
                         *phase *= b;
@@ -465,6 +493,10 @@ impl Stack {
             || comparison
                 .is_some_and(|c| matches!(c.dispatch, Dispatch::Scaled(_)) || !self.plan.passes.iter().any(|p| matches!(p, Pass::Crt { .. })));
         let scaled = |n: u8, lo: usize, hi: usize| ((n as f32 * scale).round() as usize).clamp(lo, hi);
+        let adjust_grain = |cell: u8, amount: f32| {
+            let size = cell as f32 * scale;
+            (scaled(cell, 1, 32) as u8, amount * size.min(1.))
+        };
         let mut adjusted;
         let passes = if !native && supports_scale {
             adjusted = self.plan.passes.clone();
@@ -473,6 +505,7 @@ impl Stack {
                     Pass::Diffusion { radius, .. } | Pass::SoftGlow { radius, .. } | Pass::Bloom { radius, .. } => {
                         *radius = scaled(*radius, 1, 96) as u8
                     }
+                    Pass::Grain { cell, amount, .. } => (*cell, *amount) = adjust_grain(*cell, *amount),
                     Pass::Crt { split, .. } => *split = scaled(*split, 0, 32) as u8,
                     _ => {}
                 }
@@ -505,6 +538,11 @@ impl Stack {
             for &pass in &self.plan.passes {
                 check(&stop)?;
                 match pass {
+                    Pass::Lens { bend, fringe, shade } => glass::Lens { bend, fringe, shade }.apply(&mut pixels, width, &stop)?,
+                    Pass::Grain { amount, chroma, cell, seed } => {
+                        let (size, level) = adjust_grain(cell, amount);
+                        glass::grain(&mut pixels, width, level, chroma, size as usize, seed, &stop)?;
+                    }
                     Pass::Kernel { weights, amount, gain, bias } => convolve(&mut pixels, width, weights, amount, gain, bias, &stop)?,
                     Pass::Diffusion { radius, threshold, knee, gain, tint, perceptual } => {
                         diffusion::Diffusion {
