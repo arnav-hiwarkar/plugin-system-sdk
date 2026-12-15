@@ -6,6 +6,55 @@ Use the kit and editors from the same local handoff. These are development inter
 The source and package pairs in [examples/recipes](../examples/recipes/) are ready for the
 first editor walk. This pass has no editor or runtime qualification.
 
+## Build a spatial effect, a panel or a motion rig
+
+The following walkthrough uses recipe API 1.29. EffectLayerV9, FilmClipV9 and PhotoSelectionV9 accept inline panels and matrix filters. FilmDialogueV8 accepts conditional forms without the extra buttons. Each host still checks the actual selection, media, requested operations and working space. A template destination means the adapter understands the recipe.
+
+After the build hold, start in a clean folder with an ID you own.
+
+```sh
+craft-ext templates --find "custom convolution"
+craft-ext from Chisel --id studio.example.carve
+craft-ext pack studio.example.carve.json --for effectcraft
+craft-ext inspect studio.example.carve.craftplugin
+```
+
+Open the JSON in Studio to edit the matrix or reorder its bloom pass. Save the source and export a new revision. A spatial Grade has no cube representation. Removing its final optical pass changes the meaning of Source back to RGB. Keep an editable copy before changing modes.
+
+### Light and color
+
+Use [Afterlight](../examples/recipes/Afterlight.json) for threshold bloom, [Scanline](../examples/recipes/Scanline.json) for CRT, [Etch](../examples/recipes/Etch.json) for a Sobel outline and [Highbeam](../examples/recipes/Highbeam.json) for bright HDR input. [Nightwire](../examples/recipes/Nightwire.json) combines edges, bloom and a switchable CRT finish. These are independent recipes. No reference-plugin compatibility or visual match has been measured.
+
+* API 1.27 adds `optics` to Grade. Version 1 takes one to four ordered Bloom, Outline or Crt passes. A program receives each pass's fractional index as Source. A single pass gets zero. Its RGB output multiplies gain, threshold and radius or softness respectively. For CRT the three multipliers are scan depth, grille and separation. Recheck the mappings when reordering. Omit the program for literal values.
+* API 1.29 adds optics version 2. A Kernel takes nine row-major signed weights from top left to bottom right, with absolute sum at most 16, amount 0–1, gain 0–2 and bias −2 to 2. Program output multiplies amount, gain and bias. [Clarity](../examples/recipes/Clarity.json) and [Chisel](../examples/recipes/Chisel.json) show sharpening and directional relief. The CPU keeps only three input rows for this pass. Edges repeat. Where a neighbor has less coverage, the center color fills the missing coverage. Alpha stays unchanged.
+* Pixels are premultiplied in the host's linear working primaries. Grade contrast and saturation run before the passes. Strength mixes with the original. The common limit is 9,437,184 pixels and 16,384 per side. Reduced preview sampling can change the apparent detail. The optional GPU path uses fixed host shaders at unit scale, up to 2,097,152 pixels and 134,217,728 taps. Studio and PhotoCraft compare optical proposals against CPU output. Device refusal, mismatch or excess work leaves the CPU path available. This does not enable GPU export in the video editors.
+* EffectCraft requires a visible non-adjustment layer in a supported built-in working space. FilmCraft requires an online local movie or still and Rec.709 or Rec.2020 primaries. PhotoCraft supports untagged sRGB and Display P3 under the corresponding built-in working spaces, supported tagged RGB16, and embedded linear-sRGB float for optics. Higher depths use CPU only with 2,097,152 pixels and 128 tiles maximum. See the editor guides for profile restrictions.
+
+### Panel layout
+
+Open [Rasterglass](../examples/recipes/Rasterglass.json) and expand **Control layout**. Select a scalar, name up to six distinct in-range values, choose a positive increment and enter a short unit. These buttons write the same register as the editable number. Integer sliders need integer stops and increments. A choice can show all its options inline. For Rust authors these map to `ControlStyle`, `PanelStop` and `Draft::with_style`. The following is a layout entry for a 0–100 slider.
+
+```json
+"Scanlines": {
+  "section": "Screen",
+  "unit": "%",
+  "stops": [{"label": "Clear", "value": 0}, {"label": "Arcade", "value": 65}],
+  "nudge": 1
+}
+```
+
+API 1.28 supports `"when":{"control":"CRT finish","equals":1}` on later controls, including nested conditions. Hidden values are retained. Use the same switch in the math when an entire pass should be bypassed. UI metadata never grants read or write access.
+
+### Animation and simulation
+
+* [Cascade](../examples/recipes/Cascade.json) is text-only Motion. [Parade](../examples/recipes/Parade.json) and [Curtain](../examples/recipes/Curtain.json) animate selected layers. Source carries local progress, fractional layer index and global progress. XY outputs approach the resting position, Z scales opacity if fade is on. Select up to twelve eligible 2D layers in order or one text layer with up to twelve words or non-space characters. The first selected layer sets the time span. Choose the unit before enabling. Reducing key density keeps the endpoints but can change the interpolated path.
+* [Drop](../examples/recipes/Drop.json), [Lanyard](../examples/recipes/Lanyard.json) and [Chime](../examples/recipes/Chime.json) start from a static Formation. Turn on **Simulate contacts** to edit gravity, velocity, floor, bounce, drag and adjacent springs. Up to 48 equal-mass sphere proxies take 256 fixed steps. A pinned first body must clear the floor. The resulting 33 poses scale to the anchor span, subject to native key and geometry budgets. The solver does not read scene meshes.
+* For FilmCraft optical automation, place Strength keys on up to 64 different clip times and preview before applying. The native project preserves the passes and keys. Interchange omits them.
+
+### Custom computation outside editors
+
+For a bounded iterative function, see [the isolated RGB author example](../experiments/tile/README.md#bake-a-custom-color-algorithm-offline). It runs generated arithmetic on a synthetic grid in a worker and hands a table to the Grade importer. No package carries an executable. The worker remains experimental and cannot read a live editor frame. The SDK field and kernel paths use host-owned evaluators for interactive controls.
+
 ## Build an editable plugin in Rust
 
 Use the `craft-plugin` crate with its `recipes` feature. The [Halo example](../crates/craft-plugin/examples/halo.rs) draws a soft colored ring around a draggable center in PhotoCraft. Its `ring` function takes and returns a wire so a larger calculation can reuse it. Running an author tool is only needed to produce data. Editors read the package without loading that tool.
