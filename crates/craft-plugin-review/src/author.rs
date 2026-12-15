@@ -1,27 +1,116 @@
 //! Lower named author expressions into the same small field used by all adapters.
 //! Editors never link this module or parse source text.
 
+use crate::reference::Reference;
 use crate::{
     Settings, Slider,
     glow::MAX_DECLARATION,
     recipe::{Field, Node, PackFile, Recipe},
 };
 use craft_ext_core::id::ExtensionId;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize)]
+/// Editable source with optional named expressions. Only a validated Recipe can be packed.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Source {
-    schema: String,
-    id: ExtensionId,
-    version: [u32; 3],
-    api: [u16; 2],
-    settings: Settings,
-    field: Option<Field>,
-    brushes: Option<PackFile>,
-    #[serde(default)]
-    sliders: Vec<Slider>,
-    program: Option<Vec<String>>,
+pub struct Draft {
+    pub schema: String,
+    pub id: String,
+    pub version: [u32; 3],
+    pub api: [u16; 2],
+    pub settings: Settings,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<Field>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brushes: Option<PackFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sliders: Vec<Slider>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<Vec<String>>,
+}
+
+impl From<Recipe> for Draft {
+    fn from(recipe: Recipe) -> Self {
+        let Recipe { schema, id, version, api, settings, field, brushes, sliders } = recipe;
+        Self { schema, id: id.as_str().into(), version, api, settings, field, brushes, sliders, program: None }
+    }
+}
+
+impl Draft {
+    pub fn starter(operation: Reference, id: &str) -> Result<Self, String> {
+        let source = match operation {
+            Reference::Mend => include_bytes!("../../../examples/recipes/Dust.json").as_slice(),
+            Reference::Grade => include_bytes!("../../../examples/recipes/Harbor.json").as_slice(),
+            Reference::Beacon => include_bytes!("../../../examples/recipes/Pendulum.json").as_slice(),
+            Reference::Dialogue => include_bytes!("../../../examples/recipes/Crosstalk.json").as_slice(),
+            Reference::Portrait => include_bytes!("../../../examples/recipes/Prism.json").as_slice(),
+        };
+        let mut draft = Self::read(source)?;
+        draft.id = id.into();
+        draft.recipe()?;
+        Ok(draft)
+    }
+
+    pub fn read(bytes: &[u8]) -> Result<Self, String> {
+        let draft = Self::parse(bytes)?;
+        draft.recipe()?;
+        Ok(draft)
+    }
+
+    fn parse(bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() > MAX_DECLARATION {
+            return Err("Recipe exceeds 64 KiB.".into());
+        }
+        serde_json::from_slice(bytes).map_err(|e| format!("Invalid source. {e}"))
+    }
+
+    pub fn recipe(&self) -> Result<Recipe, String> {
+        self.clone().lower()
+    }
+
+    fn lower(self) -> Result<Recipe, String> {
+        let Self { schema, id, version, api, settings, field, brushes, sliders, program } = self;
+        let id = ExtensionId::new(&id).map_err(|e| e.to_string())?;
+        let recipe = Recipe { schema, id, version, api, settings, field, brushes, sliders };
+        if let Some(lines) = program {
+            return recipe.with_program(&lines);
+        }
+        recipe.validate()?;
+        Ok(recipe)
+    }
+
+    /// Retain names and labels when updating a slider. A rejected edit leaves the draft intact.
+    pub fn set_default(&mut self, index: usize, value: f32) -> Result<(), String> {
+        let recipe = self.recipe()?;
+        let mut values: Vec<_> = recipe.controls()?.into_iter().map(|c| c.default).collect();
+        *values.get_mut(index).ok_or("Choose an existing control.")? = value;
+        let field = recipe.bind_controls(&values)?;
+        if let Some(lines) = &mut self.program {
+            let slider = &recipe.sliders[index];
+            let line = &mut lines[usize::from(slider.node)];
+            let (name, _) = line.split_once('=').ok_or("Expected a named slider.")?;
+            let next = format!("{} = slider {} {} {} {}", name.trim(), value, slider.min, slider.max, slider.label);
+            if next.len() > 256 {
+                return Err("Shorten the label or slider name.".into());
+            }
+            *line = next;
+        } else {
+            self.field = field;
+        }
+        Ok(())
+    }
+
+    pub fn source(&self) -> Result<Vec<u8>, String> {
+        self.recipe()?;
+        let mut bytes = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        if bytes.len() > MAX_DECLARATION {
+            bytes = serde_json::to_vec(self).map_err(|e| e.to_string())?;
+        }
+        if bytes.len() > MAX_DECLARATION {
+            return Err("Recipe exceeds 64 KiB.".into());
+        }
+        Ok(bytes)
+    }
 }
 
 impl Recipe {
@@ -46,17 +135,7 @@ impl Recipe {
 
     /// Accept the portable JSON declaration or a named program. Packing always writes numbered nodes.
     pub fn from_source(bytes: &[u8]) -> Result<Self, String> {
-        if bytes.len() > MAX_DECLARATION {
-            return Err("Recipe exceeds 64 KiB.".into());
-        }
-        let Source { schema, id, version, api, settings, field, brushes, sliders, program } =
-            serde_json::from_slice(bytes).map_err(|e| format!("Invalid source. {e}"))?;
-        let recipe = Self { schema, id, version, api, settings, field, brushes, sliders };
-        if let Some(lines) = program {
-            return recipe.with_program(&lines);
-        }
-        recipe.validate()?;
-        Ok(recipe)
+        Draft::parse(bytes)?.lower()
     }
 
     /// One assignment per line. The last assignment is the output.

@@ -1,20 +1,19 @@
+use craft_ext::{bounded, publish, sync_dir};
 use craft_plugin_review::glow::{MAX_PACKAGE_BYTES, Package, SCHEMA_ID};
 use craft_plugin_review::{Review, SDK_PIN as SDK, recipe::Recipe, reference::Reference};
 use std::{
     env,
-    fs::{self, File},
-    io::{self, Read, Write},
+    io::{self, Write},
     path::Path,
     process::ExitCode,
 };
-use tempfile::NamedTempFile;
 
 mod oracle;
 mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext new <beacon|portrait|dialogue|grade|mend> --id <owned-id> [--controls] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <beacon|dialogue|portrait|grade> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext new <beacon|portrait|dialogue|grade|mend> --id <owned-id> [--controls] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <beacon|dialogue|portrait|grade|mend> | inspect <artifact>";
 
 fn main() -> ExitCode {
     match run() {
@@ -42,16 +41,8 @@ fn run() -> Result<()> {
         }
         ["new", name, "--id", id, "--controls"] => {
             let (entry, _) = operation(name)?;
-            let template = match entry {
-                Reference::Mend => include_str!("../../../examples/recipes/Dust.json"),
-                Reference::Grade => include_str!("../../../examples/recipes/Harbor.json"),
-                Reference::Beacon => include_str!("../../../examples/recipes/Pendulum.json"),
-                Reference::Dialogue => include_str!("../../../examples/recipes/Crosstalk.json"),
-                Reference::Portrait => include_str!("../../../examples/recipes/Prism.json"),
-            };
-            let mut source: serde_json::Value = serde_json::from_str(template)?;
-            source["id"] = serde_json::Value::String((*id).to_owned());
-            write_recipe(id, &serde_json::to_vec_pretty(&source)?)
+            let source = craft_plugin_review::Draft::starter(entry, id)?;
+            write_recipe(id, &source.source()?)
         }
         ["new", "glow", "--id", id] => project::new(id),
         ["new", name, "--id", id] => {
@@ -108,46 +99,6 @@ fn line(text: &str) -> Result<()> {
 
 fn display(path: &Path) -> Result<&str> {
     path.to_str().filter(|p| !p.contains(['\n', '\r'])).ok_or_else(|| "Path cannot be printed on one line. Choose a different directory.".into())
-}
-
-fn bounded(path: &Path, limit: usize) -> Result<Vec<u8>> {
-    let info = fs::symlink_metadata(path).map_err(|e| format!("Cannot read {}. Check the path. {e}", path.display()))?;
-    if !info.is_file() || info.len() > limit as u64 {
-        return Err(format!("Expected a regular file of at most {limit} bytes. Check {}.", path.display()).into());
-    }
-    let file = File::open(path)?;
-    let mut data = Vec::new();
-    file.take(limit as u64 + 1).read_to_end(&mut data)?;
-    if data.len() != info.len() as usize {
-        return Err("File changed during read. Retry with a stable file.".into());
-    }
-    Ok(data)
-}
-
-fn publish(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
-    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let mut temp = NamedTempFile::new_in(dir)?;
-    temp.write_all(bytes)?;
-    temp.as_file().sync_all()?;
-    if bounded(temp.path(), bytes.len())? != bytes {
-        return Err("Copy verification failed. Check the destination.".into());
-    }
-    if replace {
-        temp.persist(path)?;
-    } else if let Err(e) = temp.persist_noclobber(path)
-        && (e.error.kind() != io::ErrorKind::AlreadyExists || bounded(path, bytes.len())? != bytes)
-    {
-        return Err("Output unavailable or different. Choose a clean destination.".into());
-    }
-    sync_dir(dir)
-}
-
-fn sync_dir(dir: &Path) -> Result<()> {
-    #[cfg(unix)]
-    File::open(dir)?.sync_all()?;
-    #[cfg(not(unix))]
-    let _ = dir;
-    Ok(())
 }
 
 fn operation(name: &str) -> Result<(Reference, &'static str)> {
