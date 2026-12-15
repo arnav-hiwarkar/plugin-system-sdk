@@ -1,0 +1,34 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.orbit",
+  "version": [1, 0, 0],
+  "api": [1, 2],
+  "settings": {
+    "Beacon": {
+      "search": 0, "threshold": 0.75, "radius": 84.0, "intensity": 2.4,
+      "color": [1.0, 0.64, 0.25], "streak": 0.65, "angle_degrees": 22.0, "ring": 0.3
+    }
+  },
+  "field": {
+    "version": 1,
+    "nodes": [
+      "Source",
+      { "Constant": [6.2831855, 6.2831855, 6.2831855] },
+      { "Mul": [0, 1] },
+      { "Constant": [0.0, 1.5707964, 1.5707964] },
+      { "Add": [2, 3] },
+      { "Sin": 4 },
+      { "Constant": [0.0, 0.0, 0.5] },
+      { "Dot": [5, 6] },
+      { "Constant": [2.0, 2.0, 2.0] },
+      { "Add": [7, 8] },
+      { "Constant": [0.75, 0.32, 0.0] },
+      { "Mul": [5, 10] },
+      { "Constant": [0.0, 0.0, 1.5] },
+      { "Add": [11, 12] },
+      { "Div": [13, 9] },
+      { "Constant": [0.5, 0.5, 0.0] },
+      { "Add": [14, 15] }
+    ]
+  }
+}

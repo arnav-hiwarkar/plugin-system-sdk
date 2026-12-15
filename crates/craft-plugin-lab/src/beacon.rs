@@ -175,3 +175,11 @@ impl Flare {
         Ok((cx, cy))
     }
 }
+
+/// Sample a normalized motion curve. The editor maps these to native light keys over one layer.
+/// Source repeats elapsed fraction on xyz. Output is x, y and an intensity multiplier.
+pub fn motion(field: &craft_field::Field) -> Result<[[f32; 3]; 65], &'static str> {
+    let mut curve = std::array::from_fn(|i| [i as f32 / 64.0; 3]);
+    field.prepare(curve.len(), 1)?.row(0, &mut curve)?;
+    Ok(curve)
+}

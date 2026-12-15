@@ -111,3 +111,36 @@ fn a_field_and_pressure_pack_require_both_capabilities_and_cancellation_retires_
     assert!(worker.is_cancelled());
     assert!(grant.finish(&review, &()).is_err());
 }
+
+#[test]
+fn animated_and_audio_fields_need_an_explicit_signal_adapter() {
+    use craft_plugin_review::{
+        Capabilities,
+        recipe::{Node, Recipe},
+    };
+    for (source, package) in [
+        (
+            include_bytes!("../../../../examples/recipes/Orbit.json").as_slice(),
+            include_bytes!("../../../../examples/recipes/Orbit.craftplugin").as_slice(),
+        ),
+        (
+            include_bytes!("../../../../examples/recipes/Interview.json").as_slice(),
+            include_bytes!("../../../../examples/recipes/Interview.craftplugin").as_slice(),
+        ),
+    ] {
+        let mut recipe = Recipe::parse(source).unwrap();
+        assert_eq!(recipe.pack().unwrap(), package);
+        let op = recipe.settings.operation();
+        let mut review = Review::default();
+        review.import(package).unwrap();
+        assert!(review.offer(op).is_err());
+        let offer = review.offer_with(op, Capabilities { field_v1: true, ..Default::default() }).unwrap();
+        let grant = review.enable(&offer, ()).unwrap();
+        assert_eq!(grant.field(&review, &()).unwrap(), recipe.field.as_ref());
+        recipe.api = [1, 1];
+        assert!(recipe.pack().is_err());
+        recipe.api = [1, 2];
+        recipe.field.as_mut().unwrap().nodes.push(Node::Position);
+        assert!(recipe.pack().is_err());
+    }
+}

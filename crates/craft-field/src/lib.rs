@@ -20,6 +20,8 @@ pub enum Node {
     Add(u8, u8),
     Sub(u8, u8),
     Mul(u8, u8),
+    Div(u8, u8),
+    Sin(u8),
     Max(u8, u8),
     Min(u8, u8),
     Dot(u8, u8),
@@ -53,8 +55,8 @@ impl Field {
             let valid = match node {
                 Source | Position => true,
                 Constant(v) => v.iter().all(|x| x.abs() <= LIMIT),
-                Sqrt(a) | Abs(a) | Normalize(a) => prior(a),
-                Add(a, b) | Sub(a, b) | Mul(a, b) | Max(a, b) | Min(a, b) | Dot(a, b) | Cross(a, b) | Step(a, b) => prior(a) && prior(b),
+                Sqrt(a) | Abs(a) | Sin(a) | Normalize(a) => prior(a),
+                Add(a, b) | Div(a, b) | Sub(a, b) | Mul(a, b) | Max(a, b) | Min(a, b) | Dot(a, b) | Cross(a, b) | Step(a, b) => prior(a) && prior(b),
                 Mix(a, b, c) => prior(a) && prior(b) && prior(c),
             };
             if !valid {
@@ -128,6 +130,8 @@ impl Kernel<'_> {
                     Add(a, b) => binary!(a, b, |x, y| x + y),
                     Sub(a, b) => binary!(a, b, |x, y| x - y),
                     Mul(a, b) => binary!(a, b, |x, y| x * y),
+                    Div(a, b) => binary!(a, b, |x: f32, y: f32| if y.abs() < 1e-8 { 0.0 } else { x / y }),
+                    Sin(a) => map(out, |i| read(a, i).map(f32::sin)),
                     Max(a, b) => binary!(a, b, f32::max),
                     Min(a, b) => binary!(a, b, f32::min),
                     Step(a, b) => binary!(a, b, |edge, x| if x >= edge { 1.0 } else { 0.0 }),

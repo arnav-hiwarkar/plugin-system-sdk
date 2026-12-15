@@ -157,7 +157,14 @@ impl Review {
             return Err(format!("{} needs {}. Choose a {} package.", wanted.name(), wanted.host(), supported.name()));
         }
         let required = capabilities.negotiate(&import.package)?;
-        Ok(Offer { required, status: import.status(), permission: wanted.permission(), settings, import: Arc::downgrade(&import.identity) })
+        let permission = match (wanted, required.field_v1) {
+            (Reference::Beacon, true) => "Preview the selected layer. Apply adds an editable light with animated position and intensity keys.",
+            (Reference::Dialogue, true) => {
+                "Weight two microphone levels with a custom rule. Apply changes video cuts only. Master audio stays unchanged."
+            }
+            _ => wanted.permission(),
+        };
+        Ok(Offer { required, status: import.status(), permission, settings, import: Arc::downgrade(&import.identity) })
     }
 
     /// Call from explicit consent only. A receipt comparison alone never takes this step.
@@ -198,6 +205,15 @@ impl<T: PartialEq> Grant<T> {
 
     pub fn cancellation(&self) -> Cancellation {
         self.cancellation.clone()
+    }
+
+    /// Borrow the expression from this import only, after validating the native target.
+    pub fn field<'a>(&self, review: &'a Review, current: &T) -> Result<Option<&'a craft_field::Field>, String> {
+        self.check(review, current)?;
+        Ok(match review.0.as_ref().map(|i| &i.package) {
+            Some(crate::ReviewedPackage::Recipe { recipe, .. }) => recipe.field.as_ref(),
+            _ => None,
+        })
     }
 
     pub fn portrait<'a>(&self, review: &'a Review, current: &T) -> Result<PortraitResources<'a>, String> {

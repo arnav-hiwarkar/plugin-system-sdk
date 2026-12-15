@@ -73,6 +73,16 @@ impl Levels {
     }
 }
 
+/// Version 1 weights see just two normalized RMS values and the current fraction of the job.
+/// Output is two energy multipliers and a switch gate. It cannot add a cut or override shot limits.
+pub struct Weights<'a>(craft_field::Kernel<'a>);
+
+impl<'a> Weights<'a> {
+    pub fn prepare(field: &'a craft_field::Field) -> Result<Self, &'static str> {
+        field.prepare(10, 1).map(Self)
+    }
+}
+
 /// Incremental 48 kHz camera switching. No master audio or session access is needed.
 pub struct Detector {
     windows: usize,
@@ -129,15 +139,32 @@ impl Detector {
     }
 
     /// Push a matched pair. Refusal does not advance either camera.
-    pub fn push_levels(&mut self, [left, right]: [Levels; 2]) -> Result<(), Refusal> {
+    pub fn push_levels(&mut self, pair: [Levels; 2]) -> Result<(), Refusal> {
+        self.push_weighted(pair, None)
+    }
+
+    pub fn push_weighted(&mut self, [left, right]: [Levels; 2], weights: Option<&mut Weights<'_>>) -> Result<(), Refusal> {
         if left.len != right.len {
             return Err(Refusal::Sync);
         }
         if left.len == 0 || left.len > self.windows - self.seen {
             return Err(Refusal::Duration);
         }
-        for i in 0..left.len {
-            self.vote(left.values[i], right.values[i]);
+        if let Some(weights) = weights {
+            let rms = |e: i64| ((e as f64 / WINDOW as f64).sqrt() / 32768.0) as f32;
+            let mut row = [[0.0; 3]; 10];
+            for (i, p) in row.iter_mut().take(left.len).enumerate() {
+                *p = [rms(left.values[i]), rms(right.values[i]), (self.seen + i) as f32 / (self.windows - 1) as f32];
+            }
+            weights.0.row(0, &mut row).map_err(|_| Refusal::Controls)?;
+            for (i, [a, b, gate]) in row.into_iter().take(left.len).enumerate() {
+                let scale = |e: i64, w: f32| if gate >= 0.5 { (e as f64 * f64::from(w)).round() as i64 } else { 0 };
+                self.vote(scale(left.values[i], a), scale(right.values[i], b));
+            }
+        } else {
+            for i in 0..left.len {
+                self.vote(left.values[i], right.values[i]);
+            }
         }
         Ok(())
     }

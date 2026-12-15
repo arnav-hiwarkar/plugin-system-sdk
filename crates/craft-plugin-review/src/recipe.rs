@@ -5,7 +5,7 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 1];
+pub const API: [u16; 2] = [1, 2];
 pub use craft_brush_pack::PackFile;
 pub use craft_field::{Field, Node};
 
@@ -71,16 +71,21 @@ impl Recipe {
         if major != API[0] || minor > API[1] {
             return Err(format!("Recipe requires API {major}.{minor}. This kit supports {}.{}.", API[0], API[1]));
         }
-        if self.field.is_some() || self.brushes.is_some() {
+        if let Some(field) = &self.field {
+            let portrait = matches!(self.settings, Settings::Portrait { .. });
+            if minor < 1 || (minor < 2 && (!portrait || field.nodes.iter().any(|n| matches!(n, Node::Div(..) | Node::Sin(_))))) {
+                return Err("Use API 1.1 for pixel fields, 1.2 for motion, microphone weighting, Div or Sin.".into());
+            }
+            if !portrait && field.nodes.contains(&Node::Position) {
+                return Err("Position requires picture coordinates. Use Source for time or microphone levels.".into());
+            }
+            field.validate()?;
+        }
+        if let Some(brushes) = &self.brushes {
             if minor < 1 || !matches!(self.settings, Settings::Portrait { .. }) {
-                return Err("Fields and brush packs require the Portrait adapter and recipe API 1.1.".into());
+                return Err("Brush packs require the Portrait adapter and recipe API 1.1 or newer.".into());
             }
-            if let Some(field) = &self.field {
-                field.validate()?;
-            }
-            if let Some(brushes) = &self.brushes {
-                brushes.bind(&craft_brush_pack::KNOWN_CAPABILITIES).map_err(|e| format!("Invalid brush pack. {e:?}"))?;
-            }
+            brushes.bind(&craft_brush_pack::KNOWN_CAPABILITIES).map_err(|e| format!("Invalid brush pack. {e:?}"))?;
         }
         self.settings.validate()
     }

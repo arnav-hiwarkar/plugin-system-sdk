@@ -1,0 +1,24 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.interview",
+  "version": [1, 0, 0],
+  "api": [1, 2],
+  "settings": {
+    "Dialogue": { "hold_windows": 10, "confirm_windows": 4, "margin_db": 2.0 }
+  },
+  "field": {
+    "version": 1,
+    "nodes": [
+      "Source",
+      { "Constant": [0.0, 0.0, 1.0] },
+      { "Dot": [0, 1] },
+      { "Constant": [0.08, 0.08, 0.08] },
+      { "Step": [3, 2] },
+      { "Constant": [0.95, 0.95, 0.95] },
+      { "Step": [2, 5] },
+      { "Mul": [4, 6] },
+      { "Constant": [1.0, 0.6, 1.0] },
+      { "Mul": [7, 8] }
+    ]
+  }
+}
