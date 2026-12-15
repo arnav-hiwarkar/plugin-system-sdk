@@ -416,6 +416,9 @@ impl Studio {
                 }
             }
             for (index, control) in artifact.controls.iter().enumerate() {
+                if !craft_plugin_review::Control::visible(&artifact.controls, index, &[]) {
+                    continue;
+                }
                 let mut value = control.default;
                 if craft_plugin_review::control_widget!(ui, control, &mut value) {
                     match self.draft.set_default(index, value) {

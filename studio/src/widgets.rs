@@ -211,7 +211,8 @@ impl Display {
                 ui.small("Faceted layout preview. Check materials, lighting and the active camera in EffectCraft.");
             }
             Self::Images { before, after, caption } => {
-                let points = craft_plugin_review::Control::points(controls);
+                let mut points = craft_plugin_review::Control::points(controls);
+                points.retain(|p| [p.x, p.y].into_iter().all(|i| craft_plugin_review::Control::visible(controls, i, &[])));
                 if !points.is_empty() {
                     ui.horizontal_wrapped(|ui| {
                         ui.selectable_value(selected, None, "Compare");

@@ -124,6 +124,7 @@ pub struct Capabilities {
     pub lut: bool,
     pub optics: bool,
     pub simulation: bool,
+    pub conditional_controls: bool,
     pub motion: bool,
     pub mask_paint: bool,
     pub pressure: bool,
@@ -154,6 +155,7 @@ impl Capabilities {
         lut: true,
         optics: true,
         simulation: true,
+        conditional_controls: true,
         motion: true,
         mask_paint: true,
         pressure: true,
@@ -184,6 +186,7 @@ impl Capabilities {
             offset_samples: field.is_some_and(|f| f.nodes.iter().any(|n| matches!(n, craft_field::Node::Offset(_)))),
             frame_signals: field.is_some_and(craft_field::Field::uses_meter),
             object_time: field.is_some_and(craft_field::Field::uses_time) || recipe.is_some_and(|r| r.simulation.is_some()),
+            conditional_controls: recipe.is_some_and(|r| r.layout.values().any(|s| s.when.is_some())),
             simulation: recipe.is_some_and(|r| r.simulation.is_some()),
             motion: matches!(package.settings(), Some(Settings::Motion(_))),
             optics: recipe.is_some_and(|r| r.optics.is_some()),
@@ -260,6 +263,9 @@ impl Capabilities {
         if required.colors && !self.colors {
             return Err("This adapter cannot present package color pickers.".into());
         }
+        if required.conditional_controls && !self.conditional_controls {
+            return Err("This panel requires a v8 adapter with conditional controls.".into());
+        }
         if required.simulation && !self.simulation {
             return Err("Simulated formations need EffectCraft layer adapter v8.".into());
         }
@@ -328,6 +334,10 @@ impl Offer {
             _ => {}
         }
         message
+    }
+
+    pub fn control_visible(&self, index: usize, values: &[f32]) -> bool {
+        crate::Control::visible(&self.controls, index, values)
     }
 
     /// Invocation values always contain scalars first, then complete RGB triples.

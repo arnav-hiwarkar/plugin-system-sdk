@@ -35,6 +35,26 @@ impl Editor {
             if c.kind.is_continuous() && c.min > 0.0 {
                 ui.checkbox(&mut style.logarithmic, "Logarithmic slider");
             }
+            let drivers = controls
+                .iter()
+                .take_while(|v| v.label != c.label)
+                .filter(|v| matches!(v.kind, craft_plugin_review::ControlKind::Toggle | craft_plugin_review::ControlKind::Choice(_)));
+            egui::ComboBox::from_label("Show this control")
+                .selected_text(style.when.as_ref().map_or("Always".to_string(), |rule| format!("{} = {}", rule.control, rule.equals)))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut style.when, None, "Always");
+                    for driver in drivers {
+                        let choices = match &driver.kind {
+                            craft_plugin_review::ControlKind::Choice(values) => values.clone(),
+                            _ => vec!["Off".into(), "On".into()],
+                        };
+                        for (i, name) in choices.iter().enumerate() {
+                            let condition = craft_plugin_review::Condition { control: driver.label.clone(), equals: i as u8 };
+                            ui.selectable_value(&mut style.when, Some(condition), format!("{} · {name}", driver.label));
+                        }
+                    }
+                });
+            ui.weak("Hidden controls keep their values. Use the same switch in the program to bypass their effect.");
             let mut close = false;
             ui.horizontal_wrapped(|ui| {
                 if ui.button("Clear fields").clicked() {

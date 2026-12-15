@@ -68,6 +68,14 @@ pub struct Slider {
     pub kind: ControlKind,
 }
 
+/// A display rule reads one earlier switch or named choice. Stored values do not change when hidden.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Condition {
+    pub control: String,
+    pub equals: u8,
+}
+
 /// Optional presentation for one named scalar. The host owns the widgets and typography.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -78,6 +86,8 @@ pub struct ControlStyle {
     pub hint: String,
     #[serde(skip_serializing_if = "disabled")]
     pub logarithmic: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub when: Option<Condition>,
 }
 
 fn disabled(v: &bool) -> bool {
@@ -122,6 +132,23 @@ pub struct ControlPoint {
 }
 
 impl Control {
+    /// Resolve nested disclosure without changing the binding order or author defaults.
+    pub fn visible(controls: &[Self], mut index: usize, values: &[f32]) -> bool {
+        while let Some(c) = controls.get(index) {
+            let Some(rule) = &c.style.when else {
+                return true;
+            };
+            let Some(driver) = controls[..index].iter().position(|v| v.label == rule.control) else {
+                return false;
+            };
+            let value = values.get(driver).copied().unwrap_or(controls[driver].default);
+            if value != f32::from(rule.equals) {
+                return false;
+            }
+            index = driver;
+        }
+        false
+    }
     /// Pair "Name X" with "Name Y" without changing control order or removing numeric input.
     pub fn points(controls: &[Self]) -> Vec<ControlPoint> {
         let unit = |c: &Self| c.kind.is_continuous() && c.min == 0.0 && c.max == 1.0;
@@ -198,6 +225,16 @@ impl Recipe {
                 let slider =
                     self.sliders.iter().find(|s| s.label == *label).ok_or_else(|| format!("No scalar control named {label} in this layout."))?;
                 style.validate(slider)?;
+                if let Some(rule) = &style.when {
+                    let valid = self.sliders.iter().take_while(|s| s.label != *label).any(|s| {
+                        s.label == rule.control
+                            && matches!(&s.kind, ControlKind::Toggle | ControlKind::Choice(_))
+                            && s.kind.accepts(s.min, s.max, f32::from(rule.equals))
+                    });
+                    if self.api[1] < 28 || !valid {
+                        return Err(format!("{label} needs API 1.28 and a valid state on an earlier switch or choice."));
+                    }
+                }
             }
         }
         if self.sliders.is_empty() {

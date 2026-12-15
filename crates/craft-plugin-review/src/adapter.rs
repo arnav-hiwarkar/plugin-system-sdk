@@ -110,6 +110,7 @@ impl Adapter {
             field_v3: true,
             expanded_program: revision >= if dialogue { 5 } else { 6 },
             motion: layer && revision >= 8,
+            conditional_controls: revision >= 8,
             simulation: layer && revision >= 8,
             large_scene: layer && revision >= 6,
             extended_math: revision >= if dialogue { 4 } else { 5 },
