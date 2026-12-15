@@ -272,7 +272,7 @@ pub struct Offer {
     pub controls: Vec<crate::Control>,
     pub colors: Vec<crate::ColorControl>,
     pub variations: Vec<crate::VariationChoice>,
-    import: Weak<()>,
+    import: Weak<Signals>,
 }
 
 impl Offer {
@@ -330,26 +330,83 @@ impl Offer {
 /// Single-use adoption right. Drop on Cancel. T must identify the document, selection and content revision.
 #[derive(Debug)]
 pub struct Grant<T> {
-    import: Weak<()>,
+    import: Weak<Signals>,
     target: T,
     settings: Settings,
     cancellation: Cancellation,
 }
 
+#[derive(Default, Debug)]
+pub(super) struct Signals {
+    revoked: AtomicBool,
+    workers: std::sync::Mutex<Vec<Weak<AtomicBool>>>,
+}
+
+impl Signals {
+    fn attach(&self, stop: &Arc<AtomicBool>) -> bool {
+        let Ok(mut workers) = self.workers.lock() else { return false };
+        if self.revoked.load(Ordering::Acquire) {
+            return false;
+        }
+        workers.retain(|w| w.strong_count() != 0);
+        if workers.len() >= 16 {
+            return false;
+        }
+        workers.push(Arc::downgrade(stop));
+        true
+    }
+
+    fn revoke(&self) {
+        self.revoked.store(true, Ordering::Release);
+        let mut workers = self.workers.lock().unwrap_or_else(|e| e.into_inner());
+        for flag in workers.drain(..).filter_map(|w| w.upgrade()) {
+            flag.store(true, Ordering::Release);
+        }
+    }
+}
+
+impl Drop for Signals {
+    fn drop(&mut self) {
+        self.revoke();
+    }
+}
+
 /// A worker can observe cancellation and reimport. It cannot authorize an edit.
 #[derive(Debug, Clone)]
 pub struct Cancellation {
-    import: Weak<()>,
-    cancelled: Arc<AtomicBool>,
+    import: Weak<Signals>,
+    grant: Arc<Signals>,
+    request: Option<Arc<AtomicBool>>,
 }
 
 impl Cancellation {
+    /// Link a fresh decoder or render stop flag to this grant and import.
+    /// Stopping the child never revokes its parent or a sibling request.
+    pub fn for_request(&self, stop: Arc<AtomicBool>) -> Result<Self, String> {
+        if self.request.is_some()
+            || stop.load(Ordering::Acquire)
+            || !self.grant.attach(&stop)
+            || !self.import.upgrade().is_some_and(|import| import.attach(&stop))
+            || stop.load(Ordering::Acquire)
+        {
+            stop.store(true, Ordering::Release);
+            return Err("Preview cancelled or too many active requests.".into());
+        }
+        Ok(Self { grant: self.grant.clone(), import: self.import.clone(), request: Some(stop) })
+    }
+
     pub fn cancel(&self) {
-        self.cancelled.store(true, Ordering::Release);
+        if let Some(flag) = &self.request {
+            flag.store(true, Ordering::Release);
+        } else {
+            self.grant.revoke();
+        }
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.cancelled.load(Ordering::Acquire) || self.import.strong_count() == 0
+        self.grant.revoked.load(Ordering::Acquire)
+            || self.import.strong_count() == 0
+            || self.request.as_ref().is_some_and(|flag| flag.load(Ordering::Acquire))
     }
 }
 
@@ -506,7 +563,7 @@ impl Review {
             return Err("Receipt did not match. Review the file again.".into());
         }
         let target = resolve()?;
-        let cancellation = Cancellation { import: current.import.clone(), cancelled: Arc::new(AtomicBool::new(false)) };
+        let cancellation = Cancellation { import: current.import.clone(), grant: Arc::new(Signals::default()), request: None };
         Ok(Grant { import: current.import, target, settings: current.settings, cancellation })
     }
 }

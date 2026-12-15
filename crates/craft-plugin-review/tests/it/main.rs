@@ -106,8 +106,22 @@ fn a_field_and_pressure_pack_require_both_capabilities_and_cancellation_retires_
     assert_eq!(row[0], row[128]);
     assert_ne!(row[64], row[0]);
     assert!(resources.brushes.unwrap().brush("wash").is_ok());
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
     let worker = grant.cancellation();
+    let a = Arc::new(AtomicBool::new(false));
+    let b = Arc::new(AtomicBool::new(false));
+    let job = worker.for_request(a.clone()).unwrap();
+    let other = worker.for_request(b.clone()).unwrap();
+    job.cancel();
+    assert!(a.load(Ordering::Acquire));
+    assert!(!worker.is_cancelled());
+    assert!(!other.is_cancelled());
     review.clear();
+    assert!(b.load(Ordering::Acquire));
+    assert!(other.is_cancelled());
     assert!(worker.is_cancelled());
     assert!(grant.finish(&review, &()).is_err());
 }

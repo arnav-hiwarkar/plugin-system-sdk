@@ -58,7 +58,7 @@ pub struct Status {
 
 #[derive(Debug)]
 struct Import {
-    identity: Arc<()>,
+    identity: Arc<invocation::Signals>,
     package: ReviewedPackage,
     comparison: Option<ReceiptComparison>,
 }
@@ -78,7 +78,7 @@ impl Review {
     pub fn import(&mut self, bytes: &[u8]) -> Result<Status, String> {
         self.clear();
         let package = ReviewedPackage::read(bytes)?;
-        let import = self.0.insert(Import { identity: Arc::new(()), package, comparison: None });
+        let import = self.0.insert(Import { identity: Arc::new(invocation::Signals::default()), package, comparison: None });
         Ok(import.status())
     }
 
@@ -101,7 +101,7 @@ impl Review {
     /// Replace the previous comparison, including on blank or malformed input.
     pub fn compare(&mut self, line: &str) -> Result<Status, String> {
         let import = self.0.as_mut().ok_or("Import a package for review first.")?;
-        import.identity = Arc::new(());
+        import.identity = Arc::new(invocation::Signals::default());
         import.comparison = Some(import.package.compare_test_line(line));
         Ok(import.status())
     }
