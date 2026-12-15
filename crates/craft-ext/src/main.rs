@@ -138,8 +138,13 @@ fn inspect(path: &Path) -> Result<()> {
     if let Some(entry) = review.operation() {
         let offer = review.offer_with(entry, craft_plugin_review::Capabilities::ALL)?;
         let [major, minor, patch] = status.version;
+        let mut controls = String::new();
+        for control in &offer.controls {
+            use std::fmt::Write;
+            write!(controls, "\n  {} = {} ({} to {})", control.label, control.default, control.min, control.max)?;
+        }
         return line(&format!(
-            "OFF — {} · {}\nID {} · version {major}.{minor}.{patch} · digest {}\nSchema {} · no guest code or extra grants\n{}\n{:?}\nRequires {:?}",
+            "OFF — {} · {}\nID {} · version {major}.{minor}.{patch} · digest {}\nSchema {} · no guest code or extra grants\n{}\n{:?}\nRequires {:?}{controls}",
             entry.host(),
             entry.name(),
             status.id,

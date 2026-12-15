@@ -5,7 +5,7 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 2];
+pub const API: [u16; 2] = [1, 3];
 pub use craft_brush_pack::PackFile;
 pub use craft_field::{Field, Node};
 
@@ -22,12 +22,14 @@ pub struct Recipe {
     pub field: Option<Field>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brushes: Option<PackFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sliders: Vec<crate::Slider>,
 }
 
 impl Recipe {
     pub fn new(id: &str, version: [u32; 3], settings: Settings) -> Result<Self, String> {
         let id = ExtensionId::new(id).map_err(|e| e.to_string())?;
-        let recipe = Self { schema: SCHEMA_ID.into(), id, version, api: API, settings, field: None, brushes: None };
+        let recipe = Self { schema: SCHEMA_ID.into(), id, version, api: API, settings, field: None, brushes: None, sliders: Vec::new() };
         recipe.validate()?;
         Ok(recipe)
     }
@@ -87,6 +89,7 @@ impl Recipe {
             }
             brushes.bind(&craft_brush_pack::KNOWN_CAPABILITIES).map_err(|e| format!("Invalid brush pack. {e:?}"))?;
         }
+        self.controls()?;
         self.settings.validate()
     }
 }

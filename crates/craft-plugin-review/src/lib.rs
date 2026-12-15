@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 mod carrier;
+mod controls;
+pub use controls::{Control, Slider};
 mod invocation;
 mod preview;
 pub use invocation::{Cancellation, Capabilities, Grant, Offer, PortraitResources, Settings};

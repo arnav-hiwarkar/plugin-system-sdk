@@ -66,22 +66,27 @@ impl Reference {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Capabilities {
     pub field_v1: bool,
+    pub sliders: bool,
     pub mask_paint: bool,
     pub pressure: bool,
 }
 
 impl Capabilities {
-    pub const ALL: Self = Self { field_v1: true, mask_paint: true, pressure: true };
+    pub const ALL: Self = Self { field_v1: true, sliders: true, mask_paint: true, pressure: true };
 
     fn negotiate(self, package: &crate::ReviewedPackage) -> Result<Self, String> {
         let crate::ReviewedPackage::Recipe { recipe, .. } = package else { return Ok(Self::default()) };
         let required = Self {
             field_v1: recipe.field.is_some(),
+            sliders: !recipe.sliders.is_empty(),
             mask_paint: recipe.brushes.is_some(),
             pressure: recipe.brushes.as_ref().is_some_and(|b| b.uses_pressure()),
         };
         if required.field_v1 && !self.field_v1 {
             return Err("This adapter lacks vector fields v1.".into());
+        }
+        if required.sliders && !self.sliders {
+            return Err("This adapter cannot show package controls.".into());
         }
         if required.mask_paint && !self.mask_paint {
             return Err("This adapter lacks brush masks.".into());
@@ -100,6 +105,7 @@ pub struct Offer {
     pub permission: &'static str,
     pub required: Capabilities,
     pub settings: Settings,
+    pub controls: Vec<crate::Control>,
     import: Weak<()>,
 }
 
@@ -164,7 +170,11 @@ impl Review {
             }
             _ => wanted.permission(),
         };
-        Ok(Offer { required, status: import.status(), permission, settings, import: Arc::downgrade(&import.identity) })
+        let controls = match &import.package {
+            crate::ReviewedPackage::Recipe { recipe, .. } => recipe.controls()?,
+            _ => Vec::new(),
+        };
+        Ok(Offer { controls, required, status: import.status(), permission, settings, import: Arc::downgrade(&import.identity) })
     }
 
     /// Call from explicit consent only. A receipt comparison alone never takes this step.
@@ -174,6 +184,7 @@ impl Review {
             || current.required != offer.required
             || current.status != offer.status
             || current.settings != offer.settings
+            || current.controls != offer.controls
             || current.permission != offer.permission
         {
             return Err(STALE.into());
@@ -214,6 +225,16 @@ impl<T: PartialEq> Grant<T> {
             Some(crate::ReviewedPackage::Recipe { recipe, .. }) => recipe.field.as_ref(),
             _ => None,
         })
+    }
+
+    /// Freeze control values into a private program. No label or register address comes from the UI.
+    pub fn field_with(&self, review: &Review, current: &T, values: &[f32]) -> Result<Option<craft_field::Field>, String> {
+        self.check(review, current)?;
+        match review.0.as_ref().map(|i| &i.package) {
+            Some(crate::ReviewedPackage::Recipe { recipe, .. }) => recipe.bind_controls(values),
+            _ if values.is_empty() => Ok(None),
+            _ => Err("This package has no custom controls.".into()),
+        }
     }
 
     pub fn portrait<'a>(&self, review: &'a Review, current: &T) -> Result<PortraitResources<'a>, String> {
