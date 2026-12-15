@@ -1,0 +1,45 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.tape",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    29
+  ],
+  "settings": {
+    "Pulse": {
+      "radius": 4,
+      "max_stops": 0.45,
+      "cut": 0.42,
+      "strength": 0.8
+    }
+  },
+  "program": [
+    "input = source",
+    "clock = z input",
+    "shift = slider 0 -1 1 Curve shift",
+    "shifted = add clock shift",
+    "span = value 4",
+    "seg0 = mul shifted span",
+    "one = value 1",
+    "p0 = vector 0 0 0",
+    "p1 = vector 0.95 0.48 1",
+    "mix1 = mix p0 p1 seg0",
+    "seg1 = sub seg0 one",
+    "p2 = vector 1 1 1",
+    "mix2 = mix mix1 p2 seg1",
+    "seg2 = sub seg1 one",
+    "p3 = vector 0.48 0.95 1",
+    "mix3 = mix mix2 p3 seg2",
+    "seg3 = sub seg2 one",
+    "p4 = vector 0 0 0",
+    "mix4 = mix mix3 p4 seg3",
+    "amount = slider 1 0 1 Curve amount",
+    "result = mix one mix4 amount"
+  ],
+  "variations": []
+}

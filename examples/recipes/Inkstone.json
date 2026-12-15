@@ -1,0 +1,45 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.inkstone",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    29
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 1,
+      "detail_gain": 1,
+      "tone_gain": 1
+    }
+  },
+  "program": [
+    "input = source",
+    "weights = vector 0.2126 0.7152 0.0722",
+    "clock = dot input weights",
+    "shift = slider 0 -1 1 Curve shift",
+    "shifted = add clock shift",
+    "span = value 4",
+    "seg0 = mul shifted span",
+    "one = value 1",
+    "p0 = vector 0.04 0.04 0.12",
+    "p1 = vector 0.18 0.16 0.34",
+    "mix1 = mix p0 p1 seg0",
+    "seg1 = sub seg0 one",
+    "p2 = vector 0.27 0.52 0.59",
+    "mix2 = mix mix1 p2 seg1",
+    "seg2 = sub seg1 one",
+    "p3 = vector 0.91 0.71 0.55",
+    "mix3 = mix mix2 p3 seg2",
+    "seg3 = sub seg2 one",
+    "p4 = vector 1 0.98 0.87",
+    "mix4 = mix mix3 p4 seg3",
+    "amount = slider 1 0 1 Curve amount",
+    "result = mix input mix4 amount"
+  ],
+  "variations": []
+}

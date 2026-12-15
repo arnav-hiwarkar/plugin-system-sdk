@@ -1,0 +1,48 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.sail",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    29
+  ],
+  "settings": {
+    "Motion": {
+      "text_only": false,
+      "stagger": 0.45,
+      "travel": [
+        -0.22,
+        0.15
+      ],
+      "fade": true
+    }
+  },
+  "program": [
+    "input = source",
+    "clock = x input",
+    "shift = slider 0 -1 1 Curve shift",
+    "shifted = add clock shift",
+    "span = value 4",
+    "seg0 = mul shifted span",
+    "one = value 1",
+    "p0 = vector 0 0 0",
+    "p1 = vector 0.12 0.58 0.64",
+    "mix1 = mix p0 p1 seg0",
+    "seg1 = sub seg0 one",
+    "p2 = vector 0.5 0.96 1",
+    "mix2 = mix mix1 p2 seg1",
+    "seg2 = sub seg1 one",
+    "p3 = vector 0.93 0.8 1",
+    "mix3 = mix mix2 p3 seg2",
+    "seg3 = sub seg2 one",
+    "p4 = vector 1 1 1",
+    "mix4 = mix mix3 p4 seg3",
+    "amount = slider 1 0 1 Curve amount",
+    "result = mix clock mix4 amount"
+  ],
+  "variations": []
+}
