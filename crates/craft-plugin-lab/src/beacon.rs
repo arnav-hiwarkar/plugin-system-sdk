@@ -4,6 +4,7 @@ use craft_glow_host::{Refusal as GlowError, render};
 pub enum Refusal {
     Layout,
     InvalidColor,
+    InvalidControls,
     Lost,
     Glow(GlowError),
 }
@@ -25,19 +26,10 @@ pub fn follow(width: usize, frame: &[[f32; 4]], mask: &[u8], previous: (usize, u
     {
         return Err(Refusal::Layout);
     }
-    let mut best = None;
-    for (i, &[r, g, b, a]) in frame.iter().enumerate() {
-        if a != 1.0 || ![r, g, b].into_iter().all(|v| (0.0..=16.0).contains(&v)) {
-            return Err(Refusal::InvalidColor);
-        }
-        let distance = (i % width).abs_diff(x).pow(2) + (i / width).abs_diff(y).pow(2);
-        let luma = (r + 2.0 * g + b) * 0.25;
-        if distance <= 64 && luma >= 0.8 && best.is_none_or(|(peak, d, _)| luma > peak || (luma == peak && distance < d)) {
-            best = Some((luma, distance, i));
-        }
+    if frame.iter().any(|&[r, g, b, a]| a != 1.0 || ![r, g, b].into_iter().all(|v| (0.0..=16.0).contains(&v))) {
+        return Err(Refusal::InvalidColor);
     }
-    let (_, _, i) = best.ok_or(Refusal::Lost)?;
-    let center = (i % width, i / width);
+    let center = peak(width, frame, previous, 8, 0.8)?;
     let mut light = Vec::with_capacity(frame.len());
     for j in 0..frame.len() {
         let d = (j % width).abs_diff(center.0).pow(2) + (j / width).abs_diff(center.1).pow(2);
@@ -55,4 +47,104 @@ pub fn follow(width: usize, frame: &[[f32; 4]], mask: &[u8], previous: (usize, u
         }
     }
     Ok(Composite { center, pixels })
+}
+
+fn peak(width: usize, frame: &[[f32; 4]], anchor: (usize, usize), search: usize, threshold: f32) -> Result<(usize, usize), Refusal> {
+    let (ax, ay) = anchor;
+    let mut best = None;
+    for y in ay.saturating_sub(search)..=ay.saturating_add(search).min(frame.len() / width - 1) {
+        for x in ax.saturating_sub(search)..=ax.saturating_add(search).min(width - 1) {
+            let distance = x.abs_diff(ax).pow(2) + y.abs_diff(ay).pow(2);
+            if distance > search * search {
+                continue;
+            }
+            let [r, g, b, a] = frame[y * width + x];
+            if a <= 0.0 || a > 1.0 {
+                continue;
+            }
+            let luma = r * 0.25 + g * 0.5 + b * 0.25;
+            if luma.is_finite() && luma >= threshold && best.is_none_or(|(peak, d, _)| luma > peak || (luma == peak && distance < d)) {
+                best = Some((luma, distance, (x, y)));
+            }
+        }
+    }
+    best.map(|(_, _, xy)| xy).ok_or(Refusal::Lost)
+}
+
+/// A local lens light. Distances are in raster pixels. Set search to zero to place
+/// the light directly, or pass an animated anchor to follow the brightest nearby point.
+#[derive(Clone, Copy, Debug)]
+pub struct Flare {
+    pub search: usize,
+    pub threshold: f32,
+    pub radius: f32,
+    pub intensity: f32,
+    pub color: [f32; 3],
+    pub streak: f32,
+    pub angle_radians: f32,
+    pub ring: f32,
+}
+
+impl Flare {
+    /// Add a core, soft halo, diffraction ring and directional streak in place.
+    /// The frame is associated linear RGBA. The optional coverage plane is row-major.
+    /// Alpha and pixels outside the light stay unchanged. A refusal writes nothing.
+    pub fn apply(&self, width: usize, frame: &mut [[f32; 4]], mask: Option<&[u8]>, anchor: (usize, usize)) -> Result<(usize, usize), Refusal> {
+        if width == 0
+            || !frame.len().is_multiple_of(width)
+            || anchor.0 >= width
+            || anchor.1 >= frame.len() / width
+            || mask.is_some_and(|m| m.len() != frame.len())
+        {
+            return Err(Refusal::Layout);
+        }
+        if self.search > 512
+            || !(0.0..=16.0).contains(&self.threshold)
+            || !(0.5..=512.0).contains(&self.radius)
+            || !(0.0..=16.0).contains(&self.intensity)
+            || !self.color.iter().all(|v| (0.0..=1.0).contains(v))
+            || !(0.0..=1.0).contains(&self.streak)
+            || !(0.0..=1.0).contains(&self.ring)
+            || !self.angle_radians.is_finite()
+        {
+            return Err(Refusal::InvalidControls);
+        }
+        let (cx, cy) = if self.search == 0 { anchor } else { peak(width, frame, anchor, self.search, self.threshold)? };
+        if self.intensity == 0.0 {
+            return Ok((cx, cy));
+        }
+        let reach = (self.radius * if self.streak > 0.0 { 3.0 } else { 1.0 }).ceil() as usize;
+        let (sin, cos) = self.angle_radians.sin_cos();
+        let inv = 1.0 / self.radius;
+        let left = cx.saturating_sub(reach);
+        let right = cx.saturating_add(reach).min(width - 1);
+        for y in cy.saturating_sub(reach)..=cy.saturating_add(reach).min(frame.len() / width - 1) {
+            let dy = (y as f32 - cy as f32) * inv;
+            let start = y * width + left;
+            for (offset, p) in frame[start..=y * width + right].iter_mut().enumerate() {
+                if p[3] <= 0.0 || p[3] > 1.0 || !p[3].is_finite() {
+                    continue;
+                }
+                let dx = ((left + offset) as f32 - cx as f32) * inv;
+                let d2 = dx * dx + dy * dy;
+                let mut add = 0.0;
+                if d2 < 1.0 {
+                    let halo = (1.0 - d2).powi(3);
+                    let ring = (1.0 - ((d2 - 0.49) * 14.0).abs()).max(0.0);
+                    add = halo * (0.18 + 1.0 / (1.0 + 160.0 * d2)) + self.ring * ring * ring * 0.25;
+                }
+                if self.streak > 0.0 && d2 < 9.0 {
+                    let across = dy * cos - dx * sin;
+                    add += self.streak * (1.0 - d2 / 9.0).powi(3) / (1.0 + 1400.0 * across * across);
+                }
+                let amount = add * self.intensity * p[3] * mask.map_or(1.0, |m| f32::from(m[start + offset]) / 255.0);
+                if amount > 0.0 {
+                    for (lane, color) in p[..3].iter_mut().zip(self.color) {
+                        *lane += color * amount;
+                    }
+                }
+            }
+        }
+        Ok((cx, cy))
+    }
 }

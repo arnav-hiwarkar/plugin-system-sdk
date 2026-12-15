@@ -8,6 +8,9 @@ The rows below motivate experiments. None earns product coverage.
 
 ## Beacon · EffectCraft
 
+For editor use, `beacon::Flare::apply` operates directly on associated linear RGBA at native resolution. The anchor can be animated. A zero search radius gives manual placement. A positive radius follows the brightest qualifying point in that frame near the anchor. A missing peak leaves the frame unchanged. Radius, tint, intensity, a ring and an angled streak control the additive light. A coverage mask is optional. This uses bounded analytical falloff independently of the fixed Glow recipe.
+
+
 Pass the previous center and this frame's mask to `beacon::follow`. Within eight
 pixels the brightest point above the threshold wins, then nearest, then raster
 order. A missing peak refuses. A warm radial core feeds the kit CPU Glow renderer.
