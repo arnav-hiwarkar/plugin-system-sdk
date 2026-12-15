@@ -214,15 +214,19 @@ impl Draft {
 
     /// Import from a canonical Craft recipe package or an editable JSON source. No reference or grant is retained.
     pub fn combine_bytes(&self, data: &[u8], mode: Combine) -> Result<Self, String> {
-        let donor = if data.starts_with(b"PK") {
+        self.combine(&Self::donor(data)?, mode)
+    }
+
+    /// Read only validated recipe data, without importing an enablement or executable.
+    pub fn donor(data: &[u8]) -> Result<Self, String> {
+        if data.starts_with(b"PK") {
             let crate::ReviewedPackage::Recipe { recipe, .. } = crate::ReviewedPackage::read(data)? else {
-                return Err("Choose a recipe package with a field program.".into());
+                return Err("Choose an editable recipe package.".into());
             };
-            Self::from(*recipe)
+            Ok(Self::from(*recipe))
         } else {
-            Self::read(data)?
-        };
-        self.combine(&donor, mode)
+            Self::read(data)
+        }
     }
 
     /// Assemble one editable, bounded program under the current identity, resources and native settings.

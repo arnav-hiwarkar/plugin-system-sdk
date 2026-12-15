@@ -48,6 +48,24 @@ Use [Afterlight](../examples/recipes/Afterlight.json) for threshold bloom, [Scan
 * Pixels are premultiplied in the host's linear working primaries. Grade contrast and saturation run before the passes. Strength mixes with the original. The common limit is 9,437,184 pixels and 16,384 per side. Reduced preview sampling can change the apparent detail. The optional GPU path uses fixed host shaders, up to 2,097,152 pixels and 134,217,728 taps. Studio and PhotoCraft compare optical proposals against CPU output. Device refusal, mismatch or excess work leaves the CPU path available. EffectCraft (plugin-gpu) and FilmCraft (gpu-grade-sample) offer opt-in optical comparison during private video preview. They compare every linear component before Strength, share source-pixel CRT row and column coverage at reduced scales, and keep the CPU result on any difference. This adds comparison work and leaves playback and export on CPU.
 * EffectCraft requires a visible non-adjustment layer in a supported built-in working space. FilmCraft requires an online local movie or still and Rec.709 or Rec.2020 primaries. PhotoCraft supports untagged sRGB and Display P3 under the corresponding built-in working spaces, supported tagged RGB16, and embedded linear-sRGB float for optics. Higher depths use CPU only with 2,097,152 pixels and 128 tiles maximum. See the editor guides for profile restrictions.
 
+### Build a stack from two looks
+
+Set the pass order first. In Studio, open Aureole and expand **Generate pass controls**. Choose **Append passes and generate controls…** and open Porthole.json or Porthole.craftplugin. The two programs are evaluated separately at their original pass positions. The result gives you independent controls for light and lens distortion. **Replace program with pass controls** converts just the open stack. **Undo edit** restores the old program.
+
+From a fresh output directory with the kit's recipe directory in `$looks`, try these commands.
+
+```sh
+craft-ext stack "$looks/Aureole.json" --then "$looks/Porthole.craftplugin" --id studio.example.bevel
+craft-ext stack studio.example.bevel.json --then "$looks/SilverDust.json" --id studio.example.grit
+craft-ext pack studio.example.grit.json --for effectcraft
+craft-ext verify studio.example.grit.json studio.example.grit.craftplugin --for photocraft
+craft-ext panel "$looks/Glasshouse.json" --id studio.example.cinema
+```
+
+Rust authors can call `Draft::with_optical_panel()` or `base.append_optics(&other)`. Both return a new editable draft. The first grade's contrast and saturation run once, with its strength controlling the whole stack. The appended grade must have all three global controls at one. Use at most four passes and twelve distinct variation names. A shared variation name changes both parts. A name on only one side leaves the other at its defaults.
+
+These actions replace the old program and layout. They check the effective pass values for every named look and the defaults. Each pass gets three sliders in its own section, including integer pixel controls where applicable. Kernel offset keeps its original sign. The displayed pass settings now act as ceilings for the generated program. Use **Package controls** to change the resulting values. Reordering passes later can change which channels a program drives because the program reads pass position.
+
 ### Curved glass and grain
 
 API 1.34 adds optical stack v5 for the v14 layer, clip and selection pickers. Use **+ Lens** or **+ Grain** in Studio. [Porthole](../examples/recipes/Porthole.json) and [SilverDust](../examples/recipes/SilverDust.json) isolate each pass. [Glasshouse](../examples/recipes/Glasshouse.json) runs highlight diffusion, 360 scan lines, a bowed screen and grain with independent controls. [Darkroom](../examples/recipes/Darkroom.json) combines sharpening, amber halation and paper grain. Select **Preview through** to inspect an intermediate result. Choose **Full stack** to export.

@@ -100,6 +100,16 @@ pub fn read(path: &Path) -> Result<(Draft, bool), String> {
     Ok((Recipe::fork(&bytes, id)?.into(), false))
 }
 
+pub fn append_optics(draft: &Draft) -> Option<Result<Draft, String>> {
+    let path = FileDialog::new().set_title("Append optical passes").add_filter("Optical recipe or package", &["json", "craftplugin"]).pick_file()?;
+    Some(
+        craft_ext::bounded(&path, MAX_PACKAGE_BYTES)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| Draft::donor(&bytes))
+            .and_then(|other| draft.append_optics(&other)),
+    )
+}
+
 fn cube_bytes(path: &Path) -> Result<Vec<u8>, String> {
     if !extension(path, "cube") {
         return Err("Choose a .cube look.".into());

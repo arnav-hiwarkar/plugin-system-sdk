@@ -452,6 +452,36 @@ impl Studio {
         }
         changed |= widgets::tool_defaults(ui, &mut self.draft);
         changed |= crate::passes::edit(ui, &mut self.draft, timed);
+        if self.draft.optics.is_some() {
+            let mut generated = false;
+            ui.collapsing("Generate pass controls", |ui| {
+                ui.label("Give each pass three independent controls. This replaces the program, names and panel layout. Current values and named looks must match exactly. Undo edit restores the original.");
+                ui.weak("Set the pass order first. A program reads pass positions, so later reordering can change which values it drives.");
+                let result = if ui.button("Replace program with pass controls").clicked() {
+                    Some(self.draft.with_optical_panel())
+                } else {
+                    ui.label("Append up to four passes in total. The first grade owns the global settings. Matching variation names switch both looks together.");
+                    if ui.button("Append passes and generate controls…").clicked() {
+                        document::append_optics(&self.draft)
+                    } else {None}
+                };
+                match result {
+                    Some(Ok(next)) => {
+                        self.draft = next;
+                        self.presentation = Default::default();
+                        self.view.through = None;
+                        self.variation_name.clear();
+                        self.notice = Some(Ok("Generated pass controls. Edit the new panel below.".into()));
+                        generated = true;
+                    }
+                    Some(Err(e)) => self.notice = Some(Err(e)),
+                    None=>{}
+                }
+            });
+            if generated {
+                return true;
+            }
+        }
         if self.draft.settings.operation() == Reference::Grade && self.draft.optics.is_none() {
             ui.separator();
             let embedded = self.draft.lut.is_some();

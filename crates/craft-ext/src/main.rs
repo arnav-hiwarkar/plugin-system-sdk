@@ -18,7 +18,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext create <template> --id <owned-id> --for <editor> | verify <recipe.json> <package.craftplugin> --for <editor> | bake <source.rgb> <--allow-generated-grid|--allow-generated-curve operation> --id <owned-id> | learn <swatches.json> <portrait|grade> --id <owned-id> | cpp <template> --id <owned-id> | templates [--for <editor>] [--find <words>] | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse|motion|timing> --id <owned-id> [--controls|--curve|--gradient] | fork <package> --id <new-id> | pack <recipe.json> [--revision] [--for <effectcraft|filmcraft|photocraft>] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | gradient <recipe.json|package.craftplugin> | gradient <base.json> --apply <gradient.json> <auto|across|down|radius|detail> --id <new-id> | fragments | fragment <source.json> --output <block> --inputs <a,b> --name <name> | insert <source.json> --after <block> --fragment <file|@example> --id <new-id> <input=block>... | iterate <source.json> --after <block> --fragment <file|@example> --feed <input> --passes <1..8> --id <new-id> <input=block>... | focus <portrait.json> --id <new-id> | duck <dialogue.json> --id <new-id> | orbit <formation.json> --id <new-id> | compact <source.json> --id <new-id> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-samples <curve.json|look.cube> <operation> --id <owned-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse|motion|timing> | fit <portrait.json|package.craftplugin> <width> <height> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext create <template> --id <owned-id> --for <editor> | verify <recipe.json> <package.craftplugin> --for <editor> | bake <source.rgb> <--allow-generated-grid|--allow-generated-curve operation> --id <owned-id> | learn <swatches.json> <portrait|grade> --id <owned-id> | cpp <template> --id <owned-id> | templates [--for <editor>] [--find <words>] | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse|motion|timing> --id <owned-id> [--controls|--curve|--gradient] | fork <package> --id <new-id> | pack <recipe.json> [--revision] [--for <effectcraft|filmcraft|photocraft>] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | gradient <recipe.json|package.craftplugin> | gradient <base.json> --apply <gradient.json> <auto|across|down|radius|detail> --id <new-id> | fragments | fragment <source.json> --output <block> --inputs <a,b> --name <name> | insert <source.json> --after <block> --fragment <file|@example> --id <new-id> <input=block>... | iterate <source.json> --after <block> --fragment <file|@example> --feed <input> --passes <1..8> --id <new-id> <input=block>... | stack <base.json> --then <other.json|package.craftplugin> --id <new-id> | panel <optics.json> --id <new-id> | focus <portrait.json> --id <new-id> | duck <dialogue.json> --id <new-id> | orbit <formation.json> --id <new-id> | compact <source.json> --id <new-id> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-samples <curve.json|look.cube> <operation> --id <owned-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse|motion|timing> | fit <portrait.json|package.craftplugin> <width> <height> | inspect <artifact>";
 
 fn main() -> ExitCode {
     if let Some(ok) = craft_ext::bake::worker_entry() {
@@ -238,7 +238,7 @@ fn run() -> Result<()> {
             publish(&file, &data, false)?;
             line(display(&file)?)
         }
-        [command @ ("orbit" | "focus" | "duck"), path, "--id", id] => {
+        [command @ ("orbit" | "focus" | "duck" | "panel"), path, "--id", id] => {
             let mut draft = Draft::read(&bounded(Path::new(path), MAX_PACKAGE_BYTES)?)?;
             if draft.id == *id {
                 return Err("Choose a new ID for the edited copy.".into());
@@ -246,6 +246,7 @@ fn run() -> Result<()> {
             draft.id = id.to_string();
             draft.version = [1, 0, 0];
             let next = match *command {
+                "panel" => draft.with_optical_panel()?,
                 "focus" => draft.with_focus()?,
                 "duck" => draft.with_ducking()?,
                 _ => draft.with_orbit()?,
@@ -274,6 +275,18 @@ fn run() -> Result<()> {
             draft.version = [1, 0, 0];
             let next = draft.branch(name)?;
             write_recipe(id, &next.source()?)
+        }
+        ["stack", base, "--then", donor, "--id", id] => {
+            let mut draft = Draft::read(&bounded(Path::new(base), MAX_PACKAGE_BYTES)?)?;
+            let other = Draft::donor(&bounded(Path::new(donor), MAX_PACKAGE_BYTES)?)?;
+            if draft.id == *id || other.id == *id {
+                return Err("Choose a new ID different from both optical sources.".into());
+            }
+            draft.id = id.to_string();
+            draft.version = [1, 0, 0];
+            let next = draft.append_optics(&other)?;
+            write_recipe(id, &next.source()?)?;
+            line("Created independent controls for the combined passes. The first grade controls the whole stack.")
         }
         ["combine", base, flag, donor, "--id", id] => {
             let mode = match *flag {

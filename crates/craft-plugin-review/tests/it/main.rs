@@ -410,3 +410,89 @@ fn lens_and_grain_need_v14_without_timing_on_clip_or_selection() {
         assert!(recipe.pack().is_err());
     }
 }
+
+#[cfg(feature = "author")]
+#[test]
+fn optical_panels_round_trip_the_catalog_and_isolate_the_selected_pass() {
+    use craft_plugin_review::{Adapter, Draft, Settings, Template};
+    let passes = |draft: &Draft| {
+        let r = draft.recipe().unwrap();
+        let Settings::Grade { contrast, saturation, strength } = r.settings else { panic!() };
+        r.optics.unwrap().bind(r.field.as_ref(), contrast, saturation, strength).unwrap().passes().to_vec()
+    };
+    let mut total = 0;
+    for item in Template::search("", None) {
+        let draft = item.template.create("org.example.optics").unwrap();
+        if draft.optics.is_none() {
+            continue;
+        }
+        let before = passes(&draft);
+        let panel = draft.with_optical_panel().unwrap_or_else(|e| panic!("{}: {e}", item.template.name));
+        assert_eq!(before, passes(&panel));
+        assert_eq!(panel.variations.len(), draft.variations.len());
+        let recipe = panel.recipe().unwrap();
+        let controls = recipe.controls().unwrap();
+        assert_eq!(controls.len(), before.len() * 3);
+        let mut review = Review::default();
+        assert!(!review.import(&recipe.pack().unwrap()).unwrap().enabled);
+        for host in [Adapter::EffectLayerV14, Adapter::FilmClipV14, Adapter::PhotoSelectionV14] {
+            review.offer_for(host).unwrap();
+        }
+        assert!(review.offer_for(Adapter::FilmDialogueV9).is_err());
+        for (i, control) in controls.iter().enumerate() {
+            let mut changed = panel.clone();
+            let value = if control.default == control.max { control.min } else { control.max };
+            changed.set_default(i, value).unwrap();
+            for (j, (a, b)) in before.iter().zip(passes(&changed)).enumerate() {
+                assert_eq!(a != &b, i / 3 == j, "{} {} pass {j}", item.template.name, control.label);
+            }
+        }
+        total += 1;
+    }
+    assert!(total >= 12);
+    let mut original = Template::named("Glasshouse").unwrap().create("org.example.crt").unwrap();
+    let mut other = original.clone();
+    other.set_default(0, 0.75).unwrap();
+    original = original.with_variation("Strong", &other).unwrap();
+    let generated = original.with_optical_panel().unwrap();
+    assert_eq!(passes(&other), passes(&generated.use_variation("Strong").unwrap()));
+    assert!(Template::named("Harbor").unwrap().create("org.example.look").unwrap().with_optical_panel().is_err());
+}
+
+#[cfg(feature = "author")]
+#[test]
+fn optical_assembly_binds_each_input_before_renumbering() {
+    use craft_plugin_review::{Draft, Settings, Template};
+    let load = |name: &str| Template::named(name).unwrap().create("org.example.stack").unwrap();
+    let bound = |d: &Draft| {
+        let r = d.recipe().unwrap();
+        r.optics.unwrap().bind(r.field.as_ref(), 1., 1., 1.).unwrap().passes().to_vec()
+    };
+    let a = load("Aureole").with_optical_panel().unwrap();
+    let b = load("Porthole").with_optical_panel().unwrap();
+    let mut bright = a.clone();
+    bright.set_default(0, 3.25).unwrap();
+    let mut curved = b.clone();
+    curved.set_default(0, 0.75).unwrap();
+    let left = a.with_variation("Bright", &bright).unwrap().with_variation("Pair", &bright).unwrap();
+    let right = b.with_variation("Curved", &curved).unwrap().with_variation("pair", &curved).unwrap();
+    let binary = right.recipe().unwrap().pack().unwrap();
+    for data in [binary, right.source().unwrap()] {
+        let combined = left.append_optics(&Draft::donor(&data).unwrap()).unwrap();
+        assert_eq!(combined.variations.len(), 3);
+        assert_eq!(bound(&combined), [bound(&a), bound(&b)].concat());
+        for (label, x, y) in [("Bright", &bright, &b), ("Curved", &a, &curved), ("Pair", &bright, &curved)] {
+            assert_eq!(bound(&combined.use_variation(label).unwrap()), [bound(x), bound(y)].concat());
+        }
+        let twice = combined.append_optics(&combined).unwrap();
+        assert_eq!(bound(&twice).len(), 4);
+        assert!(twice.append_optics(&b).is_err());
+    }
+    let mut tinted = b;
+    if let Settings::Grade { contrast, .. } = &mut tinted.settings {
+        *contrast = 1.1;
+    }
+    assert!(a.append_optics(&tinted).is_err());
+    assert!(a.append_optics(&load("Harbor")).is_err());
+    assert!(Draft::donor(b"PK").is_err());
+}

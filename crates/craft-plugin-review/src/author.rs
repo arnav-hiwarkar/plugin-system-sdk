@@ -8,6 +8,7 @@ pub mod curve;
 pub mod fragment;
 pub mod gradient;
 pub mod learn;
+mod panel;
 pub mod program;
 pub mod sampled;
 pub mod templates;
