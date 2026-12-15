@@ -219,6 +219,10 @@ fn inspect(path: &Path) -> Result<()> {
         let offer = review.offer_with(entry, craft_plugin_review::Capabilities::ALL)?;
         let [major, minor, patch] = status.version;
         let mut controls = String::new();
+        if let Some(summary) = offer.field_summary() {
+            controls.push('\n');
+            controls.push_str(&summary);
+        }
         for control in &offer.controls {
             use std::fmt::Write;
             write!(controls, "\n  {} = {} ({} to {})", control.label, control.default, control.min, control.max)?;

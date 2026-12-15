@@ -8,6 +8,7 @@ pub struct Artifact {
     pub controls: Vec<Control>,
     pub colors: Vec<craft_plugin_review::ColorControl>,
     pub brushes: Vec<String>,
+    pub field: Option<String>,
     pub permission: &'static str,
     pub source: Vec<u8>,
     package: Vec<u8>,
@@ -26,7 +27,16 @@ impl Artifact {
         } else {
             Vec::new()
         };
-        Ok(Self { source, package, status, controls: offer.controls, colors: offer.colors, permission: offer.permission, brushes })
+        Ok(Self {
+            source,
+            package,
+            status,
+            field: offer.field_summary(),
+            controls: offer.controls,
+            colors: offer.colors,
+            permission: offer.permission,
+            brushes,
+        })
     }
 
     pub fn save(&self, source: bool) -> Result<Option<String>, String> {

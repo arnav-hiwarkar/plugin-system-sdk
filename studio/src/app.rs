@@ -501,6 +501,9 @@ impl Studio {
             }
         }
         ui.separator();
+        if let Some(field) = &artifact.field {
+            ui.label(field.as_str());
+        }
         if let Some(name) = self.blocks.as_ref().and_then(crate::blocks::Workspace::inspecting) {
             ui.strong(format!("Selected output · {name}"));
             ui.weak("This sample follows a branch. Return to the full program before keeping changes or exporting.");

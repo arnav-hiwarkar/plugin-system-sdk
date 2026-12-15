@@ -94,6 +94,7 @@ impl Reference {
 pub struct Capabilities {
     pub field_v1: bool,
     pub field_v2: bool,
+    pub field_v3: bool,
     pub sliders: bool,
     pub colors: bool,
     pub lut: bool,
@@ -102,7 +103,8 @@ pub struct Capabilities {
 }
 
 impl Capabilities {
-    pub const ALL: Self = Self { field_v1: true, field_v2: true, sliders: true, colors: true, lut: true, mask_paint: true, pressure: true };
+    pub const ALL: Self =
+        Self { field_v1: true, field_v2: true, field_v3: true, sliders: true, colors: true, lut: true, mask_paint: true, pressure: true };
 
     fn negotiate(self, package: &crate::ReviewedPackage) -> Result<Self, String> {
         let repair = matches!(package.settings(), Some(Settings::Mend { .. }));
@@ -110,9 +112,11 @@ impl Capabilities {
             crate::ReviewedPackage::Recipe { recipe, .. } => Some(recipe),
             _ => None,
         };
+        let field = recipe.and_then(|r| r.field.as_ref());
         let required = Self {
-            field_v1: recipe.is_some_and(|r| r.field.is_some()),
-            field_v2: recipe.and_then(|r| r.field.as_ref()).is_some_and(|f| f.version == 2),
+            field_v1: field.is_some(),
+            field_v2: field.is_some_and(|f| f.version >= 2),
+            field_v3: field.is_some_and(|f| f.version >= 3),
             lut: recipe.is_some_and(|r| r.lut.is_some()),
             colors: recipe.is_some_and(|r| !r.colors.is_empty()),
             sliders: recipe.is_some_and(|r| !r.sliders.is_empty()),
@@ -124,6 +128,9 @@ impl Capabilities {
         }
         if required.field_v2 && !self.field_v2 {
             return Err("This adapter lacks vector fields v2.".into());
+        }
+        if required.field_v3 && !self.field_v3 {
+            return Err("This adapter lacks vector fields v3 for geometry, lighting and noise.".into());
         }
         if required.sliders && !self.sliders {
             return Err("This adapter cannot show package controls.".into());
@@ -150,6 +157,7 @@ pub struct Offer {
     pub status: Status,
     pub permission: &'static str,
     pub required: Capabilities,
+    pub field: Option<crate::recipe::FieldInfo>,
     pub settings: Settings,
     pub controls: Vec<crate::Control>,
     pub colors: Vec<crate::ColorControl>,
@@ -157,6 +165,21 @@ pub struct Offer {
 }
 
 impl Offer {
+    /// Describe the actual field workload before Enable. A Grade samples a fixed lattice, independently of the target size.
+    pub fn field_summary(&self) -> Option<String> {
+        let info = self.field?;
+        let mut message = format!("Field v{} · {} blocks · {} work units per sample", info.version, info.nodes, info.work_per_sample);
+        match self.settings {
+            Settings::Portrait { .. } => {
+                let limit = info.max_samples.min(craft_brush_pack::MAX_MASK_PIXELS);
+                message.push_str(&format!(" · selection bounds up to {limit} pixels"));
+            }
+            Settings::Grade { .. } => message.push_str(" · 4913 RGB samples"),
+            _ => {}
+        }
+        Some(message)
+    }
+
     /// Invocation values always contain scalars first, then complete RGB triples.
     pub fn defaults(&self) -> Vec<f32> {
         self.controls.iter().map(|c| c.default).chain(self.colors.iter().flat_map(|c| c.default)).collect()
@@ -255,17 +278,20 @@ impl Review {
             }
             _ => wanted.permission(),
         };
-        let (controls, colors) = match &import.package {
-            crate::ReviewedPackage::Recipe { recipe, .. } => (recipe.controls()?, recipe.colors()?),
-            _ => (Vec::new(), Vec::new()),
+        let (controls, colors, field) = match &import.package {
+            crate::ReviewedPackage::Recipe { recipe, .. } => {
+                (recipe.controls()?, recipe.colors()?, recipe.field.as_ref().map(craft_field::Field::info).transpose()?)
+            }
+            _ => (Vec::new(), Vec::new(), None),
         };
-        Ok(Offer { controls, colors, required, status: import.status(), permission, settings, import: Arc::downgrade(&import.identity) })
+        Ok(Offer { field, controls, colors, required, status: import.status(), permission, settings, import: Arc::downgrade(&import.identity) })
     }
 
     /// Call from explicit consent only. A receipt comparison alone never takes this step.
     pub fn enable<T: PartialEq>(&self, offer: &Offer, target: T) -> Result<Grant<T>, String> {
         let current = self.offer_with(offer.settings.operation(), offer.required)?;
         if !current.import.ptr_eq(&offer.import)
+            || current.field != offer.field
             || current.required != offer.required
             || current.status != offer.status
             || current.settings != offer.settings

@@ -5,10 +5,10 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 12];
+pub const API: [u16; 2] = [1, 13];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
-    Field, Node,
+    Field, FieldInfo, Node,
     drift::Drift,
     formation::{Formation, Instance, Solid},
     grade::{Grade, Lut},
@@ -108,6 +108,9 @@ impl Recipe {
             return Err("Color grades require recipe API 1.4.".into());
         }
         if let Some(field) = &self.field {
+            if field.version == 3 && minor < 13 {
+                return Err("Vector fields v3 require recipe API 1.13.".into());
+            }
             if field.version == 2 && minor < 9 {
                 return Err("Vector fields v2 require recipe API 1.9.".into());
             }

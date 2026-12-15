@@ -4,6 +4,7 @@
 
 pub mod drift;
 pub mod formation;
+mod geometry;
 pub mod grade;
 
 use serde::{Deserialize, Serialize};
@@ -46,6 +47,13 @@ pub enum Node {
     Smooth(u8, u8, u8),
     Rotate(u8, u8),
     Hash(u8),
+    Distance(u8, u8),
+    BoxDistance(u8, u8),
+    Segment(u8, u8, u8),
+    Diffuse(u8, u8),
+    Reflect(u8, u8),
+    Spin(u8, u8, u8),
+    Noise(u8),
 }
 
 impl Node {
@@ -53,6 +61,20 @@ impl Node {
         use Node::*;
         match self {
             X(_) | Y(_) | Z(_) | Join(..) | Cos(_) | Floor(_) | Fract(_) | Length(_) | Smooth(..) | Rotate(..) | Hash(_) => 2,
+            Distance(..) | BoxDistance(..) | Segment(..) | Diffuse(..) | Reflect(..) | Spin(..) | Noise(_) => 3,
+            _ => 1,
+        }
+    }
+
+    /// Admission units per sample. Pre-v3 instructions keep their original cost.
+    pub fn cost(self) -> usize {
+        match self {
+            Self::Distance(..) => 2,
+            Self::Reflect(..) => 3,
+            Self::BoxDistance(..) | Self::Diffuse(..) => 4,
+            Self::Segment(..) => 5,
+            Self::Spin(..) => 6,
+            Self::Noise(_) => 12,
             _ => 1,
         }
     }
@@ -61,11 +83,24 @@ impl Node {
         use Node::*;
         match self {
             Source | Position | Constant(_) => ([0; 3], 0),
-            Sqrt(a) | Abs(a) | Sin(a) | Normalize(a) | X(a) | Y(a) | Z(a) | Cos(a) | Floor(a) | Fract(a) | Length(a) | Hash(a) => ([a, 0, 0], 1),
-            Add(a, b) | Div(a, b) | Sub(a, b) | Mul(a, b) | Max(a, b) | Min(a, b) | Dot(a, b) | Cross(a, b) | Step(a, b) | Rotate(a, b) => {
-                ([a, b, 0], 2)
+            Sqrt(a) | Abs(a) | Sin(a) | Normalize(a) | X(a) | Y(a) | Z(a) | Cos(a) | Floor(a) | Fract(a) | Length(a) | Hash(a) | Noise(a) => {
+                ([a, 0, 0], 1)
             }
-            Mix(a, b, c) | Join(a, b, c) | Smooth(a, b, c) => ([a, b, c], 3),
+            Add(a, b)
+            | Div(a, b)
+            | Sub(a, b)
+            | Mul(a, b)
+            | Max(a, b)
+            | Min(a, b)
+            | Dot(a, b)
+            | Cross(a, b)
+            | Step(a, b)
+            | Rotate(a, b)
+            | Distance(a, b)
+            | BoxDistance(a, b)
+            | Diffuse(a, b)
+            | Reflect(a, b) => ([a, b, 0], 2),
+            Mix(a, b, c) | Join(a, b, c) | Smooth(a, b, c) | Segment(a, b, c) | Spin(a, b, c) => ([a, b, c], 3),
         }
     }
 }
@@ -78,17 +113,30 @@ pub struct Field {
     pub nodes: Vec<Node>,
 }
 
+/// A validated program’s admission budget. Native limits can further reduce the usable extent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FieldInfo {
+    pub version: u16,
+    pub nodes: usize,
+    pub work_per_sample: usize,
+    pub max_samples: usize,
+}
+
 impl Field {
     pub fn validate(&self) -> Result<(), &'static str> {
-        if !matches!(self.version, 1 | 2) {
-            return Err("This host supports field versions 1 and 2.");
+        if !matches!(self.version, 1..=3) {
+            return Err("This host supports field versions 1 through 3.");
         }
         if !(1..=MAX_NODES).contains(&self.nodes.len()) {
             return Err("A field needs 1 to 32 nodes.");
         }
         for (slot, &node) in self.nodes.iter().enumerate() {
             if node.version() > self.version {
-                return Err("This operation requires field version 2.");
+                return Err(if node.version() == 3 {
+                    "This operation requires field version 3."
+                } else {
+                    "This operation requires field version 2."
+                });
             }
             let (args, count) = node.inputs();
             if matches!(node, Node::Constant(v) if !v.iter().all(|x| x.abs() <= LIMIT)) || args[..count].iter().any(|&r| usize::from(r) >= slot) {
@@ -98,10 +146,17 @@ impl Field {
         Ok(())
     }
 
+    /// Includes every declared node, even when the final result no longer reads it.
+    pub fn info(&self) -> Result<FieldInfo, &'static str> {
+        self.validate()?;
+        let work_per_sample = self.nodes.iter().map(|node| node.cost()).sum::<usize>();
+        Ok(FieldInfo { version: self.version, nodes: self.nodes.len(), work_per_sample, max_samples: (MAX_WORK / work_per_sample).min(8192 * 8192) })
+    }
+
     /// Check the complete pixel and operation budget before reading source content.
     pub fn admit(&self, width: usize, height: usize) -> Result<(), &'static str> {
-        self.validate()?;
-        if !(1..=8192).contains(&width) || !(1..=8192).contains(&height) || width * height > MAX_WORK / self.nodes.len() {
+        let budget = self.info()?;
+        if !(1..=8192).contains(&width) || !(1..=8192).contains(&height) || width * height > budget.max_samples {
             return Err("Field exceeds the pixel or operation limit. Choose a smaller area.");
         }
         Ok(())
@@ -147,16 +202,6 @@ pub struct Kernel<'a> {
     height: usize,
     scale: f32,
     registers: Vec<Block>,
-}
-
-fn hash_cell(v: Vector) -> f32 {
-    let mut h = 0x811c_9dc5_u32;
-    for x in v {
-        h = (h ^ (x.floor() as i32 as u32)).wrapping_mul(0x0100_0193);
-    }
-    h = (h ^ (h >> 16)).wrapping_mul(0x7feb_352d);
-    h = (h ^ (h >> 15)).wrapping_mul(0x846c_a68b);
-    ((h ^ (h >> 16)) >> 8) as f32 / 16_777_216.0
 }
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -223,7 +268,21 @@ impl Kernel<'_> {
                         let v = read(a, i);
                         [dot(v, v).sqrt(); 3]
                     }),
-                    Hash(a) => map(out, |i| [hash_cell(read(a, i)); 3]),
+                    Hash(a) => map(out, |i| [geometry::hash_cell(read(a, i).map(|x| x.floor() as i32)); 3]),
+                    Noise(a) => map(out, |i| [geometry::noise(read(a, i)); 3]),
+                    Distance(a, b) => map(out, |i| [geometry::distance(read(a, i), read(b, i)); 3]),
+                    BoxDistance(a, b) => map(out, |i| [geometry::box_distance(read(a, i), read(b, i)); 3]),
+                    Segment(a, b, c) => map(out, |i| [geometry::segment(read(a, i), read(b, i), read(c, i)); 3]),
+                    Diffuse(a, b) => map(out, |i| [geometry::diffuse(read(a, i), read(b, i)); 3]),
+                    Reflect(a, b) => map(out, |i| geometry::reflect(read(a, i), read(b, i))),
+                    Spin(a, b, c) => {
+                        if self.repeating & ((1u32 << b) | (1u32 << c)) == 0 {
+                            let rotation = geometry::Rotation::new(read(b, 0), read(c, 0)[0]);
+                            map(out, |i| rotation.apply(read(a, i)));
+                        } else {
+                            map(out, |i| geometry::Rotation::new(read(b, i), read(c, i)[0]).apply(read(a, i)));
+                        }
+                    }
                     Rotate(a, b) => map(out, |i| {
                         let [x, y, z] = read(a, i);
                         let (s, c) = read(b, i)[0].sin_cos();

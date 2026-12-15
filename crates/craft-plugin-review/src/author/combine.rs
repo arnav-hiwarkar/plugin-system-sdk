@@ -44,7 +44,7 @@ fn push(blocks: &mut Vec<Block>, mut block: Block) -> u8 {
 }
 
 fn normalized(blocks: &mut Vec<Block>, index: u8, bounds: &mut Option<[u8; 2]>) -> u8 {
-    if matches!(blocks[usize::from(index)].op, Op::Source | Op::Color | Op::Step | Op::Smooth | Op::Fract | Op::Hash) {
+    if matches!(blocks[usize::from(index)].op, Op::Source | Op::Color | Op::Step | Op::Smooth | Op::Fract | Op::Hash | Op::Noise | Op::Diffuse) {
         return index;
     }
     let [low, high] = *bounds.get_or_insert_with(|| {
