@@ -1,7 +1,8 @@
 use craft_ext::{bounded, publish, sync_dir};
 use craft_plugin_review::glow::{MAX_PACKAGE_BYTES, Package, SCHEMA_ID};
 use craft_plugin_review::{
-    Combine, Cubic, Draft, MAX_CUBE_BYTES, Review, SDK_PIN as SDK, Template, Transition, recipe::Recipe, reference::Reference,
+    Combine, Cubic, Draft, Gradient, GradientInput, MAX_CUBE_BYTES, Review, SDK_PIN as SDK, Template, Transition, recipe::Recipe,
+    reference::Reference,
 };
 use std::{
     env,
@@ -15,7 +16,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve] | fork <package> --id <new-id> | pack <recipe.json> [--revision] [--for <effectcraft|filmcraft|photocraft>] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | compact <source.json> --id <new-id> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve|--gradient] | fork <package> --id <new-id> | pack <recipe.json> [--revision] [--for <effectcraft|filmcraft|photocraft>] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | gradient <recipe.json|package.craftplugin> | gradient <base.json> --apply <gradient.json> <auto|across|down|radius|detail> --id <new-id> | compact <source.json> --id <new-id> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
 
 fn main() -> ExitCode {
     match run() {
@@ -50,6 +51,41 @@ fn run() -> Result<()> {
             let bytes = bounded(Path::new(path), MAX_PACKAGE_BYTES)?;
             let copy = Recipe::fork(&bytes, id)?;
             write_recipe(id, &Draft::from(copy).source()?)
+        }
+        ["new", name, "--id", id, "--gradient"] => {
+            let entry = operation(name)?;
+            let base = if matches!(entry, Reference::Formation | Reference::Beacon) {
+                Draft::starter(entry, id)?
+            } else {
+                Recipe::new(id, [1, 0, 0], entry.defaults())?.into()
+            };
+            let next = Gradient::starter()?.apply(&base, GradientInput::Automatic)?;
+            write_recipe(id, &next.source()?)
+        }
+        ["gradient", path] => {
+            let path = Path::new(path);
+            let (gradient, _) = Gradient::extract(&bounded(path, MAX_PACKAGE_BYTES)?)?;
+            let file = path.with_extension("gradient.json");
+            publish(&file, &gradient.source()?, false)?;
+            line(display(&file)?)
+        }
+        ["gradient", path, "--apply", palette, coordinate, "--id", id] => {
+            let input = match *coordinate {
+                "auto" => GradientInput::Automatic,
+                "across" => GradientInput::Across,
+                "down" => GradientInput::Down,
+                "radius" => GradientInput::Radius,
+                "detail" => GradientInput::Detail,
+                _ => return Err(USAGE.into()),
+            };
+            let mut draft = Draft::read(&bounded(Path::new(path), MAX_PACKAGE_BYTES)?)?;
+            if draft.id == *id {
+                return Err("Choose a new ID for the gradient program.".into());
+            }
+            draft.id = id.to_string();
+            draft.version = [1, 0, 0];
+            let gradient = Gradient::read(&bounded(Path::new(palette), Gradient::MAX_BYTES)?)?;
+            write_recipe(id, &gradient.apply(&draft, input)?.source()?)
         }
         ["new", name, "--id", id, "--curve"] => {
             let entry = operation(name)?;
