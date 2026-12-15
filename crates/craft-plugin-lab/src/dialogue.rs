@@ -7,6 +7,7 @@ pub enum Refusal {
     Duration,
     Sync,
     Controls,
+    InvalidSample,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +39,38 @@ pub fn propose<'a>(left: &[i16], right: &[i16], master: &'a [i16]) -> Result<Pro
     let mut detector = Detector::new(master.len())?;
     detector.push(left, right)?;
     Ok(Proposal { video: detector.finish()?, master })
+}
+
+/// Up to one second of 48 kHz mono or stereo, reduced to window energies before the next camera is read.
+/// A mono source passes the same slice twice. No decoded audio is retained.
+#[derive(Default)]
+pub struct Levels {
+    values: [i64; 10],
+    len: usize,
+}
+
+impl Levels {
+    pub fn read([left, right]: [&[f32]; 2], frames: usize) -> Result<Self, Refusal> {
+        if left.len() != frames || right.len() != frames {
+            return Err(Refusal::Sync);
+        }
+        if frames == 0 || frames > 10 * WINDOW || !frames.is_multiple_of(WINDOW) {
+            return Err(Refusal::Duration);
+        }
+        let mut out = Self { len: frames / WINDOW, ..Default::default() };
+        for (total, (l, r)) in out.values.iter_mut().zip(left.chunks_exact(WINDOW).zip(right.chunks_exact(WINDOW))) {
+            let mut sum = 0;
+            for (&a, &b) in l.iter().zip(r) {
+                let mono = (a + b) * 0.5;
+                if !mono.is_finite() {
+                    return Err(Refusal::InvalidSample);
+                }
+                sum += i64::from((mono * 32768.0).round() as i16).pow(2);
+            }
+            *total = sum;
+        }
+        Ok(out)
+    }
 }
 
 /// Incremental 48 kHz camera switching. No master audio or session access is needed.
@@ -90,25 +123,42 @@ impl Detector {
             return Err(Refusal::Duration);
         }
         for (l, r) in left.chunks_exact(WINDOW).zip(right.chunks_exact(WINDOW)) {
-            self.seen += 1;
-            let (a, b) = (energy(l), energy(r));
-            let (current, other) = if self.angle == Angle::Left { (a, b) } else { (b, a) };
-            if other < WINDOW as i64 * 512 * 512 || other as f64 <= current as f64 * self.ratio {
-                self.streak = 0;
-                continue;
-            }
-            self.streak += 1;
-            if self.streak >= self.confirm && self.seen - self.start >= self.hold && self.seen + self.hold <= self.windows {
-                self.angle = match self.angle {
-                    Angle::Left => Angle::Right,
-                    Angle::Right => Angle::Left,
-                };
-                self.video.push(Cut { sample: self.seen * WINDOW, angle: self.angle });
-                self.start = self.seen;
-                self.streak = 0;
-            }
+            self.vote(energy(l), energy(r));
         }
         Ok(())
+    }
+
+    /// Push a matched pair. Refusal does not advance either camera.
+    pub fn push_levels(&mut self, [left, right]: [Levels; 2]) -> Result<(), Refusal> {
+        if left.len != right.len {
+            return Err(Refusal::Sync);
+        }
+        if left.len == 0 || left.len > self.windows - self.seen {
+            return Err(Refusal::Duration);
+        }
+        for i in 0..left.len {
+            self.vote(left.values[i], right.values[i]);
+        }
+        Ok(())
+    }
+
+    fn vote(&mut self, a: i64, b: i64) {
+        self.seen += 1;
+        let (current, other) = if self.angle == Angle::Left { (a, b) } else { (b, a) };
+        if other < WINDOW as i64 * 512 * 512 || other as f64 <= current as f64 * self.ratio {
+            self.streak = 0;
+            return;
+        }
+        self.streak += 1;
+        if self.streak >= self.confirm && self.seen - self.start >= self.hold && self.seen + self.hold <= self.windows {
+            self.angle = match self.angle {
+                Angle::Left => Angle::Right,
+                Angle::Right => Angle::Left,
+            };
+            self.video.push(Cut { sample: self.seen * WINDOW, angle: self.angle });
+            self.start = self.seen;
+            self.streak = 0;
+        }
     }
 
     /// Reject early termination so a partial proposal cannot be applied.
