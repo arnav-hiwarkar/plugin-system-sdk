@@ -1,3 +1,5 @@
+mod fragment;
+
 use craft_plugin_review::{Block, Combine, Draft, Op, Template, reference::Reference};
 use eframe::egui::{self, Ui};
 
@@ -18,6 +20,7 @@ pub struct Workspace {
     pub source: Vec<u8>,
     blocks: Vec<Block>,
     pad: Option<Pad>,
+    fragment: Option<fragment::Panel>,
     selected: usize,
     dirty: bool,
     detach: bool,
@@ -36,6 +39,7 @@ impl Workspace {
             original: draft.clone(),
             source: draft.source()?,
             pad: None,
+            fragment: None,
             selected: blocks.len().saturating_sub(1),
             blocks,
             dirty: false,
@@ -429,12 +433,41 @@ impl Workspace {
             ui.separator();
             changed |= ui.push_id(("block", self.selected), |ui| properties(ui, prior, &mut tail[0], op, last)).inner;
         }
+        if !changed
+            && self.blocks.get(self.selected).is_some_and(|b| b.op != Op::Outputs)
+            && ui.button("Fragments…").on_hover_text("Connect a reusable calculation here or save this branch with named inputs.").clicked()
+        {
+            match fragment::Panel::open(&self.blocks, self.selected) {
+                Ok(panel) => {
+                    self.fragment = Some(panel);
+                    ui.ctx().request_repaint();
+                }
+                Err(e) => self.import_error = Some(e),
+            }
+        }
         changed
     }
 
     pub fn show(&mut self, ui: &mut Ui, time: f32, valid: bool) -> Action {
         let inspected = self.inspected();
-        let changed = if let Some(pad) = &mut self.pad {
+        let changed = if let Some(mut panel) = self.fragment.take() {
+            match panel.show(ui, &self.blocks, || self.rebuild(&self.blocks)) {
+                fragment::Choice::Stay => {
+                    self.fragment = Some(panel);
+                    return Action::Stay;
+                }
+                fragment::Choice::Back => {
+                    ui.ctx().request_repaint();
+                    return Action::Stay;
+                }
+                fragment::Choice::Insert(next, index) => {
+                    self.blocks = next;
+                    self.selected = index;
+                    self.solo = false;
+                    true
+                }
+            }
+        } else if let Some(pad) = &mut self.pad {
             let result = match pad {
                 Pad::Curve(pad) => pad.show(ui, time).then(|| pad.curve.blocks(self.original.settings.operation())),
                 Pad::Gradient(pad) => pad.show(ui, time).then(|| pad.blocks()),
