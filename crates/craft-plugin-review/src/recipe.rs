@@ -78,6 +78,8 @@ pub struct Recipe {
     pub variations: Vec<crate::Variation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<ToolDefaults>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub layout: std::collections::BTreeMap<String, crate::ControlStyle>,
 }
 
 impl Recipe {
@@ -96,6 +98,7 @@ impl Recipe {
             lut: None,
             variations: Vec::new(),
             tool: None,
+            layout: Default::default(),
         };
         recipe.validate()?;
         Ok(recipe)

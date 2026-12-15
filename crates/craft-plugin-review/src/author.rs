@@ -45,16 +45,34 @@ pub struct Draft {
     pub program: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<crate::recipe::ToolDefaults>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub layout: std::collections::BTreeMap<String, crate::ControlStyle>,
 }
 
 impl From<Recipe> for Draft {
     fn from(recipe: Recipe) -> Self {
-        let Recipe { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, tool } = recipe;
-        Self { schema, id: id.as_str().into(), version, api, settings, field, brushes, sliders, colors, lut, variations, tool, program: None }
+        let Recipe { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, layout, tool } = recipe;
+        Self { schema, id: id.as_str().into(), version, api, settings, field, brushes, sliders, colors, lut, variations, layout, tool, program: None }
     }
 }
 
 impl Draft {
+    /// Set or remove presentation metadata without changing parameter names or numerical bindings.
+    pub fn with_style(&self, label: &str, style: crate::ControlStyle) -> Result<Self, String> {
+        let mut next = self.clone();
+        next.api = crate::recipe::API;
+        if style == crate::ControlStyle::default() {
+            if !next.recipe()?.sliders.iter().any(|s| s.label == label) {
+                return Err("Choose a scalar control in the current program.".into());
+            }
+            next.layout.remove(label);
+        } else {
+            next.layout.insert(label.to_owned(), style);
+        }
+        next.prepare()?.1.pack()?;
+        Ok(next)
+    }
+
     pub fn starter(operation: Reference, id: &str) -> Result<Self, String> {
         templates::Template::ALL.iter().find(|t| t.operation == operation).ok_or("No starter for this operation.")?.create(id)
     }
@@ -77,9 +95,9 @@ impl Draft {
     }
 
     fn lower(self) -> Result<Recipe, String> {
-        let Self { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, tool, program } = self;
+        let Self { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, layout, tool, program } = self;
         let id = ExtensionId::new(&id).map_err(|e| e.to_string())?;
-        let recipe = Recipe { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, tool };
+        let recipe = Recipe { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, layout, tool };
         if let Some(lines) = program {
             return recipe.with_program(&lines);
         }
@@ -183,7 +201,7 @@ impl Recipe {
         let settings = imported.settings().ok_or("Choose a reference or recipe package.")?;
         let mut copy = Self::new(id, [1, 0, 0], settings)?;
         if let ReviewedPackage::Recipe { recipe, .. } = imported {
-            let Self { id, field, brushes, sliders, colors, lut, variations, tool, .. } = *recipe;
+            let Self { id, field, brushes, sliders, colors, lut, variations, layout, tool, .. } = *recipe;
             if copy.id == id {
                 return Err("Give the copy a different package ID.".into());
             }
@@ -194,6 +212,7 @@ impl Recipe {
             copy.lut = lut;
             copy.variations = variations;
             copy.tool = tool;
+            copy.layout = layout;
         }
         copy.validate()?;
         Ok(copy)

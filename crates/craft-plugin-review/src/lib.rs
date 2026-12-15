@@ -22,7 +22,7 @@ pub use adapter::Destination;
 mod carrier;
 mod controls;
 mod variation;
-pub use controls::{ColorBinding, ColorControl, Control, ControlKind, ControlPoint, Slider};
+pub use controls::{ColorBinding, ColorControl, Control, ControlKind, ControlPoint, ControlStyle, Slider};
 pub use variation::{Variation, VariationChoice};
 mod budget;
 mod invocation;

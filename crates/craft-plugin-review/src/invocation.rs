@@ -160,7 +160,7 @@ impl Capabilities {
             field_v2: field.is_some_and(|f| f.version >= 2),
             field_v3: field.is_some_and(|f| f.version >= 3),
             expanded_program: field.is_some_and(|f| f.version >= 12)
-                || recipe.is_some_and(|r| r.sliders.len() + r.colors.len() > 8 || r.colors.len() > 4),
+                || recipe.is_some_and(|r| !r.layout.is_empty() || r.sliders.len() + r.colors.len() > 8 || r.colors.len() > 4),
             large_scene: recipe.is_some_and(|r| r.settings.large_scene()),
             extended_math: field.is_some_and(|f| f.version >= 11),
             outputs: field.is_some_and(craft_field::Field::has_outputs),

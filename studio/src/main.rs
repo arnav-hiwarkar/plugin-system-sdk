@@ -8,6 +8,7 @@ mod document;
 mod gallery;
 mod gradient;
 mod media;
+mod presentation;
 mod preview;
 mod sample;
 mod variations;

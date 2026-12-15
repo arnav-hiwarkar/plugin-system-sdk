@@ -322,6 +322,12 @@ impl Draft {
         next.sliders.clear();
         next.colors.clear();
         next.api = API;
+        next.layout.retain(|label, style| {
+            blocks.iter().any(|b| {
+                let name = if b.label.is_empty() { &b.name } else { &b.label };
+                b.op == Op::Slider && name == label && (!style.logarithmic || (b.kind.is_continuous() && b.value[1] > 0.0))
+            })
+        });
         next.project_variations()?;
         next.source()?;
         Ok(next)

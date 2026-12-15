@@ -68,9 +68,44 @@ pub struct Slider {
     pub kind: ControlKind,
 }
 
+/// Optional presentation for one named scalar. The host owns the widgets and typography.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ControlStyle {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub section: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub hint: String,
+    #[serde(skip_serializing_if = "disabled")]
+    pub logarithmic: bool,
+}
+
+fn disabled(v: &bool) -> bool {
+    !*v
+}
+
+impl ControlStyle {
+    fn validate(&self, slider: &Slider) -> Result<(), String> {
+        if !self.section.is_empty() && !label_ok(&self.section) {
+            return Err("Choose a section heading up to 32 characters.".into());
+        }
+        if self.hint.chars().count() > 120
+            || !self.hint.chars().all(|c| c.is_alphanumeric() || " -_./%()°,+!?".contains(c))
+            || self.hint.trim() != self.hint
+        {
+            return Err("Use up to 120 characters of plain help text on one line.".into());
+        }
+        if self.logarithmic && (!slider.kind.is_continuous() || slider.min <= 0.0) {
+            return Err(format!("{} needs a positive continuous range for logarithmic editing.", slider.label));
+        }
+        Ok(())
+    }
+}
+
 /// Presentation data only. The immutable import owns the binding and validates each edited value.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Control {
+    pub style: ControlStyle,
     pub label: String,
     pub min: f32,
     pub max: f32,
@@ -155,6 +190,16 @@ impl Slider {
 impl Recipe {
     /// Recover the author's default controls without executing an expression.
     pub fn controls(&self) -> Result<Vec<Control>, String> {
+        if !self.layout.is_empty() {
+            if self.api[1] < 25 || self.layout.len() > 16 {
+                return Err("Control presentation requires API 1.25 and up to 16 entries.".into());
+            }
+            for (label, style) in &self.layout {
+                let slider =
+                    self.sliders.iter().find(|s| s.label == *label).ok_or_else(|| format!("No scalar control named {label} in this layout."))?;
+                style.validate(slider)?;
+            }
+        }
         if self.sliders.is_empty() {
             return Ok(Vec::new());
         }
@@ -191,7 +236,14 @@ impl Recipe {
             if !(-65536.0..=65536.0).contains(min) || !(-65536.0..=65536.0).contains(max) || min >= max || !kind.accepts(*min, *max, default) {
                 return Err(format!("Give {label} an increasing range within ±65536 that includes its default."));
             }
-            controls.push(Control { label: label.clone(), min: *min, max: *max, default, kind: kind.clone() });
+            controls.push(Control {
+                style: self.layout.get(label).cloned().unwrap_or_default(),
+                label: label.clone(),
+                min: *min,
+                max: *max,
+                default,
+                kind: kind.clone(),
+            });
         }
         Ok(controls)
     }
@@ -255,8 +307,17 @@ macro_rules! control_widget {
         let control: &$crate::Control = $control;
         let value: &mut f32 = $value;
         let label = control.label.as_str();
+        if !control.style.section.is_empty() {
+            ui.separator();
+            ui.strong(control.style.section.as_str());
+        }
+        if !control.style.hint.is_empty() {
+            ui.weak(control.style.hint.as_str());
+        }
         match &control.kind {
-            $crate::ControlKind::Continuous => ui.add(egui::Slider::new(value, control.min..=control.max).text(label)).changed(),
+            $crate::ControlKind::Continuous => {
+                ui.add(egui::Slider::new(value, control.min..=control.max).logarithmic(control.style.logarithmic).text(label)).changed()
+            }
             $crate::ControlKind::Integer => {
                 let mut n = *value as i32;
                 let changed = ui.add(egui::Slider::new(&mut n, control.min as i32..=control.max as i32).text(label)).changed();

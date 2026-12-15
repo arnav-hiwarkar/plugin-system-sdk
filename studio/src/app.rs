@@ -19,6 +19,7 @@ pub struct Studio {
     selected: Reference,
     controls: bool,
     variation_name: String,
+    presentation: crate::presentation::Editor,
     editor: Option<Editor>,
     blocks: Option<crate::blocks::Workspace>,
     saved_source: Option<Vec<u8>>,
@@ -47,6 +48,7 @@ impl Studio {
             selected,
             controls: true,
             variation_name: String::new(),
+            presentation: Default::default(),
             editor: None,
             blocks: None,
             redo: Vec::new(),
@@ -108,6 +110,7 @@ impl Studio {
         }
         self.selected = restored.settings.operation();
         self.draft = restored;
+        self.presentation = Default::default();
         self.view = View::default();
         self.refresh(ctx);
     }
@@ -146,6 +149,7 @@ impl Studio {
                 self.editor = None;
                 self.blocks = None;
                 self.variation_name.clear();
+                self.presentation = Default::default();
                 self.history.clear();
                 self.redo.clear();
                 self.gesture = None;
@@ -412,6 +416,7 @@ impl Studio {
                     }
                 }
             }
+            changed |= self.presentation.edit(ui, &mut self.draft, &artifact.controls, &mut self.notice);
             changed |= crate::variations::edit(ui, &mut self.draft, &mut self.variation_name, &mut self.notice);
         }
         ui.separator();
