@@ -748,3 +748,9 @@ The [import-free Wasmtime tile experiment](../experiments/tile/README.md) stays 
 editors. Its per-tile fuel and memory limits do not settle process isolation, whole-job
 limits, cancellation latency or revocation. Those are prerequisites for any executable
 profile. These packages provide bounded vector math only.
+
+## Host-generated shaders
+
+A host calls `Field::rgba8_compute(width, height)` after review, binding and admission. A valid graph outside the supported subset returns `Ok(None)` for CPU rendering. Invalid input returns an error. Use only on full rectangular straight RGBA8 pixels with neutral detail and tone, no mask and no brush. The optional Studio adapter demonstrates this contract. The package cannot supply a shader, a binding name or device code.
+
+The plan exposes generated WGSL, dispatch counts and 528 bytes of little-endian uniforms. Bind packed RGBA8 source at 0, output at 1, uniforms at 2 and an explicitly requested same-size reference at 3. One invocation shades one pixel. Uniforms hold dimensions and numeric constants, independent of shader source. The plan admits up to 4,194,304 pixels and obeys the source field work budget. Position, UV, reference, arithmetic, comparisons, rotations in the plane and common vector math are supported. Neighborhood reads, noise, frame signals and multiple outputs stay on CPU. Do not infer a grant from a successful lowering.

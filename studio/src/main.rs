@@ -6,6 +6,8 @@ mod brushes;
 mod curve;
 mod document;
 mod gallery;
+#[cfg(feature = "gpu-preview")]
+mod gpu;
 mod gradient;
 mod media;
 mod preview;

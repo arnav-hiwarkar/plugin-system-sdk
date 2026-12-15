@@ -28,12 +28,24 @@ pub struct View {
     pub brush: usize,
     pub pressure: f32,
     pub paint: bool,
+    #[cfg(feature = "gpu-preview")]
+    pub gpu: bool,
     pub focus: [f32; 2],
 }
 
 impl Default for View {
     fn default() -> Self {
-        Self { held: 1, orbit: 0.0, time: 16, brush: 0, pressure: 1.0, paint: false, focus: [0.5, 0.5] }
+        Self {
+            held: 1,
+            orbit: 0.0,
+            time: 16,
+            brush: 0,
+            pressure: 1.0,
+            paint: false,
+            #[cfg(feature = "gpu-preview")]
+            gpu: false,
+            focus: [0.5, 0.5],
+        }
     }
 }
 
@@ -235,9 +247,9 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
             let paint = view.paint.then(|| paint(&recipe, view, size, generated, cancelled)).transpose()?;
             let pass = Pass { radius, detail_gain, tone_gain, field: recipe.field };
             let paired = pass.field.as_ref().is_some_and(|f| f.uses_reference());
-            let mask = vec![255; input.len()];
-            let out = if paired {
-                let layer = match media {
+            pass.admit(w, h)?;
+            let layer = if paired {
+                Some(match media {
                     Some(Media::Pair { reference, .. }) => reference.pixels.clone(),
                     None => (0..w * h)
                         .map(|i| {
@@ -247,13 +259,35 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
                         })
                         .collect(),
                     _ => return Err("Choose a target and a reference image together.".into()),
-                };
+                })
+            } else {
+                None
+            };
+            #[cfg(feature = "gpu-preview")]
+            if view.gpu
+                && paint.is_none()
+                && detail_gain == 1.0
+                && tone_gain == 1.0
+                && let Some(field) = &pass.field
+                && let Some(plan) = field.rgba8_compute(w, h)?
+                && let Some(after) = crate::gpu::preview(&plan, &input, layer.as_deref(), stop)
+            {
+                if cancelled() {
+                    return Err("Preview cancelled.".into());
+                }
+                return Ok(Output::Picture { size, before: input.into_flattened(), after, caption: "GPU sample · RGBA8 · experimental".into() });
+            }
+            if cancelled() {
+                return Err("Preview cancelled.".into());
+            }
+            let mask = vec![255; input.len()];
+            let out = if let Some(layer) = layer {
                 Selection::from_rgba8(w, input.clone(), mask)?.with_reference(layer)?.render(&pass, paint.as_ref(), None, cancelled)?
             } else {
                 pass.render_masked(w, &input, &mask, paint.as_ref(), cancelled)?
             };
             let layers = if paired { "two layers" } else { "RGB8" };
-            (out.thumbnail, format!("{} of {} covered pixels changed · {layers}", out.changed, out.touched))
+            (out.thumbnail, format!("{} of {} covered pixels changed · {layers} · CPU", out.changed, out.touched))
         }
         Settings::Mend { reach, texture, strength } => {
             let paint = paint(&recipe, view, size, generated, cancelled)?;

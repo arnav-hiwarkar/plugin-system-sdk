@@ -488,6 +488,13 @@ impl Studio {
         };
         let mut changed =
             widgets::sample_settings(ui, &mut self.view, operation, &artifact.brushes, artifact.inputs.is_some_and(|info| info.version == 8));
+        #[cfg(feature = "gpu-preview")]
+        if operation == Reference::Portrait {
+            changed |= ui
+                .checkbox(&mut self.view.gpu, "Try GPU for this sample")
+                .on_hover_text("Host-generated math only. Unsupported inputs and errors use the CPU.")
+                .changed();
+        }
         if self.media.current.is_some() && (operation == Reference::Mend || (operation == Reference::Portrait && self.view.paint)) {
             ui.horizontal_wrapped(|ui| {
                 for (component, name) in self.view.focus.iter_mut().zip(["Stroke X", "Stroke Y"]) {
