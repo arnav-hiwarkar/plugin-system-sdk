@@ -416,7 +416,19 @@ host can require a separate preset with both pressure coefficients zero. Format 
 1–16 brushes in 16 KiB. One mask job allows 64 strokes of up to 256 points each, at most
 4096 dabs per stroke and 32 × 1024² bounding-square samples in total.
 
-[Shade](../examples/recipes/Shade.json) uses the same brush format on a Beacon. Extract its pressure-independent pack with `craft-ext brushes Shade.json`. Attach it to a portrait recipe using `craft-ext brushes Prism.json --attach Shade.brushes.json`, then pack the new `Prism.with-brushes.json`. Studio also imports and exports the standalone file. EffectCraft has no pressure input in this adapter. Set both pressure coefficients to zero on every preset for an interchangeable pack.
+[Shade](../examples/recipes/Shade.json) uses the same brush format on a Beacon. Extract its pressure-independent pack with `craft-ext brushes Shade.json`. Attach it to a portrait recipe using `craft-ext brushes Prism.json --attach Shade.brushes.json`, then pack the new `Prism.with-brushes.json`. Studio also imports and exports the standalone file. EffectCraft has no pressure input in this adapter. Choose **Bake all presets** at the current sample pressure or edit each pressure coefficient to zero for a pack that both adapters can use.
+
+To reuse PhotoCraft presets in an EffectCraft holdout, copy these files into a clean working folder and try the following commands.
+
+```text
+craft-ext brushes Dust.craftplugin --pressure 0.65
+craft-ext brushes Shade.json --append Dust.fixed.brushes.json
+craft-ext pack Shade.with-brushes.json --revision
+```
+
+The first command extracts only the embedded brush pack and bakes each radius and flow at 65% pressure. Use values from 0 through 1. At zero, some brushes can be entirely transparent. The input pack remains unchanged. The second command appends the fixed presets, keeping Shade’s first brush as the default. Use `--attach` to replace a whole pack. A standalone pack, recipe source or recipe package can supply the presets. The combined pack must have unique names and still fit the count and byte limits.
+
+In Rust use `Recipe::brush_source(bytes)?`, `file.fixed_pressure(0.65)` and `file.combined(&extra)`. Combining retains both sets of capability requirements. Only an explicit author edit can remove the pressure dependency. Importing into an editor never converts a pack.
 
 For Beacon, stroke coordinates are on a layer-relative board with 256 samples on the longer side. The radius is in board samples. White blocks light. A stroke is checked against 256 points, 4096 dabs and 4 × 1024² clipped bounding samples before painting. Highlight tracking reads the unmodified input. The light samples coverage bilinearly only at illuminated pixels. The saved native effect holds a static run-length encoded plane. It follows the layer and does not track moving foreground objects.
 

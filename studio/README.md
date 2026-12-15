@@ -106,11 +106,11 @@ resource limits, brush format and editor menus.
 ## Share brushes
 
 Choose **Portrait**, **Mend** or **Beacon**, then expand **Brush pack**. Create a pack or
-import a standalone JSON pack. Select the preset in the sample, duplicate it,
+import presets from a standalone JSON pack, another source or a .craftplugin. **Append brushes…** keeps the current default and adds the new presets in order. Use distinct names. Select the preset in the sample, duplicate it,
 adjust its size, flow, spacing or pressure response, then choose **Make first**
 to use it by default. The content of a pack is embedded in the exported plugin.
 **Save brushes…** writes a reusable copy for other recipes. **Detach** keeps
 the recipe and restores the editor’s standard brushes. Editing a pressure
 coefficient updates the pack’s pressure requirement for review.
 
-For a traveling light behind a foreground object, open **Templates… → Beacon → Shade**. Enable **Paint a light holdout** and scrub the sample across the central stroke. The brush pack travels in the file. The artist draws the actual holdout after consent in EffectCraft. Choose pressure-independent brushes for that adapter.
+For a traveling light behind a foreground object, open **Templates… → Beacon → Shade**. Enable **Paint a light holdout** and scrub the sample across the central stroke. The brush pack travels in the file. The artist draws the actual holdout after consent in EffectCraft. Choose pressure-independent brushes for that adapter. To reuse a pressure pack, choose the sample pressure, then **Bake all presets** under Brush pack. The draft keeps the dab size and flow at that pressure. Undo restores the dynamic pack. Save a separate copy to preserve both versions.

@@ -1,10 +1,6 @@
 use craft_ext::{bounded, publish, sync_dir};
 use craft_plugin_review::glow::{MAX_PACKAGE_BYTES, Package, SCHEMA_ID};
-use craft_plugin_review::{
-    Combine, Cubic, Draft, MAX_CUBE_BYTES, Review, SDK_PIN as SDK, Template,
-    recipe::{MAX_PACK_BYTES, PackFile, Recipe},
-    reference::Reference,
-};
+use craft_plugin_review::{Combine, Cubic, Draft, MAX_CUBE_BYTES, Review, SDK_PIN as SDK, Template, recipe::Recipe, reference::Reference};
 use std::{
     env,
     io::{self, Write},
@@ -17,7 +13,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | brushes <recipe.json> [--attach <pack.json>] | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace> <source.json|package.craftplugin> --id <new-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace> <source.json|package.craftplugin> --id <new-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
 
 fn main() -> ExitCode {
     match run() {
@@ -83,18 +79,32 @@ fn run() -> Result<()> {
             publish(&file, &bytes, false)?;
             line(&format!("{} · {} · digest {} · Off", display(&file)?, status.id, status.digest))
         }
-        ["brushes", path] | ["brushes", path, "--attach", _] => {
+        ["brushes", path, action @ ("--attach" | "--append"), pack] => {
             let path = Path::new(path);
             let mut draft = Draft::read(&bounded(path, MAX_PACKAGE_BYTES)?)?;
-            let (file, data) = if let Some(pack) = args.get(3) {
-                let bytes = bounded(Path::new(pack), MAX_PACK_BYTES)?;
-                draft.api = craft_plugin_review::recipe::API;
-                draft.brushes = Some(PackFile::read(&bytes).map_err(|e| format!("Invalid brush pack. {e:?}"))?);
-                (path.with_extension("with-brushes.json"), draft.source()?)
+            draft.api = craft_plugin_review::recipe::API;
+            let incoming = Recipe::brush_source(&bounded(Path::new(pack), MAX_PACKAGE_BYTES)?)?;
+            draft.brushes = Some(if *action == "--append" {
+                let existing = draft.brushes.as_ref().ok_or("Use --attach for the first brush pack.")?;
+                existing.combined(&incoming).map_err(|e| format!("Cannot append these brushes. {e:?}"))?
             } else {
-                let pack = draft.brushes.as_ref().ok_or("This recipe does not embed a brush pack.")?;
-                (path.with_extension("brushes.json"), pack.source().map_err(|e| format!("Invalid brush pack. {e:?}"))?)
+                incoming
+            });
+            let file = path.with_extension("with-brushes.json");
+            publish(&file, &draft.source()?, false)?;
+            line(display(&file)?)
+        }
+        ["brushes", path] | ["brushes", path, "--pressure", _] => {
+            let path = Path::new(path);
+            let bytes = bounded(path, MAX_PACKAGE_BYTES)?;
+            let mut pack = Recipe::brush_source(&bytes)?;
+            let file = if let Some(value) = args.get(3) {
+                pack = pack.fixed_pressure(value.parse()?).map_err(|e| format!("Cannot bake this pressure. {e:?}"))?;
+                path.with_extension("fixed.brushes.json")
+            } else {
+                path.with_extension("brushes.json")
             };
+            let data = pack.source().map_err(|e| format!("Invalid brush pack. {e:?}"))?;
             publish(&file, &data, false)?;
             line(display(&file)?)
         }

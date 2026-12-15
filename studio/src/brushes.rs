@@ -1,6 +1,6 @@
 use crate::sample::View;
-use craft_brush_pack::{BrushSpec, MAX_BRUSHES, MAX_PACK_BYTES, PackFile};
-use craft_plugin_review::Draft;
+use craft_brush_pack::{BrushSpec, MAX_BRUSHES, PackFile};
+use craft_plugin_review::{Draft, glow::MAX_PACKAGE_BYTES, recipe::Recipe};
 use eframe::egui::{self, Ui};
 use rfd::FileDialog;
 
@@ -9,14 +9,17 @@ fn error(e: craft_brush_pack::Refusal) -> String {
 }
 
 fn open() -> Result<Option<PackFile>, String> {
-    let Some(path) = FileDialog::new().add_filter("Brush pack", &["json"]).pick_file() else { return Ok(None) };
-    let bytes = craft_ext::bounded(&path, MAX_PACK_BYTES).map_err(|e| e.to_string())?;
-    PackFile::read(&bytes).map(Some).map_err(error)
+    let Some(path) = FileDialog::new().add_filter("Brush pack or Craft package", &["json", "craftplugin"]).pick_file() else { return Ok(None) };
+    let bytes = craft_ext::bounded(&path, MAX_PACKAGE_BYTES).map_err(|e| e.to_string())?;
+    Recipe::brush_source(&bytes).map(Some)
 }
 
 fn save(file: &PackFile) -> Result<Option<String>, String> {
     let bytes = file.source().map_err(error)?;
-    let Some(path) = FileDialog::new().add_filter("Brush pack", &["json"]).set_file_name("brushes.json").save_file() else { return Ok(None) };
+    let Some(path) = FileDialog::new().add_filter("Brush pack or Craft package", &["json", "craftplugin"]).set_file_name("brushes.json").save_file()
+    else {
+        return Ok(None);
+    };
     if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("json")) {
         return Err("Choose a JSON destination.".into());
     }
@@ -34,10 +37,24 @@ fn attach(draft: &mut Draft, view: &mut View, pack: Option<PackFile>) {
 pub fn edit(ui: &mut Ui, draft: &mut Draft, view: &mut View, notice: &mut Option<Result<String, String>>) -> bool {
     let mut changed = false;
     ui.horizontal_wrapped(|ui| {
-        if ui.button("Import brushes…").clicked() {
+        let replace = ui.button(if draft.brushes.is_some() { "Replace brushes…" } else { "Import brushes…" }).clicked();
+        let append = draft.brushes.is_some() && ui.button("Append brushes…").clicked();
+        if replace || append {
             match open() {
                 Ok(Some(pack)) => {
+                    let (pack, first) = if let Some(current) = draft.brushes.as_ref().filter(|_| append) {
+                        match current.combined(&pack) {
+                            Ok(merged) => (merged, current.brushes.len()),
+                            Err(e) => {
+                                *notice = Some(Err(error(e)));
+                                return;
+                            }
+                        }
+                    } else {
+                        (pack, 0)
+                    };
                     attach(draft, view, Some(pack));
+                    view.brush = first;
                     changed = true;
                 }
                 Ok(None) => {}
@@ -88,6 +105,7 @@ pub fn edit(ui: &mut Ui, draft: &mut Draft, view: &mut View, notice: &mut Option
         }
         if ui.add_enabled(file.brushes.len() > 1, egui::Button::new("Remove preset")).clicked() && view.brush < file.brushes.len() {
             file.brushes.remove(view.brush);
+            file.update_pressure();
             view.brush = view.brush.min(file.brushes.len() - 1);
             changed = true;
         }
@@ -104,6 +122,7 @@ pub fn edit(ui: &mut Ui, draft: &mut Draft, view: &mut View, notice: &mut Option
     });
     changed |= ui.add(egui::Slider::new(&mut spec.radius, 0.5..=64.0).text("Radius px")).changed();
     changed |= ui.add(egui::Slider::new(&mut spec.spacing, 0.05..=2.0).text("Spacing")).changed();
+    let pressure = (spec.pressure_size, spec.pressure_flow);
     for (name, parameter) in [
         ("Hardness", &mut spec.hardness),
         ("Flow", &mut spec.flow),
@@ -112,14 +131,26 @@ pub fn edit(ui: &mut Ui, draft: &mut Draft, view: &mut View, notice: &mut Option
     ] {
         changed |= ui.add(egui::Slider::new(parameter, 0.0..=1.0).text(name)).changed();
     }
-    if changed {
+    if pressure != (spec.pressure_size, spec.pressure_flow) {
         file.update_pressure();
     }
-    if beacon && file.uses_pressure() {
-        ui.colored_label(
-            ui.visuals().error_fg_color,
-            "EffectCraft requires constant-pressure presets. Set both pressure values to zero on each brush or use a separate pack.",
-        );
+    if file.uses_pressure() {
+        if beacon {
+            ui.colored_label(ui.visuals().error_fg_color, "EffectCraft needs a fixed-pressure pack. Bake a copy before exporting for that editor.");
+        }
+        if ui
+            .button(format!("Bake all presets at {:.0}% pressure", view.pressure * 100.0))
+            .on_hover_text("Use the current sample pressure for size and flow, then remove pressure input. Undo edit restores the dynamic pack.")
+            .clicked()
+        {
+            match file.fixed_pressure(view.pressure) {
+                Ok(fixed) => {
+                    *file = fixed;
+                    changed = true;
+                }
+                Err(e) => *notice = Some(Err(error(e))),
+            }
+        }
     }
     ui.weak(if file.uses_pressure() { "Requires mask painting and pen pressure." } else { "Requires mask painting. No pressure input." });
     ui.weak("Select a preset in the sample. The first preset is the editor default.");

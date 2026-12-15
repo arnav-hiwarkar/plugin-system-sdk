@@ -119,6 +119,38 @@ impl PackFile {
         Ok(file)
     }
 
+    /// Append a validated pack in preset order. Preserve both capability declarations and the original default.
+    pub fn combined(&self, extra: &Self) -> Result<Self, Refusal> {
+        self.bind(&KNOWN_CAPABILITIES)?;
+        extra.bind(&KNOWN_CAPABILITIES)?;
+        let mut result = self.clone();
+        for cap in &extra.requires {
+            if !result.requires.contains(cap) {
+                result.requires.push(cap.clone());
+            }
+        }
+        result.brushes.extend_from_slice(&extra.brushes);
+        result.bind(&KNOWN_CAPABILITIES)?;
+        Ok(result)
+    }
+
+    /// Bake the original size and flow at one constant pressure into a separate mouse-compatible pack.
+    pub fn fixed_pressure(&self, pressure: f32) -> Result<Self, Refusal> {
+        if !in_range(pressure, 0.0, 1.0) {
+            return Err(Refusal::Bounds("pressure"));
+        }
+        let pack = self.bind(&KNOWN_CAPABILITIES)?;
+        let brushes = pack
+            .brushes
+            .into_iter()
+            .map(|brush| {
+                let dab = brush.dab_at(0.0, 0.0, pressure);
+                BrushSpec { radius: dab.radius, flow: dab.flow, pressure_size: 0.0, pressure_flow: 0.0, ..brush.0 }
+            })
+            .collect();
+        Self::new(pack.name, brushes)
+    }
+
     /// Refresh the pressure declaration after editing a preset. Import never changes requirements.
     pub fn update_pressure(&mut self) {
         let needed = self.brushes.iter().any(|b| b.pressure_size > 0.0 || b.pressure_flow > 0.0);

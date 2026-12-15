@@ -142,6 +142,25 @@ impl Draft {
 }
 
 impl Recipe {
+    /// Copy only a validated brush resource from standalone JSON, editable source or a canonical recipe package.
+    pub fn brush_source(bytes: &[u8]) -> Result<PackFile, String> {
+        if !bytes.starts_with(b"PK") {
+            return match PackFile::read(bytes) {
+                Ok(pack) => Ok(pack),
+                Err(pack_error) => Draft::read(bytes)
+                    .map_err(|e| format!("Expected a brush pack or editable recipe. {pack_error:?}. {e}"))?
+                    .brushes
+                    .ok_or_else(|| "This recipe does not embed a brush pack.".into()),
+            };
+        }
+        if let crate::ReviewedPackage::Recipe { recipe, .. } = crate::ReviewedPackage::read(bytes)?
+            && let Some(pack) = recipe.brushes
+        {
+            return Ok(pack);
+        }
+        Err("This package does not embed a brush pack.".into())
+    }
+
     /// Bake the defaults exactly as an enabled Grade with unchanged controls would.
     pub fn grade(&self) -> Result<crate::recipe::Grade, String> {
         self.validate()?;
