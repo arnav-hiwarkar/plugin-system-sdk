@@ -1,4 +1,4 @@
-use crate::{Appearance, Field, Node};
+use crate::{Appearance, Field};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,34 +76,55 @@ impl Formation {
     /// Source repeats the instance fraction in each component. Outputs can also modulate the
     /// ramp color and size, and add up to half a turn to the pitch and roll of each instance.
     pub fn instances(&self, field: Option<&Field>) -> Result<Vec<Instance>, &'static str> {
+        if field.is_some_and(Field::uses_time) {
+            return Err("Choose an animation time or request the whole motion.");
+        }
+        self.at(field, 0.0)
+    }
+
+    pub const SAMPLES: usize = 33;
+
+    /// Evaluate a single pose, for example at an author-selected instant.
+    pub fn at(&self, field: Option<&Field>, time: f32) -> Result<Vec<Instance>, &'static str> {
+        if !(0.0..=1.0).contains(&time) {
+            return Err("Choose a time between zero and one.");
+        }
+        self.sample(field, &[time])
+    }
+
+    /// One static row or 33 evenly spaced rows from the start to the last visible frame.
+    /// Each row holds count objects in stable order, so chunks_exact(count) yields the poses.
+    pub fn keyframes(&self, field: Option<&Field>) -> Result<Vec<Instance>, &'static str> {
+        if !field.is_some_and(Field::uses_time) {
+            return self.instances(field);
+        }
+        let times: [f32; Self::SAMPLES] = std::array::from_fn(|i| i as f32 / (Self::SAMPLES - 1) as f32);
+        self.sample(field, &times)
+    }
+
+    fn sample(&self, field: Option<&Field>, times: &[f32]) -> Result<Vec<Instance>, &'static str> {
         self.validate()?;
         let count = usize::from(self.count);
         let mut styles = [Appearance { tint: [1.0; 3], shape: [1.0, 0.5, 0.5] }; Self::LIMIT as usize];
         let mut points = [[0.0; 3]; Self::LIMIT as usize];
         let points = &mut points[..count];
         let fraction = |i: usize| if count == 1 { 0.5 } else { i as f32 / (count - 1) as f32 };
-        if let Some(program) = field {
-            if program.nodes.contains(&Node::Position) {
-                return Err("Formation uses the instance fraction, not pixel positions.");
-            }
-            for (i, p) in points.iter_mut().enumerate() {
-                *p = [fraction(i); 3];
-            }
-            if program.has_outputs() {
-                program.series(points, &mut styles[..count])?;
+        let mut timeline = field.map(|f| f.timeline(count, times.len())).transpose()?;
+        let multiple = field.is_some_and(Field::has_outputs);
+        let mut poses = Vec::with_capacity(count * times.len());
+        for (frame, &time) in times.iter().enumerate() {
+            if let Some(program) = timeline.as_mut() {
+                for (i, p) in points.iter_mut().enumerate() {
+                    *p = [fraction(i); 3];
+                }
+                program.sample(frame, time, points, multiple.then_some(&mut styles[..count]))?;
             } else {
-                program.prepare(count, 1)?.row(0, points)?;
+                for (i, p) in points.iter_mut().enumerate() {
+                    let angle = std::f32::consts::TAU * i as f32 / count as f32;
+                    *p = if count == 1 { [0.5; 3] } else { [0.5 + 0.5 * angle.cos(), 0.5 + 0.5 * angle.sin(), 0.5 + 0.5 * (angle * 2.0).sin()] };
+                }
             }
-        } else {
-            for (i, p) in points.iter_mut().enumerate() {
-                let angle = std::f32::consts::TAU * i as f32 / count as f32;
-                *p = if count == 1 { [0.5; 3] } else { [0.5 + 0.5 * angle.cos(), 0.5 + 0.5 * angle.sin(), 0.5 + 0.5 * (angle * 2.0).sin()] };
-            }
-        }
-        Ok(points
-            .iter()
-            .enumerate()
-            .map(|(i, &[x, y, z])| {
+            poses.extend(points.iter().enumerate().map(|(i, &[x, y, z])| {
                 let t = fraction(i);
                 let Appearance { tint, shape: [scale, pitch, roll] } = styles[i];
                 Instance {
@@ -112,7 +133,8 @@ impl Formation {
                     size: (self.size * scale).max(0.005),
                     color: std::array::from_fn(|c| tint[c] * (self.start[c] + (self.end[c] - self.start[c]) * t)),
                 }
-            })
-            .collect())
+            }));
+        }
+        Ok(poses)
     }
 }

@@ -19,7 +19,7 @@ impl Layout {
                 continue;
             }
             let (args, len) = node.inputs();
-            if matches!(node, Node::Source | Node::Position)
+            if matches!(node, Node::Source | Node::Position | Node::Time)
                 || node.reads_raster()
                 || node.reads_meter()
                 || args[..len].iter().any(|&r| plan.varying & (1 << r) != 0)

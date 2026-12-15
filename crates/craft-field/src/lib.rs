@@ -7,7 +7,9 @@ pub mod formation;
 mod geometry;
 mod layout;
 mod raster;
+mod timeline;
 pub use raster::RasterRow;
+pub use timeline::Timeline;
 pub mod grade;
 
 use serde::{Deserialize, Serialize};
@@ -67,6 +69,7 @@ pub enum Node {
     Meter,
     Tones,
     Shot,
+    Time,
 }
 
 impl Node {
@@ -87,6 +90,7 @@ impl Node {
             Original | Mean | Detail | Slope | Coverage => 5,
             Offset(_) => 6,
             Meter | Tones | Shot => 7,
+            Time => 8,
             _ => 1,
         }
     }
@@ -110,7 +114,7 @@ impl Node {
     fn inputs(self) -> ([u8; 3], usize) {
         use Node::*;
         match self {
-            Source | Position | Original | Mean | Detail | Slope | Coverage | Meter | Tones | Shot | Constant(_) => ([0; 3], 0),
+            Source | Position | Original | Mean | Detail | Slope | Coverage | Meter | Tones | Shot | Time | Constant(_) => ([0; 3], 0),
             Sqrt(a) | Abs(a) | Sin(a) | Normalize(a) | X(a) | Y(a) | Z(a) | Cos(a) | Floor(a) | Fract(a) | Length(a) | Hash(a) | Noise(a)
             | Offset(a) => ([a, 0, 0], 1),
             Add(a, b)
@@ -167,7 +171,19 @@ pub struct FrameSignals {
     pub shot: Vector,
 }
 
+#[derive(Clone, Copy)]
+enum Context<'a> {
+    Plain,
+    Raster(RasterRow<'a>),
+    Measurements(&'a [FrameSignals]),
+    Time(f32),
+}
+
 impl Field {
+    pub fn uses_time(&self) -> bool {
+        self.nodes.contains(&Node::Time)
+    }
+
     pub fn uses_meter(&self) -> bool {
         self.nodes.iter().any(|n| n.reads_meter())
     }
@@ -181,11 +197,14 @@ impl Field {
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
-        if !matches!(self.version, 1..=7) {
-            return Err("This host supports field versions 1 through 7.");
+        if !matches!(self.version, 1..=8) {
+            return Err("This host supports field versions 1 through 8.");
         }
         if !(1..=MAX_NODES).contains(&self.nodes.len()) {
             return Err("A field needs 1 to 32 nodes.");
+        }
+        if self.version == 8 && (!self.uses_time() || self.uses_meter() || self.uses_raster() || self.nodes.contains(&Node::Position)) {
+            return Err("Field v8 needs time and cannot read raster or frame measurements.");
         }
         if self.version == 7 && (!self.uses_meter() || self.uses_raster() || self.nodes.contains(&Node::Position)) {
             return Err("Field v7 needs frame measurements and cannot read selected pixels.");
@@ -202,6 +221,7 @@ impl Field {
         for (slot, &node) in self.nodes.iter().enumerate() {
             if node.version() > self.version {
                 return Err(match node.version() {
+                    8 => "Object animation requires field version 8.",
                     7 => "Frame measurements require field version 7.",
                     6 => "Offset samples require field version 6.",
                     5 => "Raster inputs require field version 5.",
@@ -271,6 +291,9 @@ impl Field {
         if self.has_outputs() {
             return Err("Choose an adapter that accepts path, tint and shape.");
         }
+        if self.uses_time() {
+            return Err("Supply normalized time through a timeline.");
+        }
         if self.uses_meter() {
             return Err("Supply per-frame signals for this program.");
         }
@@ -281,18 +304,18 @@ impl Field {
     }
 
     pub fn prepare_portrait(&self, width: usize, height: usize) -> Result<Kernel<'_>, &'static str> {
-        if self.uses_meter() || self.has_outputs() {
-            return Err("Portrait requires one RGB output without frame signals.");
+        if self.uses_time() || self.uses_meter() || self.has_outputs() {
+            return Err("Portrait requires one RGB output without time or frame signals.");
         }
         self.kernel(width, height)
     }
 
     /// Evaluate a normalized series and its extra outputs in one traversal. Shared nodes run once.
     pub fn series(&self, path: &mut [Vector], appearance: &mut [Appearance]) -> Result<(), &'static str> {
-        if self.uses_meter() || path.len() != appearance.len() || !self.has_outputs() || self.nodes.contains(&Node::Position) {
+        if self.uses_time() || self.uses_meter() || path.len() != appearance.len() || !self.has_outputs() || self.nodes.contains(&Node::Position) {
             return Err("Use a non-spatial outputs program with equally sized path and appearance buffers.");
         }
-        self.kernel(path.len(), 1)?.evaluate(0, path, Some(appearance), None, None)
+        self.kernel(path.len(), 1)?.evaluate(0, path, Some(appearance), Context::Plain)
     }
 
     /// Evaluate one exposure rule with optional color and tone outputs over a bounded shot series.
@@ -308,7 +331,7 @@ impl Field {
         if signals.iter().any(|frame| [frame.rgb, frame.tones, frame.shot].into_iter().flatten().any(|v| !(0.0..=1.0).contains(&v))) {
             return Err("Use normalized frame measurements.");
         }
-        kernel.evaluate(0, input, extra, None, Some(signals))
+        kernel.evaluate(0, input, extra, Context::Measurements(signals))
     }
 
     fn kernel(&self, width: usize, height: usize) -> Result<Kernel<'_>, &'static str> {
@@ -367,7 +390,7 @@ impl Kernel<'_> {
         if self.raster {
             return Err("Provide the selected raster and coverage.");
         }
-        self.evaluate(y, pixels, None, None, None)
+        self.evaluate(y, pixels, None, Context::Plain)
     }
 
     pub fn needs_source(&self) -> bool {
@@ -382,7 +405,7 @@ impl Kernel<'_> {
         if !inputs.valid(self.width, self.height, self.needs_mean) {
             return Err("Selection, mean and brush inputs must match the raster.");
         }
-        self.evaluate(y, pixels, None, Some(inputs), None)
+        self.evaluate(y, pixels, None, Context::Raster(inputs))
     }
 
     fn evaluate(
@@ -390,8 +413,7 @@ impl Kernel<'_> {
         y: usize,
         pixels: &mut [Vector],
         mut appearance: Option<&mut [Appearance]>,
-        raster: Option<RasterRow<'_>>,
-        signals: Option<&[FrameSignals]>,
+        context: Context<'_>,
     ) -> Result<(), &'static str> {
         if y >= self.height || pixels.len() != self.width || pixels.as_flattened().iter().any(|v| !(0.0..=1.0).contains(v)) {
             return Err("Expected one full row of normalized RGB.");
@@ -422,9 +444,16 @@ impl Kernel<'_> {
                 }
                 match node {
                     Outputs(..) => return Err("Outputs must be terminal."),
-                    Original | Mean | Detail | Slope | Coverage => raster.ok_or("Missing Portrait raster.")?.read(node, y, left, self.width, out)?,
+                    Original | Mean | Detail | Slope | Coverage => {
+                        let Context::Raster(raster) = context else { return Err("Missing Portrait raster.") };
+                        raster.read(node, y, left, self.width, out)?;
+                    }
+                    Time => {
+                        let Context::Time(time) = context else { return Err("Missing animation time.") };
+                        out.fill([time; 3]);
+                    }
                     Meter | Tones | Shot => {
-                        let frames = signals.ok_or("Missing Pulse measurements.")?;
+                        let Context::Measurements(frames) = context else { return Err("Missing Pulse measurements.") };
                         for (value, sample) in out.iter_mut().zip(&frames[left..]) {
                             *value = match node {
                                 Meter => sample.rgb,
@@ -434,7 +463,7 @@ impl Kernel<'_> {
                         }
                     }
                     Offset(delta) => {
-                        let raster = raster.ok_or("Missing Portrait raster.")?;
+                        let Context::Raster(raster) = context else { return Err("Missing Portrait raster.") };
                         for (i, value) in out.iter_mut().enumerate() {
                             *value = raster.offset(self.width, self.height, left + i, y, read(delta, i));
                         }
