@@ -76,8 +76,12 @@ impl Reference {
     pub fn permission(self) -> &'static str {
         match self {
             Self::Beacon => "Read the selected layer to preview a light. Apply adds one editable effect.",
-            Self::Dialogue => "Analyze two camera microphones. Apply changes video cuts only. Master audio stays unchanged.",
-            Self::Formation => "Preview a 3D layout. Apply adds up to 24 editable solid layers above the selected layer, matching its time span.",
+            Self::Dialogue => {
+                "Analyze two camera microphones. Choose one reviewed edit to apply, either picture cuts or sequence markers for microphone activity. Audio stays unchanged."
+            }
+            Self::Formation => {
+                "Preview up to 24 editable solids over the selected layer span. Camera placement needs a separate choice. Apply can group solids under one 3D null."
+            }
             Self::Pulse => {
                 "Measure up to 360 frames of the selected clip. Apply adds editable exposure keys to this clip only. Audio stays unchanged."
             }
@@ -372,7 +376,7 @@ impl Review {
                 "Preview selected RGB, local pixel differences and coverage. Apply changes color inside the selection and brush mask. Opacity stays unchanged."
             }
             (Reference::Formation, _) if required.object_time => {
-                "Preview an animated 3D layout. Apply creates up to 24 editable solid layers with up to 33 keys per changing property across the selected layer span."
+                "Preview up to 24 solids with up to 33 keys per changing property. Camera placement needs a separate choice. Apply can group solids under one 3D null."
             }
             (Reference::Pulse, _) if required.frame_signals && required.outputs => {
                 "Measure mean color, tonal range and shot boundaries on up to 360 frames. Apply writes one editable color and exposure effect. Audio stays unchanged."
@@ -397,7 +401,7 @@ impl Review {
             }
             (Reference::Beacon, true) => "Preview the selected layer. Apply adds an editable light with animated position and intensity keys.",
             (Reference::Dialogue, true) => {
-                "Weight two microphone levels with a custom rule. Apply changes video cuts only. Master audio stays unchanged."
+                "Weight two microphones for picture cuts, or use their measured levels for sequence markers. Apply only the reviewed choice. Audio stays unchanged."
             }
             _ => wanted.permission(),
         };
