@@ -25,6 +25,7 @@ fn name(pass: &Pass) -> &'static str {
         Pass::Diffusion { .. } => "Diffusion",
         Pass::SoftGlow { .. } => "Soft glow",
         Pass::Bloom { .. } => "Bloom",
+        Pass::Contour { .. } => "Gradient contour",
         Pass::Outline { .. } => "Outline",
         Pass::Raster { .. } => "Line screen",
         Pass::Crt { .. } => "CRT",
@@ -39,7 +40,9 @@ fn summary(pass: Pass) -> String {
         Pass::Diffusion { radius, threshold, gain, .. }
         | Pass::SoftGlow { radius, threshold, gain, .. }
         | Pass::Bloom { radius, threshold, gain, .. } => format!("radius {radius} px · threshold {threshold:.3} · gain {gain:.3}"),
-        Pass::Outline { threshold, softness, gain, .. } => format!("threshold {threshold:.3} · softness {softness:.3} · gain {gain:.3}"),
+        Pass::Contour { threshold, softness, gain, .. } | Pass::Outline { threshold, softness, gain, .. } => {
+            format!("threshold {threshold:.3} · softness {softness:.3} · gain {gain:.3}")
+        }
         Pass::Raster { lines, depth, phase, gain } => format!("{lines} lines · depth {depth:.3} · phase {phase:.3} · gain {gain:.3}"),
         Pass::Crt { pitch, scan, grille, split } => format!("pitch {pitch} px · scan {scan:.3} · grille {grille:.3} · split {split} px"),
         Pass::Kernel { amount, gain, bias, .. } => format!("amount {amount:.3} · gain {gain:.3} · bias {bias:.3}"),
@@ -130,6 +133,18 @@ fn optics(ui: &mut Ui, plan: &mut Option<Optics>) -> bool {
     ui.add_enabled_ui(count < 4, |ui| {
         ui.horizontal_wrapped(|ui| {
             for (label, pass) in [
+                (
+                    "+ Contour",
+                    Pass::Contour {
+                        threshold: 0.12,
+                        softness: 0.18,
+                        gain: 1.5,
+                        colors: [[0.0, 0.8, 1.], [0.8, 0.1, 1.], [1., 0.3, 0.04]],
+                        background: 0.15,
+                        vertical: false,
+                        alpha_edges: false,
+                    },
+                ),
                 ("+ Lens", Pass::Lens { bend: 0.12, fringe: 0.18, shade: 0.4 }),
                 ("+ Grain", Pass::Grain { amount: 0.02, chroma: 0.25, cell: 2, seed: 137 }),
                 ("+ Diffusion", Pass::Diffusion { radius: 12, threshold: 0.5, knee: 0.0, gain: 2.0, tint: [1.0; 3], perceptual: true }),
@@ -148,7 +163,9 @@ fn optics(ui: &mut Ui, plan: &mut Option<Optics>) -> bool {
         });
     });
     if changed && let Some(stack) = plan {
-        stack.version = if stack.passes.iter().any(|p| matches!(p, Pass::Lens { .. } | Pass::Grain { .. })) {
+        stack.version = if stack.passes.iter().any(|p| matches!(p, Pass::Contour { .. })) {
+            6
+        } else if stack.passes.iter().any(|p| matches!(p, Pass::Lens { .. } | Pass::Grain { .. })) {
             5
         } else if stack.passes.iter().any(|p| matches!(p, Pass::Diffusion { .. })) {
             4
@@ -196,6 +213,23 @@ fn controls(ui: &mut Ui, pass: &mut Pass) -> bool {
         Pass::SoftGlow { radius, knee, .. } | Pass::Bloom { radius, knee, .. } => {
             slider!("Radius px", radius, 1..=96);
             slider!("Knee", knee, 0.0..=4.0);
+        }
+        Pass::Contour { threshold, softness, gain, colors, background, vertical, alpha_edges } => {
+            changed |= ui.checkbox(alpha_edges, "Follow alpha instead of brightness").changed();
+            if *alpha_edges {
+                ui.weak("Use a cutout. Fully opaque images have no internal alpha edges.");
+            }
+            changed |= ui.checkbox(vertical, "Vertical gradient").changed();
+            ui.horizontal_wrapped(|ui| {
+                for (rgb, label) in colors.iter_mut().zip(["Start", "Middle", "End"]) {
+                    ui.label(label);
+                    changed |= ui.color_edit_button_rgb(rgb).changed();
+                }
+            });
+            slider!("Threshold", threshold, 0.0..=16.);
+            slider!("Softness", softness, 0.001..=4.);
+            slider!("Gain", gain, 0.0..=8.);
+            slider!("Keep original", background, 0.0..=1.);
         }
         Pass::Outline { softness, .. } => {
             slider!("Softness", softness, 0.001..=4.0);

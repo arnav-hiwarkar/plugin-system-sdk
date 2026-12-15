@@ -66,6 +66,14 @@ Rust authors can call `Draft::with_optical_panel()` or `base.append_optics(&othe
 
 These actions replace the old program and layout. They check the effective pass values for every named look and the defaults. Each pass gets three sliders in its own section, including integer pixel controls where applicable. Kernel offset keeps its original sign. The displayed pass settings now act as ceilings for the generated program. Use **Package controls** to change the resulting values. Reordering passes later can change which channels a program drives because the program reads pass position.
 
+### Gradient outlines
+
+Choose **+ Contour** in Studio, or start with [TraceLight](../examples/recipes/TraceLight.json). Pick three colors and the gradient direction. Lower **Keep original** to zero for lines over black. Set threshold and softness to suppress texture. The generated panel exposes gain, threshold and softness to the editor. The palette, direction, signal and background mix are author settings in Studio.
+
+[Cutline](../examples/recipes/Cutline.json) follows alpha edges and adds a halo. Use a cutout. A fully opaque clip has no internal alpha edges. [NeonWeave](../examples/recipes/NeonWeave.json) smooths the image with a 3 × 3 kernel, isolates luminance edges and adds near and far diffusion. Keep the original alpha in every case. Light stays within that footprint. Neither mode recognizes objects or segments a subject.
+
+Recipe API 1.35 adds optics v6 for the v15 layer, clip and selection adapters. Each pass uses a clamped 3 × 3 Sobel neighborhood of premultiplied linear luminance or alpha. The CPU holds three scalar rows and at most one RGB palette row. The host shader uses the same thresholds, palette and alpha rule. The comparison keeps CPU results on any float difference. Choose a plain Outline in an earlier stack for a single color.
+
 ### Curved glass and grain
 
 API 1.34 adds optical stack v5 for the v14 layer, clip and selection pickers. Use **+ Lens** or **+ Grain** in Studio. [Porthole](../examples/recipes/Porthole.json) and [SilverDust](../examples/recipes/SilverDust.json) isolate each pass. [Glasshouse](../examples/recipes/Glasshouse.json) runs highlight diffusion, 360 scan lines, a bowed screen and grain with independent controls. [Darkroom](../examples/recipes/Darkroom.json) combines sharpening, amber halation and paper grain. Select **Preview through** to inspect an intermediate result. Choose **Full stack** to export.

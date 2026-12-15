@@ -12,7 +12,7 @@ pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, scale: f32
     }
     let height = linear.len() / width;
     Stack::admit(width, height).ok()?;
-    Optics { version: 5, passes: passes.to_vec() }.validate().ok()?;
+    Optics { version: 6, passes: passes.to_vec() }.validate().ok()?;
     let taps: usize = passes
         .iter()
         .map(|pass| match pass {
@@ -27,7 +27,7 @@ pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, scale: f32
             Pass::Lens { .. } => 12,
             Pass::Grain { .. } => 4,
             Pass::Kernel { .. } => 9,
-            Pass::Outline { .. } => 13,
+            Pass::Outline { .. } | Pass::Contour { .. } => 13,
             Pass::Crt { .. } => 3,
             Pass::Raster { .. } => 1,
         })
@@ -200,6 +200,11 @@ impl Renderer {
                 }
                 Pass::Lens { bend, fringe, shade } => record(10, 0, [(bend * 2048.).round(), (fringe * 128.).round(), shade], [0.; 3], [0.; 9])?,
                 Pass::Grain { amount, chroma, cell, seed } => record(11, seed, [amount, chroma, cell as f32], [0.; 3], [0.; 9])?,
+                Pass::Contour { threshold, softness, gain, colors, vertical, alpha_edges, background } => {
+                    let flags = u32::from(vertical) | (u32::from(alpha_edges) << 1);
+                    let palette = std::array::from_fn(|i| colors[i / 3][i % 3] * gain);
+                    record(12, flags, [threshold, softness, background], [0.; 3], palette)?;
+                }
                 Pass::Outline { threshold, softness, gain, tint } => record(2, 1, [threshold, softness, 0.0], tint.map(|v| v * gain), [0.0; 9])?,
                 Pass::Raster { lines, depth, phase, gain } => record(5, lines.into(), [depth, phase, gain], [0.0; 3], [0.0; 9])?,
                 Pass::Crt { pitch, scan, grille, split } => record(3, pitch.into(), [scan, grille, split as f32], [0.0; 3], [0.0; 9])?,

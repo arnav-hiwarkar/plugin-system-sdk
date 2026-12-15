@@ -213,7 +213,9 @@ fn dialogue_volume_needs_the_new_picker_and_starts_off() {
 fn every_template_rebuilds_its_off_package_and_negotiates_a_picker() {
     use craft_plugin_review::{Capabilities, Draft, Template};
     let recipes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/recipes");
+    let mut names = std::collections::BTreeSet::new();
     for template in Template::ALL {
+        assert!(names.insert(template.name.to_ascii_lowercase()), "Repeated template {}", template.name);
         let stem = recipes.join(template.name);
         let source = std::fs::read(stem.with_extension("json")).unwrap();
         let bytes = std::fs::read(stem.with_extension("craftplugin")).unwrap();
@@ -435,7 +437,7 @@ fn optical_panels_round_trip_the_catalog_and_isolate_the_selected_pass() {
         assert_eq!(controls.len(), before.len() * 3);
         let mut review = Review::default();
         assert!(!review.import(&recipe.pack().unwrap()).unwrap().enabled);
-        for host in [Adapter::EffectLayerV14, Adapter::FilmClipV14, Adapter::PhotoSelectionV14] {
+        for host in [Adapter::EffectLayerV15, Adapter::FilmClipV15, Adapter::PhotoSelectionV15] {
             review.offer_for(host).unwrap();
         }
         assert!(review.offer_for(Adapter::FilmDialogueV9).is_err());
@@ -495,4 +497,34 @@ fn optical_assembly_binds_each_input_before_renumbering() {
     assert!(a.append_optics(&tinted).is_err());
     assert!(a.append_optics(&load("Harbor")).is_err());
     assert!(Draft::donor(b"PK").is_err());
+}
+
+#[cfg(feature = "author")]
+#[test]
+fn contour_controls_require_v15_and_a_finite_palette() {
+    use craft_plugin_review::{Adapter::*, Template, recipe::optics::Pass};
+    for name in ["TraceLight", "Cutline", "NeonWeave"] {
+        let mut r = Template::named(name).unwrap().create("org.example.edge").unwrap().recipe().unwrap();
+        let mut review = Review::default();
+        assert!(!review.import(&r.pack().unwrap()).unwrap().enabled);
+        for host in [EffectLayerV14, FilmClipV14, PhotoSelectionV14] {
+            assert!(review.offer_for(host).err().unwrap().contains("v15"));
+        }
+        for host in [EffectLayerV15, FilmClipV15, PhotoSelectionV15] {
+            assert!(review.offer_for(host).unwrap().required.optics_v6);
+        }
+        r.api = [1, 34];
+        assert!(r.pack().is_err());
+        r.api = [1, 35];
+        r.optics.as_mut().unwrap().version = 5;
+        assert!(r.pack().is_err());
+        let plan = r.optics.as_mut().unwrap();
+        plan.version = 6;
+        for pass in &mut plan.passes {
+            if let Pass::Contour { colors, .. } = pass {
+                colors[2][1] = f32::NAN;
+            }
+        }
+        assert!(r.pack().is_err());
+    }
 }

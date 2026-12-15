@@ -11,7 +11,9 @@ struct Config {
 @group(0) @binding(3) var<storage,read> pattern: array<f32>;
 
 fn intensity(x:u32,y:u32)->f32{
-    return dot(src[y*cfg.dims.x+x].rgb,cfg.luma.rgb);
+    let pixel=src[y*cfg.dims.x+x];
+    if cfg.dims.z==12u && (cfg.dims.w & 2u)!=0u { return pixel.a; }
+    return dot(pixel.rgb,cfg.luma.rgb);
 }
 
 fn light(p:vec4f)->vec3f{
@@ -197,11 +199,23 @@ fn shade(@builtin(global_invocation_id) id:vec3u){
         }
         let base=dst[i];
         dst[i]=vec4f(base.rgb+sum*(base.a/norm)*cfg.tint.rgb,base.a);
-    }else if op==2u{
+    }else if op==2u || op==12u{
         let dx=(intensity(r,t)-intensity(l,t))+2.0*(intensity(r,y)-intensity(l,y))+(intensity(r,b)-intensity(l,b));
         let dy=(intensity(l,b)-intensity(l,t))+2.0*(intensity(x,b)-intensity(x,t))+(intensity(r,b)-intensity(r,t));
         let edge=saturate((length(vec2f(dx,dy))*0.25-cfg.args.x)/cfg.args.y);
-        dst[i]=vec4f(p.rgb+(edge*edge*(3.0-2.0*edge)*p.a)*cfg.tint.rgb,p.a);
+        var tint=cfg.tint.rgb;
+        var background=1.0;
+        if op==12u {
+            let vertical=(radius & 1u)!=0u;
+            let count=select(w,h,vertical);
+            let axis=select(x,y,vertical);
+            let s=select(2.0*f32(axis)/f32(max(1u,count-1u)),1.0,count==1u);
+            let j=select(0u,1u,s>=1.0);
+            let f=s-f32(j);
+            tint=cfg.weights[j].rgb*(1.0-f)+cfg.weights[j+1u].rgb*f;
+            background=cfg.args.z;
+        }
+        dst[i]=vec4f(p.rgb*background+(edge*edge*(3.0-2.0*edge)*p.a)*tint,p.a);
     }else if op==10u{
         dst[i]=barrel(x,y,p);
     }else if op==11u{

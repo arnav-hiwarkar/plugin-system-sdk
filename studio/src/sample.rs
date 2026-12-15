@@ -601,8 +601,17 @@ mod tests {
         use craft_plugin_lab::optics::{Optics, Pass, Primaries};
         let lens = Pass::Lens { bend: 0.31, fringe: 0.23, shade: 0.43 };
         let grain = Pass::Grain { amount: 0.04, chroma: 0.82, cell: 3, seed: u32::MAX };
-        for passes in [vec![lens], vec![grain], vec![grain, lens]] {
-            let stack = Optics { version: 5, passes }.bind(None, 1., 1., 0.75).unwrap();
+        let contour = |alpha_edges, vertical| Pass::Contour {
+            threshold: 0.05,
+            softness: 0.81,
+            gain: 1.3,
+            colors: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+            background: 0.18,
+            alpha_edges,
+            vertical,
+        };
+        for passes in [vec![lens], vec![grain], vec![grain, lens], vec![contour(false, false)], vec![contour(true, true)]] {
+            let stack = Optics { version: 6, passes }.bind(None, 1., 1., 0.75).unwrap();
             for scale in [1., 0.125] {
                 let compare = craft_pixel_gpu::Gpu::comparison();
                 let source = |i: usize| {
@@ -615,7 +624,7 @@ mod tests {
                 for (i, p) in actual.iter().enumerate() {
                     assert_eq!(p[3], source(i)[3]);
                 }
-                eprintln!("Lens or grain at {scale} · {}", compare.report());
+                eprintln!("{:?} at {scale} · {}", stack.passes(), compare.report());
             }
         }
     }
@@ -641,6 +650,9 @@ mod tests {
     fn gpu_requests_preserve_the_cpu_sample() {
         let stop = AtomicBool::new(false);
         for name in [
+            "TraceLight",
+            "NeonWeave",
+            "Cutline",
             "Porthole",
             "SilverDust",
             "Glasshouse",

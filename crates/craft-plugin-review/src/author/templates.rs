@@ -25,6 +25,9 @@ impl Template {
         Grade "Afterlight" "Extract bright regions and bloom in linear light.",
         Grade "LumaVeil" "Bloom the bright half of a scene with a neutral 12 pixel halo.",
         Grade "Aureole" "Diffuse highlights with perceptual light and a soft exponential tail.",
+        Grade "TraceLight" "Color luminance edges from cyan through violet to amber.",
+        Grade "Cutline" "Draw a vertical gradient on a cutout’s alpha edges and soften it with a halo.",
+        Grade "NeonWeave" "Smooth the picture, isolate colored edges and spread them through two glow scales.",
         Grade "Porthole" "Bend the image outward with radial color separation and a vignette.",
         Grade "SilverDust" "Add repeatable fine-grained texture in linear light.",
         Grade "Glasshouse" "Layer CRT scanlines, light diffusion, curved glass and fixed grain.",
@@ -219,6 +222,7 @@ impl Template {
             (required.lut, "cube lut"),
             (required.convolution, "custom convolution kernel filter"),
             (required.optics, "optics multipass linear hdr"),
+            (required.optics_v6, "gradient contour neon outline edges"),
             (
                 recipe.optics.as_ref().is_some_and(|p| p.passes.iter().any(|v| matches!(v, crate::recipe::optics::Pass::Lens { .. }))),
                 "barrel lens vignette",

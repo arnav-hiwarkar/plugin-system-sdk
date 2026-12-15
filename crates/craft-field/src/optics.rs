@@ -122,6 +122,16 @@ pub enum Pass {
         gain: f32,
         tint: [f32; 3],
     },
+    /// Colorize a Sobel contour without moving alpha.
+    Contour {
+        threshold: f32,
+        softness: f32,
+        gain: f32,
+        colors: [[f32; 3]; 3],
+        vertical: bool,
+        alpha_edges: bool,
+        background: f32,
+    },
     Outline {
         threshold: f32,
         softness: f32,
@@ -187,8 +197,8 @@ pub struct Stack {
 
 impl Optics {
     pub fn validate(&self) -> Result<(), &'static str> {
-        if !(1..=5).contains(&self.version) || !(1..=4).contains(&self.passes.len()) {
-            return Err("Use optics v1–v5 with one to four passes.");
+        if !(1..=6).contains(&self.version) || !(1..=4).contains(&self.passes.len()) {
+            return Err("Use optics v1–v6 with one to four passes.");
         }
         for &p in &self.passes {
             let valid = match p {
@@ -206,6 +216,14 @@ impl Optics {
                         && (0.0..=4.0).contains(&knee)
                         && (0.0..=8.0).contains(&gain)
                         && tint.into_iter().all(unit)
+                }
+                Pass::Contour { threshold, softness, gain, colors, background, .. } => {
+                    self.version >= 6
+                        && (0.0..=16.0).contains(&threshold)
+                        && (0.001..=4.0).contains(&softness)
+                        && (0.0..=8.0).contains(&gain)
+                        && unit(background)
+                        && colors.into_iter().flatten().all(unit)
                 }
                 Pass::Outline { threshold, softness, gain, tint } => {
                     (0.0..=16.0).contains(&threshold)
@@ -270,7 +288,7 @@ impl Optics {
                         *threshold *= b;
                         *gain *= a;
                     }
-                    Pass::Outline { threshold, softness, gain, .. } => {
+                    Pass::Outline { threshold, softness, gain, .. } | Pass::Contour { threshold, softness, gain, .. } => {
                         *softness = (*softness * c).max(0.001);
                         *threshold *= b;
                         *gain *= a;
@@ -562,7 +580,14 @@ impl Stack {
                         bloom(&mut pixels, width, scaled(radius, 1, 96), k, threshold, knee, tint.map(|t| t * gain), &stop)?
                     }
                     Pass::Outline { threshold, softness, gain, tint } => {
-                        outline(&mut pixels, width, k, threshold, softness, tint.map(|t| t * gain), &stop)?
+                        let light = tint.map(|t| t * gain);
+                        if light != [0.; 3] {
+                            outline(&mut pixels, width, k, threshold, softness, EdgeInk::Flat(light), &stop)?;
+                        }
+                    }
+                    Pass::Contour { threshold, softness, gain, colors, vertical, alpha_edges, background } => {
+                        let ink = EdgeInk::Ramp { colors: colors.map(|rgb| rgb.map(|v| v * gain)), vertical, alpha_edges, background };
+                        outline(&mut pixels, width, k, threshold, softness, ink, &stop)?;
                     }
                     Pass::Raster { lines, depth, phase, gain } => {
                         let rows = ScanPattern::raster_rows([width, height], lines, depth, phase, gain)?;
@@ -836,31 +861,57 @@ fn bloom(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum EdgeInk {
+    Flat([f32; 3]),
+    Ramp { colors: [[f32; 3]; 3], vertical: bool, alpha_edges: bool, background: f32 },
+}
+
+fn ramp(colors: [[f32; 3]; 3], i: usize, n: usize) -> [f32; 3] {
+    if n == 1 {
+        return colors[1];
+    }
+    let t = (2 * i) as f32 / (n - 1) as f32;
+    let j = usize::from(t >= 1.);
+    let f = t - j as f32;
+    std::array::from_fn(|c| colors[j][c] * (1. - f) + colors[j + 1][c] * f)
+}
+
 fn outline(
     pixels: &mut [Pixel],
     w: usize,
     k: [f32; 3],
     threshold: f32,
     softness: f32,
-    tint: [f32; 3],
+    ink: EdgeInk,
     stop: &impl Fn() -> bool,
 ) -> Result<(), &'static str> {
-    if tint == [0.0; 3] {
-        return Ok(());
-    }
     let h = pixels.len() / w;
+    let alpha = matches!(ink, EdgeInk::Ramp { alpha_edges: true, .. });
+    // The horizontal palette repeats on every row. Precompute once.
+    let mut palette = Vec::new();
+    if let EdgeInk::Ramp { vertical: false, colors, .. } = ink {
+        palette = allocate(w, [0.; 3])?;
+        for (x, rgb) in palette.iter_mut().enumerate() {
+            *rgb = ramp(colors, x, w);
+        }
+    }
     let mut ring = allocate(3 * w, 0.0f32)?;
     for j in 0..=h {
         check(stop)?;
         if j < h {
             for (dest, p) in ring[j % 3 * w..][..w].iter_mut().zip(&pixels[j * w..][..w]) {
-                *dest = luma(*p, k);
+                *dest = if alpha { p[3] } else { luma(*p, k) };
             }
         }
         if j == 0 {
             continue;
         }
         let y = j - 1;
+        let (row_color, background) = match ink {
+            EdgeInk::Flat(rgb) => (rgb, 1.),
+            EdgeInk::Ramp { vertical, colors, background, .. } => (if vertical { ramp(colors, y, h) } else { [0.; 3] }, background),
+        };
         let top = y.saturating_sub(1) % 3 * w;
         let mid = y % 3 * w;
         let bot = j.min(h - 1) % 3 * w;
@@ -873,8 +924,9 @@ fn outline(
             let dy = down(l) + 2.0 * down(x) + down(r);
             let edge = (((dx * dx + dy * dy).sqrt() * 0.25 - threshold) / softness).clamp(0.0, 1.0);
             let amount = edge * edge * (3.0 - 2.0 * edge) * p[3];
+            let tint = palette.get(x).copied().unwrap_or(row_color);
             for c in 0..3 {
-                p[c] += amount * tint[c];
+                p[c] = p[c] * background + amount * tint[c];
             }
         }
     }
@@ -983,6 +1035,43 @@ fn crt(
 #[cfg(test)]
 mod plane_tests {
     use super::*;
+    #[test]
+    fn gradient_contours_distinguish_a_black_cutout_from_a_brightness_step() {
+        let colors = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
+        let render = |vertical, alpha_edges, cutout| {
+            let pass = Pass::Contour { threshold: 0.1, softness: 0.3, gain: 1., colors, background: 0., vertical, alpha_edges };
+            let plan = Optics { version: 6, passes: vec![pass] }.bind(None, 1., 1., 1.).unwrap();
+            let input = |i: usize| {
+                let active = if vertical { i % 5 >= 2 } else { i / 5 >= 2 };
+                if cutout {
+                    [0., 0., 0., if active { 1. } else { 0. }]
+                } else if active {
+                    [1.; 4]
+                } else {
+                    [0., 0., 0., 1.]
+                }
+            };
+            assert!(plan.render(5, 5, 1., Primaries::Rec709, input, || true).is_err());
+            plan.render(5, 5, 1., Primaries::Rec709, input, || false).unwrap()
+        };
+        for vertical in [false, true] {
+            let cut = render(vertical, true, true);
+            let edge = render(vertical, false, false);
+            for i in 0..25 {
+                let (axis, across) = if vertical { (i / 5, i % 5) } else { (i % 5, i / 5) };
+                let color = ramp(colors, axis, 5);
+                assert_eq!(cut[i][3], if across >= 2 { 1. } else { 0. });
+                assert_eq!(cut[i][..3], if across == 2 { color } else { [0.; 3] });
+                assert_eq!(edge[i][..3], if matches!(across, 1 | 2) { color } else { [0.; 3] });
+            }
+            for p in render(vertical, true, false).into_iter().chain(render(vertical, false, true)) {
+                assert_eq!(p[..3], [0.; 3]);
+            }
+        }
+        assert_eq!(ramp(colors, 0, 1), colors[1]);
+        assert_eq!(ramp(colors, 1, 5), [0.5, 0.5, 0.]);
+    }
+
     #[test]
     fn rolling_glow_matches_direct_normalized_tents_including_edges_and_alpha() {
         for (w, h, r) in [(1usize, 1usize, 96usize), (1, 11, 2), (16, 1, 3), (19, 23, 1), (8, 5, 4), (5, 7, 96), (37, 39, 8)] {

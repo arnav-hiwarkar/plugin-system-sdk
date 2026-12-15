@@ -11,6 +11,7 @@ pub enum Adapter {
     EffectLayerV4,
     EffectLayerV5,
     EffectLayerV6,
+    EffectLayerV15,
     EffectLayerV14,
     EffectLayerV13,
     EffectLayerV12,
@@ -25,6 +26,7 @@ pub enum Adapter {
     FilmClipV4,
     FilmClipV5,
     FilmClipV6,
+    FilmClipV15,
     FilmClipV14,
     FilmClipV12,
     FilmClipV10,
@@ -45,6 +47,7 @@ pub enum Adapter {
     PhotoSelectionV4,
     PhotoSelectionV5,
     PhotoSelectionV6,
+    PhotoSelectionV15,
     PhotoSelectionV14,
     PhotoSelectionV12,
     PhotoSelectionV10,
@@ -70,6 +73,7 @@ impl Adapter {
             EffectLayerV3 => (Surface::Layer, 3),
             EffectLayerV4 => (Surface::Layer, 4),
             EffectLayerV6 => (Surface::Layer, 6),
+            EffectLayerV15 => (Surface::Layer, 15),
             EffectLayerV14 => (Surface::Layer, 14),
             EffectLayerV13 => (Surface::Layer, 13),
             EffectLayerV12 => (Surface::Layer, 12),
@@ -84,6 +88,7 @@ impl Adapter {
             FilmClipV3 => (Surface::Clip, 3),
             FilmClipV4 => (Surface::Clip, 4),
             FilmClipV6 => (Surface::Clip, 6),
+            FilmClipV15 => (Surface::Clip, 15),
             FilmClipV14 => (Surface::Clip, 14),
             FilmClipV12 => (Surface::Clip, 12),
             FilmClipV10 => (Surface::Clip, 10),
@@ -104,6 +109,7 @@ impl Adapter {
             PhotoSelectionV3 => (Surface::Selection, 3),
             PhotoSelectionV4 => (Surface::Selection, 4),
             PhotoSelectionV6 => (Surface::Selection, 6),
+            PhotoSelectionV15 => (Surface::Selection, 15),
             PhotoSelectionV14 => (Surface::Selection, 14),
             PhotoSelectionV12 => (Surface::Selection, 12),
             PhotoSelectionV10 => (Surface::Selection, 10),
@@ -153,6 +159,7 @@ impl Adapter {
             discrete: revision >= if dialogue { 2 } else { 3 },
             colors: photo || layer || clip,
             lut: photo || layer || clip,
+            optics_v6: (layer || photo || clip) && revision >= 15,
             optics_v5: (layer || photo || clip) && revision >= 14,
             optics_v4: (layer || photo || clip) && revision >= 12,
             optics_v3: (layer || photo || clip) && revision >= 10,
@@ -198,7 +205,7 @@ impl Offer {
         use Adapter::*;
         use Reference::*;
         let op = self.settings.operation();
-        [EffectLayerV14, FilmClipV14, FilmDialogueV9, PhotoSelectionV14]
+        [EffectLayerV15, FilmClipV15, FilmDialogueV9, PhotoSelectionV15]
             .into_iter()
             .filter(|adapter| adapter.operations().contains(&op))
             .map(|adapter| {

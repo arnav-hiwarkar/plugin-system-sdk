@@ -41,6 +41,9 @@ fn controls(pass: &mut Pass) -> (&'static str, [Axis; 3]) {
             *bias *= sign;
             ("Kernel", [slider("Amount", amount, 1.), slider("Gain", gain, 2.), offset])
         }
+        Pass::Contour { gain, threshold, softness, .. } => {
+            ("Contour", [slider("Gain", gain, 8.), slider("Threshold", threshold, 16.), Axis { min: 0.001, ..slider("Softness", softness, 4.) }])
+        }
         Pass::Outline { gain, threshold, softness, .. } => {
             ("Outline", [slider("Gain", gain, 8.), slider("Threshold", threshold, 16.), Axis { min: 0.001, ..slider("Softness", softness, 4.) }])
         }
