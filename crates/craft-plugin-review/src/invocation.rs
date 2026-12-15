@@ -124,6 +124,7 @@ pub struct Capabilities {
     pub lut: bool,
     pub optics: bool,
     pub simulation: bool,
+    pub panel_tools: bool,
     pub conditional_controls: bool,
     pub motion: bool,
     pub mask_paint: bool,
@@ -155,6 +156,7 @@ impl Capabilities {
         lut: true,
         optics: true,
         simulation: true,
+        panel_tools: true,
         conditional_controls: true,
         motion: true,
         mask_paint: true,
@@ -186,6 +188,7 @@ impl Capabilities {
             offset_samples: field.is_some_and(|f| f.nodes.iter().any(|n| matches!(n, craft_field::Node::Offset(_)))),
             frame_signals: field.is_some_and(craft_field::Field::uses_meter),
             object_time: field.is_some_and(craft_field::Field::uses_time) || recipe.is_some_and(|r| r.simulation.is_some()),
+            panel_tools: recipe.is_some_and(|r| r.layout.values().any(crate::ControlStyle::uses_panel_tools)),
             conditional_controls: recipe.is_some_and(|r| r.layout.values().any(|s| s.when.is_some())),
             simulation: recipe.is_some_and(|r| r.simulation.is_some()),
             motion: matches!(package.settings(), Some(Settings::Motion(_))),
@@ -262,6 +265,12 @@ impl Capabilities {
         }
         if required.colors && !self.colors {
             return Err("This adapter cannot present package color pickers.".into());
+        }
+        if required.panel_tools && !self.panel_tools {
+            return Err(
+                "Named slider stops, units, nudges and inline choices require a v9 layer, clip or selection panel. Remove them for this adapter."
+                    .into(),
+            );
         }
         if required.conditional_controls && !self.conditional_controls {
             return Err("This panel requires a v8 adapter with conditional controls.".into());

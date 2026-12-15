@@ -35,6 +35,11 @@ impl Editor {
             if c.kind.is_continuous() && c.min > 0.0 {
                 ui.checkbox(&mut style.logarithmic, "Logarithmic slider");
             }
+            if !matches!(draft.settings, craft_plugin_review::Settings::Dialogue { .. }) {
+                panel_tools(ui, c, style);
+            } else {
+                ui.weak("Dialogue supports headings, guidance and visibility rules. Its native form has no quick buttons.");
+            }
             let drivers = controls
                 .iter()
                 .take_while(|v| v.label != c.label)
@@ -77,5 +82,52 @@ impl Editor {
             }
         });
         changed
+    }
+}
+
+fn panel_tools(ui: &mut Ui, c: &Control, style: &mut ControlStyle) {
+    use craft_plugin_review::{ControlKind, PanelStop};
+    match &c.kind {
+        ControlKind::Choice(_) => {
+            ui.checkbox(&mut style.inline, "Show all choices as buttons");
+            return;
+        }
+        ControlKind::Toggle => return,
+        _ => {}
+    }
+    let integer = matches!(c.kind, ControlKind::Integer);
+    let step = if integer { 1.0 } else { (c.max - c.min) / 100.0 };
+    ui.add(egui::TextEdit::singleline(&mut style.unit).hint_text("Display unit").char_limit(10));
+    let mut nudges = style.nudge.is_some();
+    if ui.checkbox(&mut nudges, "Show decrease and increase buttons").changed() {
+        style.nudge = nudges.then_some(step);
+    }
+    if let Some(n) = &mut style.nudge {
+        let min = if integer { 1.0 } else { f32::MIN_POSITIVE.min(step) };
+        if step > 0.0 && c.max - c.min >= min {
+            ui.add(egui::DragValue::new(n).speed(step).range(min..=c.max - c.min).prefix("Increment "));
+            if integer {
+                *n = n.round();
+            }
+        }
+    }
+    let mut remove = None;
+    for (i, stop) in style.stops.iter_mut().enumerate() {
+        ui.horizontal_wrapped(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut stop.label).desired_width(100.0).char_limit(32).hint_text("Button name"));
+            ui.add(egui::DragValue::new(&mut stop.value).speed(step).range(c.min..=c.max));
+            if integer {
+                stop.value = stop.value.round();
+            }
+            if ui.small_button("Remove").clicked() {
+                remove = Some(i);
+            }
+        });
+    }
+    if let Some(i) = remove {
+        style.stops.remove(i);
+    }
+    if ui.add_enabled(style.stops.len() < 6, egui::Button::new("Add named value")).clicked() {
+        style.stops.push(PanelStop { label: String::new(), value: c.default });
     }
 }

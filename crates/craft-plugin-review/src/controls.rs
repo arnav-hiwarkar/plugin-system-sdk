@@ -76,8 +76,16 @@ pub struct Condition {
     pub equals: u8,
 }
 
+/// A named numeric value. It edits the same reviewed register as the slider.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PanelStop {
+    pub label: String,
+    pub value: f32,
+}
+
 /// Optional presentation for one named scalar. The host owns the widgets and typography.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ControlStyle {
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -88,6 +96,14 @@ pub struct ControlStyle {
     pub logarithmic: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub when: Option<Condition>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub unit: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stops: Vec<PanelStop>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nudge: Option<f32>,
+    #[serde(skip_serializing_if = "disabled")]
+    pub inline: bool,
 }
 
 fn disabled(v: &bool) -> bool {
@@ -95,7 +111,40 @@ fn disabled(v: &bool) -> bool {
 }
 
 impl ControlStyle {
+    pub fn uses_panel_tools(&self) -> bool {
+        self.inline || self.nudge.is_some() || !self.unit.is_empty() || !self.stops.is_empty()
+    }
+
     fn validate(&self, slider: &Slider) -> Result<(), String> {
+        if self.inline && !matches!(slider.kind, ControlKind::Choice(_)) {
+            return Err("Only a named choice can use an inline selector.".into());
+        }
+        if (!self.stops.is_empty() || self.nudge.is_some() || !self.unit.is_empty())
+            && !matches!(slider.kind, ControlKind::Continuous | ControlKind::Integer)
+        {
+            return Err("Stops, units and nudges need a numeric slider.".into());
+        }
+        if !self.unit.is_empty() && (!label_ok(&self.unit) || self.unit.chars().count() > 10) {
+            return Err("Use a plain unit label of at most ten characters.".into());
+        }
+        if let Some(step) = self.nudge
+            && !(step > 0.0
+                && step <= slider.max - slider.min
+                && (slider.kind.is_continuous() || step.fract() == 0.0)
+                && slider.min + step > slider.min
+                && slider.max - step < slider.max)
+        {
+            return Err("Use a positive, representable nudge no larger than the range. Integer sliders need a whole step.".into());
+        }
+        if self.stops.len() > 6
+            || self.stops.iter().enumerate().any(|(i, stop)| {
+                !label_ok(&stop.label)
+                    || !slider.kind.accepts(slider.min, slider.max, stop.value)
+                    || self.stops[..i].iter().any(|s| s.label.eq_ignore_ascii_case(&stop.label) || s.value == stop.value)
+            })
+        {
+            return Err(format!("Use up to six distinct names and values within the range of {}.", slider.label));
+        }
         if !self.section.is_empty() && !label_ok(&self.section) {
             return Err("Choose a section heading up to 32 characters.".into());
         }
@@ -225,6 +274,9 @@ impl Recipe {
                 let slider =
                     self.sliders.iter().find(|s| s.label == *label).ok_or_else(|| format!("No scalar control named {label} in this layout."))?;
                 style.validate(slider)?;
+                if style.uses_panel_tools() && self.api[1] < 29 {
+                    return Err(format!("{label} needs API 1.29 for panel tools."));
+                }
                 if let Some(rule) = &style.when {
                     let valid = self.sliders.iter().take_while(|s| s.label != *label).any(|s| {
                         s.label == rule.control
@@ -351,13 +403,20 @@ macro_rules! control_widget {
         if !control.style.hint.is_empty() {
             ui.weak(control.style.hint.as_str());
         }
-        match &control.kind {
-            $crate::ControlKind::Continuous => {
-                ui.add(egui::Slider::new(value, control.min..=control.max).logarithmic(control.style.logarithmic).text(label)).changed()
-            }
+        let mut edited = match &control.kind {
+            $crate::ControlKind::Continuous => ui
+                .add(
+                    egui::Slider::new(value, control.min..=control.max)
+                        .logarithmic(control.style.logarithmic)
+                        .suffix(control.style.unit.as_str())
+                        .text(label),
+                )
+                .changed(),
             $crate::ControlKind::Integer => {
                 let mut n = *value as i32;
-                let changed = ui.add(egui::Slider::new(&mut n, control.min as i32..=control.max as i32).text(label)).changed();
+                let changed = ui
+                    .add(egui::Slider::new(&mut n, control.min as i32..=control.max as i32).suffix(control.style.unit.as_str()).text(label))
+                    .changed();
                 if changed {
                     *value = n as f32;
                 }
@@ -369,6 +428,16 @@ macro_rules! control_widget {
                 if changed {
                     *value = if on { 1.0 } else { 0.0 };
                 }
+                changed
+            }
+            $crate::ControlKind::Choice(names) if control.style.inline => {
+                let mut changed = false;
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(label);
+                    for (i, name) in names.iter().enumerate() {
+                        changed |= ui.selectable_value(value, i as f32, name.as_str()).changed();
+                    }
+                });
                 changed
             }
             $crate::ControlKind::Choice(names) => {
@@ -385,6 +454,30 @@ macro_rules! control_widget {
                 });
                 changed
             }
+        };
+        if control.style.nudge.is_some() || !control.style.stops.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                if let Some(step) = control.style.nudge {
+                    for (direction, delta) in [("Decrease", -step), ("Increase", step)] {
+                        let next = (*value + delta).clamp(control.min, control.max);
+                        if ui
+                            .add_enabled(next != *value, egui::Button::new(format!("{direction} {step}{}", control.style.unit)))
+                            .on_hover_text(label)
+                            .clicked()
+                        {
+                            *value = next;
+                            edited = true;
+                        }
+                    }
+                }
+                for stop in &control.style.stops {
+                    edited |= ui
+                        .selectable_value(value, stop.value, stop.label.as_str())
+                        .on_hover_text(format!("{} · {}{}", label, stop.value, control.style.unit))
+                        .changed();
+                }
+            });
         }
+        edited
     }};
 }

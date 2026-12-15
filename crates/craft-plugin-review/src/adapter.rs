@@ -11,6 +11,7 @@ pub enum Adapter {
     EffectLayerV4,
     EffectLayerV5,
     EffectLayerV6,
+    EffectLayerV9,
     EffectLayerV8,
     EffectLayerV7,
     FilmClipV1,
@@ -19,6 +20,7 @@ pub enum Adapter {
     FilmClipV4,
     FilmClipV5,
     FilmClipV6,
+    FilmClipV9,
     FilmClipV8,
     FilmClipV7,
     FilmDialogueV1,
@@ -34,6 +36,7 @@ pub enum Adapter {
     PhotoSelectionV4,
     PhotoSelectionV5,
     PhotoSelectionV6,
+    PhotoSelectionV9,
     PhotoSelectionV8,
     PhotoSelectionV7,
 }
@@ -55,6 +58,7 @@ impl Adapter {
             EffectLayerV3 => (Surface::Layer, 3),
             EffectLayerV4 => (Surface::Layer, 4),
             EffectLayerV6 => (Surface::Layer, 6),
+            EffectLayerV9 => (Surface::Layer, 9),
             EffectLayerV8 => (Surface::Layer, 8),
             EffectLayerV7 => (Surface::Layer, 7),
             EffectLayerV5 => (Surface::Layer, 5),
@@ -63,6 +67,7 @@ impl Adapter {
             FilmClipV3 => (Surface::Clip, 3),
             FilmClipV4 => (Surface::Clip, 4),
             FilmClipV6 => (Surface::Clip, 6),
+            FilmClipV9 => (Surface::Clip, 9),
             FilmClipV8 => (Surface::Clip, 8),
             FilmClipV7 => (Surface::Clip, 7),
             FilmClipV5 => (Surface::Clip, 5),
@@ -78,6 +83,7 @@ impl Adapter {
             PhotoSelectionV3 => (Surface::Selection, 3),
             PhotoSelectionV4 => (Surface::Selection, 4),
             PhotoSelectionV6 => (Surface::Selection, 6),
+            PhotoSelectionV9 => (Surface::Selection, 9),
             PhotoSelectionV8 => (Surface::Selection, 8),
             PhotoSelectionV7 => (Surface::Selection, 7),
             PhotoSelectionV5 => (Surface::Selection, 5),
@@ -110,6 +116,7 @@ impl Adapter {
             field_v3: true,
             expanded_program: revision >= if dialogue { 5 } else { 6 },
             motion: layer && revision >= 8,
+            panel_tools: revision >= 9 && !dialogue,
             conditional_controls: revision >= 8,
             simulation: layer && revision >= 8,
             large_scene: layer && revision >= 6,
@@ -160,7 +167,7 @@ impl Offer {
         use Adapter::*;
         use Reference::*;
         let op = self.settings.operation();
-        [EffectLayerV8, FilmClipV8, FilmDialogueV8, PhotoSelectionV8]
+        [EffectLayerV9, FilmClipV9, FilmDialogueV8, PhotoSelectionV9]
             .into_iter()
             .filter(|adapter| adapter.operations().contains(&op))
             .map(|adapter| {
@@ -183,7 +190,7 @@ impl Offer {
                     (Surface::Layer, Beacon) if self.required.field_v1 => "Select one visible unlocked layer at least two frames long.",
                     (Surface::Layer, _) => "Select one visible unlocked layer.",
                     (Surface::Clip, Grade) if self.required.optics => "Select an online local movie or still at the playhead in Rec.709 or Rec.2020.",
-                    (Surface::Selection, Grade) if self.required.optics => "Select raster pixels in a supported sRGB or Display P3 document.",
+                    (Surface::Selection, Grade) if self.required.optics => "Select supported sRGB or Display P3 raster pixels, or a float raster with an embedded linear sRGB profile.",
                     (Surface::Clip, Pulse) => "Select a 3–360 frame Rec.709 clip at the playhead.",
                     (Surface::Clip, _) => "Select a Rec.709 clip at the playhead.",
                     (Surface::DialoguePicker, _) if self.required.outputs => "Select a two-camera clip and optionally one overlapping audio clip with static Volume. Authorize each input and any Volume edit separately.",

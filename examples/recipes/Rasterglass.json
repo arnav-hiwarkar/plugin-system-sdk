@@ -1,0 +1,85 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.rasterglass",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    29
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "lines = slider 45 0 100 Scanlines",
+    "scale = value 0.01",
+    "depth = mul lines scale",
+    "mode = choice 1 Grille | Off | Soft | Strong",
+    "unit = value 0.25",
+    "mask = mul mode unit",
+    "split = integer 1 0 8 Separation",
+    "eighth = value 0.125",
+    "offset = mul split eighth",
+    "values = join depth mask offset"
+  ],
+  "variations": [],
+  "optics": {
+    "version": 1,
+    "passes": [
+      {
+        "Crt": {
+          "pitch": 4,
+          "scan": 1,
+          "grille": 1,
+          "split": 8
+        }
+      }
+    ]
+  },
+  "layout": {
+    "Scanlines": {
+      "section": "Screen",
+      "hint": "Set the scanline depth or start from a named level.",
+      "unit": "%",
+      "stops": [
+        {
+          "label": "Clear",
+          "value": 0
+        },
+        {
+          "label": "Soft",
+          "value": 22
+        },
+        {
+          "label": "Arcade",
+          "value": 65
+        }
+      ],
+      "nudge": 1
+    },
+    "Grille": {
+      "inline": true
+    },
+    "Separation": {
+      "unit": "px",
+      "stops": [
+        {
+          "label": "Aligned",
+          "value": 0
+        },
+        {
+          "label": "Split",
+          "value": 4
+        }
+      ],
+      "nudge": 1
+    }
+  }
+}

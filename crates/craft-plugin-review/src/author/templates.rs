@@ -23,6 +23,7 @@ impl Template {
     pub const ALL: &'static [Self] = templates![
         Grade "Harbor" "Cool shadows and warm highlights.",
         Grade "Afterlight" "Extract bright regions and bloom in linear light.",
+        Grade "Rasterglass" "Show inline phosphor choices and named scanline levels with fine nudging.",
         Grade "Scanline" "Dial in phosphor and scanline depth.",
         Grade "Etch" "Draw warm light along luminance edges.",
         Grade "Phosphor" "Mix a cool bloom with an offset CRT grille.",
@@ -186,6 +187,7 @@ impl Template {
             (required.optics, "optics multipass linear hdr"),
             (required.motion, "motion layer keyframes"),
             (required.simulation, "physics simulation contacts"),
+            (required.panel_tools, "panel stops units nudge inline"),
             (required.conditional_controls, "conditional panel"),
             (required.frame_signals, "frame measurements"),
             (required.reference, "reference layer compositing"),
