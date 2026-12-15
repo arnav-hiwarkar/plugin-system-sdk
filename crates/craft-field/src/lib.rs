@@ -3,7 +3,9 @@
 //! Programs have no loops, external resources or arbitrary pixel addressing.
 
 mod camera;
+mod compute;
 pub use camera::CameraFrame;
+pub use compute::ComputePlan;
 pub mod drift;
 pub mod formation;
 mod geometry;

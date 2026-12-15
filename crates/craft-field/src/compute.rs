@@ -1,0 +1,120 @@
+//! Host-owned, one-pass RGBA8 shader for a fully selected rectangle. No shader text comes from packages.
+
+use crate::{Field, MAX_NODES, Node};
+use std::fmt::Write;
+
+/// A validated graph and its separately bound numeric parameters. Reuse pipelines across parameter edits.
+pub struct ComputePlan {
+    code: String,
+    uniforms: [u8; 16 * (MAX_NODES + 1)],
+    size: [u32; 2],
+    reference: bool,
+}
+
+impl ComputePlan {
+    pub fn wgsl(&self) -> &str {
+        &self.code
+    }
+    pub fn uniforms(&self) -> &[u8] {
+        &self.uniforms
+    }
+    pub fn size(&self) -> [u32; 2] {
+        self.size
+    }
+    pub fn workgroups(&self) -> [u32; 2] {
+        self.size.map(|n| n.div_ceil(8))
+    }
+    pub fn reference(&self) -> bool {
+        self.reference
+    }
+    pub fn byte_len(&self) -> usize {
+        self.size[0] as usize * self.size[1] as usize * 4
+    }
+}
+
+impl Field {
+    /// Return None for a valid graph needing the CPU. Always validate work before lowering.
+    /// Use only with straight RGBA8 and neutral input gains, without brush or selection blending.
+    pub fn rgba8_compute(&self, width: usize, height: usize) -> Result<Option<ComputePlan>, &'static str> {
+        let info = self.admitted(width, height)?;
+        if width * height > Self::MAX_REFERENCE_PIXELS || self.uses_time() || self.uses_meter() || self.has_outputs() {
+            return Ok(None);
+        }
+        let reference = self.uses_reference();
+        let mut source = String::with_capacity(4096);
+        source.push_str(include_str!("compute.wgsl"));
+        if reference {
+            source.push_str("@group(0) @binding(3) var<storage,read> layer:array<u32>;\n");
+        }
+        source.push_str(
+            r#"
+@compute @workgroup_size(8,8)
+fn shade(@builtin(global_invocation_id) id: vec3u) {
+    let dims = params.dims.xy;
+    if (any(id.xy >= dims)) { return; }
+    let i = id.y*dims.x + id.x;
+    let original = unpack4x8unorm(src[i]);
+    if (original.a == 0.0) { dst[i] = src[i]; return; }
+    let center = vec2f(id.xy)+vec2f(0.5);
+    let size = vec2f(dims);
+"#,
+        );
+        if reference {
+            source.push_str("    let other = unpack4x8unorm(layer[i]);\n");
+        }
+        let size = [width as u32, height as u32];
+        let mut uniforms = [0; 16 * (MAX_NODES + 1)];
+        uniforms[..4].copy_from_slice(&size[0].to_le_bytes());
+        uniforms[4..8].copy_from_slice(&size[1].to_le_bytes());
+        for (index, &node) in self.nodes.iter().enumerate() {
+            if info.live & (1 << index) == 0 {
+                continue;
+            }
+            use Node::*;
+            let expr = match node {
+                Source | Original => "original.rgb".into(),
+                Reference => "mix(original.rgb,other.rgb,vec3f(other.a))".into(),
+                RefAlpha => "vec3f(other.a)".into(),
+                Position => "vec3f((2.0*center-size)*vec2f(1.0,-1.0)/min(size.x,size.y),0.0)".into(),
+                Uv => "vec3f(center/size,0.0)".into(),
+                Constant(rgb) => {
+                    for (c, n) in rgb.iter().enumerate() {
+                        let start = 16 * (index + 1) + c * 4;
+                        uniforms[start..start + 4].copy_from_slice(&n.to_le_bytes());
+                    }
+                    format!("params.values[{index}].xyz")
+                }
+                X(a) => format!("v{a}.xxx"),
+                Y(a) => format!("v{a}.yyy"),
+                Z(a) => format!("v{a}.zzz"),
+                Join(a, b, c) => format!("vec3f(v{a}.x,v{b}.x,v{c}.x)"),
+                Add(a, b) => format!("v{a}+v{b}"),
+                Sub(a, b) => format!("v{a}-v{b}"),
+                Mul(a, b) => format!("v{a}*v{b}"),
+                Div(a, b) => format!("safe_div(v{a},v{b})"),
+                Max(a, b) => format!("max(v{a},v{b})"),
+                Min(a, b) => format!("min(v{a},v{b})"),
+                Cross(a, b) => format!("cross(v{a},v{b})"),
+                Dot(a, b) => format!("vec3f(dot(v{a},v{b}))"),
+                Mix(a, b, t) => format!("v{a}+(v{b}-v{a})*saturate(v{t})"),
+                Smooth(a, b, t) => format!("ramp(v{a},v{b},v{t})"),
+                Step(a, b) => format!("step(v{a},v{b})"),
+                Abs(a) => format!("abs(v{a})"),
+                Floor(a) => format!("floor(v{a})"),
+                Fract(a) => format!("fract(v{a})"),
+                Sin(a) => format!("sin(v{a})"),
+                Cos(a) => format!("cos(v{a})"),
+                Sqrt(a) => format!("sqrt(max(v{a},vec3f(0.0)))"),
+                Length(a) => format!("vec3f(length(v{a}))"),
+                Normalize(a) => format!("unit_vector(v{a})"),
+                Distance(a, b) => format!("vec3f(distance(v{a},v{b}))"),
+                Rotate(a, b) => format!("turn(v{a},v{b}.x)"),
+                _ => return Ok(None),
+            };
+            writeln!(&mut source, "    let v{index} = clamp({expr},vec3f(-65536.0),vec3f(65536.0));").map_err(|_| "Cannot lower graph.")?;
+        }
+        writeln!(&mut source, "    dst[i] = pack4x8unorm(vec4f(saturate(v{}),original.a));\n}}", self.nodes.len() - 1)
+            .map_err(|_| "Cannot close shader.")?;
+        Ok(Some(ComputePlan { code: source, uniforms, size, reference }))
+    }
+}

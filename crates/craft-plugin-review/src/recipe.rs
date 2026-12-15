@@ -8,7 +8,7 @@ pub const SCHEMA_ID: &str = "craft.recipe.1";
 pub const API: [u16; 2] = [1, 22];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
-    Appearance, CameraFrame, Field, FieldInfo, FrameSignals, Node, RasterRow, Timeline,
+    Appearance, CameraFrame, ComputePlan, Field, FieldInfo, FrameSignals, Node, RasterRow, Timeline,
     drift::Drift,
     formation::{Formation, Instance, Solid},
     grade::{Grade, Lut},

@@ -46,8 +46,8 @@ pub mod author {
         GradientInput, Interpolation, MAX_CUBE_BYTES, Op, Settings, Slider, Stop, Template, TemplateInfo, Transition, Variation, VariationChoice,
         read_cube,
         recipe::{
-            API, Appearance, BrushSpec, CameraFrame, Drift, Field, FieldInfo, Formation, FrameSignals, Grade, Instance, Lut, Node, PackFile,
-            RasterRow, Recipe, SCHEMA_ID, Solid, Timeline,
+            API, Appearance, BrushSpec, CameraFrame, ComputePlan, Drift, Field, FieldInfo, Formation, FrameSignals, Grade, Instance, Lut, Node,
+            PackFile, RasterRow, Recipe, SCHEMA_ID, Solid, Timeline,
         },
         reference::Reference,
     };
