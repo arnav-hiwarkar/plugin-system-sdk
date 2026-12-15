@@ -474,7 +474,7 @@ impl Studio {
     fn showcase(&mut self, ui: &mut Ui) {
         let operation = self.draft.settings.operation();
         ui.heading(format!("Sample · {}", operation.host()));
-        if self.media.show(ui, operation) {
+        if self.media.show(ui, operation, self.artifact.as_ref().is_ok_and(|a| a.reference)) {
             self.view.held = 1;
             self.queue(ui.ctx());
             return;

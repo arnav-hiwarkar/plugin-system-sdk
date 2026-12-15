@@ -11,6 +11,7 @@ pub struct Artifact {
     pub brushes: Vec<String>,
     pub field: Option<String>,
     pub inputs: Option<craft_plugin_review::recipe::FieldInfo>,
+    pub reference: bool,
     pub permission: &'static str,
     pub source: Vec<u8>,
     package: Vec<u8>,
@@ -39,6 +40,7 @@ impl Artifact {
             controls: offer.controls,
             colors: offer.colors,
             permission: offer.permission,
+            reference: offer.required.reference,
             brushes,
         })
     }

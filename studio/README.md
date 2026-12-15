@@ -178,3 +178,7 @@ For a traveling light behind a foreground object, open **Templates… → Beacon
 ## Named choices, switches and number controls
 
 Open **Grade → Press** and try Ink, Intervals and Negative. In **Edit blocks** select the corresponding slider block. Pick Slider, Integer, Toggle or Choice. Use the radio buttons to choose a default and edit up to eight option names. Saved variations use option indices, so keep the order stable. **Dialogue → Chair** uses the same controls for microphone priority and overlap.
+
+## Two layers and adjacent frames
+
+Open **Portrait → Portal** to reveal a striped reference inside a soft oval. Use **Choose target and reference…** for two local images. Select the target first, then a reference with matching preview dimensions. The target uses a gray backdrop and the reference keeps its own alpha. Each reduces to at most 384 pixels on its long side. Neither picture enters the recipe. Use **Pulse → Blink** with a frame sequence to compare isolated brightness jumps against the previous and next frames of each shot.

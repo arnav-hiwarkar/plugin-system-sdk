@@ -483,7 +483,22 @@ A control supplies the same number in all three channels. Choices number their o
 
 Open Press for a three-editor Grade or Chair for a microphone priority menu in FilmCraft. Try `craft-ext templates --find discrete` and inspect the package to see its numbered choices. A host must declare support for discrete controls. The previous profiles reject these packages during review.
 
-## API 1.21
+## Two selected layers and frame neighbors
+
+At API 1.22, start with Portal or Blink. Use a local source copy and change the ID before packaging. A declared read requires consent even if a later block discards it.
+
+- Portrait field v9 exposes `uv` as a pixel center within selection bounds, normalized rightward and downward with zero Z. Pair continuous unit sliders labeled `Center X` and `Center Y` for a draggable handle. Use a different shared prefix for a second handle. This convention preserves numeric editing.
+- `reference` requests one explicit second RGB8 layer and composites its straight color over the original target using the second layer's alpha. `refalpha` gives that alpha alone. Both are zero off the selection and at fully transparent target pixels. A transparent donor leaves the target unchanged. The final selection and brush weights apply once. Offset always reads the target. The second crop takes at most 4,194,304 pixels, subject to the field budget. No layer ID or image goes into the package.
+- Pulse field v10 adds `previous` and `next` for the previous and next mean RGB, plus `previous_tones` and `next_tones` for their three tonal statistics. At either clip or shot boundary, repeat the current value. No extra decode or media handle is exposed. Blink weights the existing correction by how far the center lies from the adjacent average, then attenuates it when those neighbors disagree.
+- Studio can preview two explicit local pictures or a generated pair. PhotoCraft selection v4 and FilmCraft clip v4 are the first adapters with these reads. Older profiles refuse the package.
+
+## Camera and audio primitives
+
+A native adapter can supply a validated `CameraFrame` after consent. Its basis is orthonormal with right, down and forward vectors. Call `project` and `unproject` with pixel coordinates from the viewport's top left and positive viewing depth. `place` converts a Formation instance from shorter-side fractions to a rigid volume centered at the requested depth, leaving rotation for the editor. There is no camera handle in the package.
+
+For paired microphone measurements, `Tracks::regions(-48.0, 6.0, 3, cancelled)` classifies each 100 ms window by RMS. Both microphones must clear the floor and be within the specified dB difference for Both. Short runs are omitted. Each surviving interval has half-open 48 kHz sample offsets and a peak window RMS in dBFS. These are sound levels, not speaker identities. Applications must review and convert proposals to their timeline before committing.
+
+## API 1.22
 
 The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. API 1.12 adds an optional embedded 3D table to Grade. API 1.13 adds vector fields v3. API 1.14 adds separate path, tint and shape outputs. API 1.15 extends Pulse with native color tracks. API 1.16 adds selected raster inputs to Portrait. API 1.17 adds named variations. API 1.18 adds selected offset samples. API 1.19 adds Pulse frame measurements. API 1.20 adds Formation time. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested

@@ -4,7 +4,7 @@ use craft_plugin_lab::{
     beacon::{self, Flare},
     dialogue::{self, Levels, Tracks},
     mend::Mend,
-    portrait::Pass,
+    portrait::{Pass, Selection},
 };
 use craft_plugin_review::{Settings, recipe::Recipe};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -211,7 +211,7 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
     let generated = media.is_none();
     let (size, mut input) = match media {
         Some(Media::Mics(_) | Media::Sequence(_)) => return Err("Choose an image sample.".into()),
-        Some(Media::Photo(p)) => (p.size, p.pixels.clone()),
+        Some(Media::Pair { target: p, .. } | Media::Photo(p)) => (p.size, p.pixels.clone()),
         None => ([W, H], picture()),
     };
     let [w, h] = size;
@@ -234,8 +234,26 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
         Settings::Portrait { radius, detail_gain, tone_gain } => {
             let paint = view.paint.then(|| paint(&recipe, view, size, generated, cancelled)).transpose()?;
             let pass = Pass { radius, detail_gain, tone_gain, field: recipe.field };
-            let out = pass.render_masked(w, &input, &vec![255; input.len()], paint.as_ref(), cancelled)?;
-            (out.thumbnail, format!("{} of {} covered pixels changed · RGB8", out.changed, out.touched))
+            let paired = pass.field.as_ref().is_some_and(|f| f.uses_reference());
+            let mask = vec![255; input.len()];
+            let out = if paired {
+                let layer = match media {
+                    Some(Media::Pair { reference, .. }) => reference.pixels.clone(),
+                    None => (0..w * h)
+                        .map(|i| {
+                            let (x, y) = (i % w, i / w);
+                            let tint = if (x + y) / 24 % 2 == 0 { [250, 146, 47] } else { [52, 160, 217] };
+                            [tint[0], tint[1], tint[2], (64 + 191 * x / (w - 1)) as u8]
+                        })
+                        .collect(),
+                    _ => return Err("Choose a target and a reference image together.".into()),
+                };
+                Selection::from_rgba8(w, input.clone(), mask)?.with_reference(layer)?.render(&pass, paint.as_ref(), None, cancelled)?
+            } else {
+                pass.render_masked(w, &input, &mask, paint.as_ref(), cancelled)?
+            };
+            let layers = if paired { "two layers" } else { "RGB8" };
+            (out.thumbnail, format!("{} of {} covered pixels changed · {layers}", out.changed, out.touched))
         }
         Settings::Mend { reach, texture, strength } => {
             let paint = paint(&recipe, view, size, generated, cancelled)?;

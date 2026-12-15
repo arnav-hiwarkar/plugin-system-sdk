@@ -1,0 +1,65 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.portal",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    22
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 3,
+      "detail_gain": 1,
+      "tone_gain": 1
+    }
+  },
+  "program": [
+    "base = original",
+    "donor = reference",
+    "point = uv",
+    "xpos = slider 0.5 0 1 Center X",
+    "ypos = slider 0.5 0 1 Center Y",
+    "zero = value 0",
+    "center = join xpos ypos zero",
+    "radius = slider 0.24 0.01 1 Radius",
+    "soft = slider 0.12 0.01 0.5 Feather",
+    "edge = add radius soft",
+    "distance = distance point center",
+    "outside = smooth radius edge distance",
+    "one = value 1",
+    "inside = sub one outside",
+    "invert = toggle 0 Reverse",
+    "mask = mix inside outside invert",
+    "strength = slider 0.9 0 1 Opacity",
+    "amount = mul mask strength",
+    "blend = mix base donor amount"
+  ],
+  "variations": [
+    {
+      "name": "Left inset",
+      "sliders": {
+        "Center X": 0.28,
+        "Center Y": 0.46,
+        "Radius": 0.18,
+        "Feather": 0.06,
+        "Reverse": 0,
+        "Opacity": 1
+      }
+    },
+    {
+      "name": "Edge wrap",
+      "sliders": {
+        "Center X": 0.5,
+        "Center Y": 0.5,
+        "Radius": 0.26,
+        "Feather": 0.2,
+        "Reverse": 1,
+        "Opacity": 0.85
+      }
+    }
+  ]
+}

@@ -14,6 +14,7 @@ use std::{
 
 pub enum Media {
     Photo(Picture),
+    Pair { target: Picture, reference: Picture },
     Sequence(sequence::Sequence),
     Mics(craft_plugin_lab::dialogue::Tracks),
 }
@@ -59,11 +60,11 @@ fn decode(path: &Path, stop: &AtomicBool, budget: &mut Budget) -> Result<(Dynami
     Ok((decoded, orientation))
 }
 
-fn load(path: &Path, stop: &AtomicBool) -> Result<Picture, String> {
+fn load(path: &Path, stop: &AtomicBool, reference: bool) -> Result<Picture, String> {
     let mut budget = Budget { bytes: 16 * 1024 * 1024, pixels: 16 * 1024 * 1024 };
     let (mut decoded, orientation) = decode(path, stop, &mut budget)?;
     let check = || if stop.load(Ordering::Relaxed) { Err("Sample cancelled.") } else { Ok(()) };
-    if decoded.color().has_alpha() {
+    if !reference && decoded.color().has_alpha() {
         let mut rgba = decoded.into_rgba8();
         for row in rgba.rows_mut() {
             check()?;
@@ -79,8 +80,8 @@ fn load(path: &Path, stop: &AtomicBool) -> Result<Picture, String> {
         }
         decoded = DynamicImage::ImageRgba8(rgba);
     }
-    if w.max(h) > 384 {
-        decoded = decoded.thumbnail(384, 384);
+    if decoded.width().max(decoded.height()) > 384 {
+        decoded = if reference { decoded.resize(384, 384, image::imageops::FilterType::Nearest) } else { decoded.thumbnail(384, 384) };
     }
     check()?;
     decoded.apply_orientation(orientation);
@@ -117,14 +118,16 @@ impl SampleMedia {
         }
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, operation: Reference) -> bool {
+    pub fn show(&mut self, ui: &mut egui::Ui, operation: Reference, pair: bool) -> bool {
         if operation == Reference::Formation {
             ui.weak("Generated sample. No project access.");
             return false;
         }
         let audio = operation == Reference::Dialogue;
         let sequence = operation == Reference::Pulse;
-        let label = if sequence {
+        let label = if pair {
+            "Choose target and reference…"
+        } else if sequence {
             "Choose frame sequence…"
         } else if audio {
             "Choose paired WAV…"
@@ -160,11 +163,29 @@ impl SampleMedia {
                         move |stop| sequence::load(paths, &stop, &done).map(Media::Sequence),
                         move || wake.request_repaint(),
                     )
+                } else if pair {
+                    let Some(target) = picker.set_title("Choose target image").pick_file() else { return };
+                    let Some(reference) =
+                        rfd::FileDialog::new().set_title("Choose read-only reference").add_filter("PNG or JPEG", &["png", "jpg", "jpeg"]).pick_file()
+                    else {
+                        return;
+                    };
+                    PreviewTask::start_interruptible(
+                        move |stop| {
+                            let target = load(&target, &stop, false)?;
+                            let reference = load(&reference, &stop, true)?;
+                            if target.size != reference.size {
+                                return Err("Choose two images with matching preview dimensions after orientation.".into());
+                            }
+                            Ok(Media::Pair { target, reference })
+                        },
+                        move || wake.request_repaint(),
+                    )
                 } else {
                     let Some(path) = picker.pick_file() else { return };
                     PreviewTask::start_interruptible(
                         move |stop| {
-                            if audio { crate::wave::load(&path, &stop).map(Media::Mics) } else { load(&path, &stop).map(Media::Photo) }
+                            if audio { crate::wave::load(&path, &stop).map(Media::Mics) } else { load(&path, &stop, false).map(Media::Photo) }
                         },
                         move || wake.request_repaint(),
                     )
@@ -187,6 +208,10 @@ impl SampleMedia {
             ui.colored_label(ui.visuals().error_fg_color, e.as_str());
         }
         match self.current.as_deref() {
+            Some(Media::Pair { target, .. }) => {
+                let [w, h] = target.size;
+                ui.weak(format!("Target and read-only reference · {w} × {h} · target over gray, reference alpha preserved. Excluded from exports."));
+            }
             Some(Media::Photo(photo)) => {
                 let [w, h] = photo.size;
                 ui.weak(format!("Local image · {w} × {h} · alpha over gray · no profile conversion. Excluded from exports."));
@@ -200,6 +225,9 @@ impl SampleMedia {
             }
             Some(Media::Mics(_)) => {
                 ui.weak("Local microphones · left A, right B · complete 100 ms windows. Only levels remain in memory.");
+            }
+            None if pair => {
+                ui.weak("Generated target and striped reference. Choose two local images of matching dimensions to replace them.");
             }
             None if sequence => {
                 ui.weak("Generated shots. Choose 3–360 equal-size PNGs or JPEGs from one folder. Sort by filename with zero-padded numbers. Up to 96 MiB and 128 Mi pixels total.");

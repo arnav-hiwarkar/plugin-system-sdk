@@ -1,0 +1,59 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.blink",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    22
+  ],
+  "settings": {
+    "Pulse": {
+      "radius": 4,
+      "max_stops": 1.2,
+      "cut": 0.65,
+      "strength": 1
+    }
+  },
+  "program": [
+    "past = previous",
+    "future = next",
+    "here = meter",
+    "sum = add past future",
+    "half = value 0.5",
+    "expected = mul sum half",
+    "spike = distance here expected",
+    "change = distance past future",
+    "gate = slider 0.02 0 0.1 Minimum jump",
+    "full = slider 0.18 0.11 0.6 Full correction",
+    "jump = smooth gate full spike",
+    "tolerance = slider 0.16 0.01 0.7 Movement limit",
+    "zero = value 0",
+    "moving = smooth zero tolerance change",
+    "one = value 1",
+    "steady = sub one moving",
+    "weight = mul jump steady",
+    "out = join weight weight one"
+  ],
+  "variations": [
+    {
+      "name": "Subtle",
+      "sliders": {
+        "Minimum jump": 0.01,
+        "Full correction": 0.12,
+        "Movement limit": 0.08
+      }
+    },
+    {
+      "name": "Bright flash",
+      "sliders": {
+        "Minimum jump": 0.07,
+        "Full correction": 0.25,
+        "Movement limit": 0.3
+      }
+    }
+  ]
+}
