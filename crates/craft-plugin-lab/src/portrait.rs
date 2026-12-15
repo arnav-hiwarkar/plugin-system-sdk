@@ -130,6 +130,7 @@ pub struct Selection {
     pixels: Vec<[u8; 4]>,
     coverage: Vec<u8>,
     low: LowBand,
+    backend: PixelWorkspace,
     reference: Option<Vec<[u8; 4]>>,
     second_reference: Option<Vec<[u8; 4]>>,
 }
@@ -150,9 +151,38 @@ pub struct PixelInputs<'a> {
     pub second_reference: Option<&'a [[u8; 4]]>,
 }
 
+/// Private to one immutable selection and donor set. Paint, field constants and grade may change.
+pub struct PixelWorkspace {
+    plan: Option<craft_field::ComputePlan>,
+    slot: Option<Box<dyn std::any::Any + Send + Sync>>,
+}
+impl PixelWorkspace {
+    fn empty() -> Self {
+        Self { plan: None, slot: None }
+    }
+
+    /// One backend allocation. Changing backend type drops the previous resources.
+    pub fn storage<T: Default + Send + Sync + 'static>(&mut self) -> Option<&mut T> {
+        if self.slot.as_ref().is_none_or(|v| !v.is::<T>()) {
+            self.slot = Some(Box::<T>::default());
+        }
+        self.slot.as_mut().and_then(|v| v.downcast_mut::<T>())
+    }
+}
+
 /// A trusted host backend. Return masked straight RGBA8 or None to defer to the CPU.
 pub trait PixelAccelerator {
     fn preview(&self, plan: &craft_field::ComputePlan, pixels: PixelInputs<'_>, cancelled: &dyn Fn() -> bool) -> Option<Vec<u8>>;
+
+    fn preview_held(
+        &self,
+        plan: &craft_field::ComputePlan,
+        pixels: PixelInputs<'_>,
+        _workspace: &mut PixelWorkspace,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Option<Vec<u8>> {
+        self.preview(plan, pixels, cancelled)
+    }
 }
 
 struct Input<'a> {
@@ -161,6 +191,7 @@ struct Input<'a> {
     source: &'a [[u8; 4]],
     mask: &'a [u8],
     low: Option<&'a mut LowBand>,
+    workspace: Option<&'a mut PixelWorkspace>,
     reference: Option<&'a [[u8; 4]]>,
     second_reference: Option<&'a [[u8; 4]]>,
 }
@@ -170,7 +201,7 @@ impl Selection {
         if width == 0 || !pixels.len().is_multiple_of(width) || pixels.len() != coverage.len() {
             return Err("Source and selection must have the same extent.");
         }
-        Ok(Self { width, pixels, coverage, low: LowBand::default(), second_reference: None, reference: None })
+        Ok(Self { width, pixels, coverage, low: LowBand::default(), backend: PixelWorkspace::empty(), second_reference: None, reference: None })
     }
 
     /// Consume the exact reviewed layer crop. It never participates in mask, mean or offset reads.
@@ -182,6 +213,7 @@ impl Selection {
         {
             return Err("Choose matching target and reference crops of at most 4194304 pixels.");
         }
+        self.backend = PixelWorkspace::empty();
         self.reference = Some(pixels);
         Ok(self)
     }
@@ -196,6 +228,7 @@ impl Selection {
         {
             return Err("Choose two matching reference crops of at most 2097152 pixels each.");
         }
+        self.backend = PixelWorkspace::empty();
         self.second_reference = Some(pixels);
         Ok(self)
     }
@@ -264,6 +297,7 @@ impl Selection {
                 reference: self.reference.as_deref(),
                 second_reference: self.second_reference.as_deref(),
                 low: reuse.then_some(&mut self.low),
+                workspace: reuse.then_some(&mut self.backend),
             },
             paint,
             grade,
@@ -318,7 +352,12 @@ impl Pass {
         grade: Option<&craft_field::grade::Grade>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Output, &'static str> {
-        self.evaluate(Input { accelerator: None, width, source, mask, second_reference: None, reference: None, low: None }, paint, grade, cancelled)
+        self.evaluate(
+            Input { accelerator: None, width, source, mask, second_reference: None, reference: None, low: None, workspace: None },
+            paint,
+            grade,
+            cancelled,
+        )
     }
 
     fn evaluate(
@@ -328,7 +367,7 @@ impl Pass {
         grade: Option<&craft_field::grade::Grade>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Output, &'static str> {
-        let Input { accelerator, width, source, mask, reference, second_reference, low: cache } = input;
+        let Input { accelerator, width, source, mask, reference, second_reference, low: cache, mut workspace } = input;
         if second_reference.is_some() != self.field.as_ref().is_some_and(craft_field::Field::uses_second_reference)
             || reference.is_some() != self.field.as_ref().is_some_and(craft_field::Field::uses_reference)
         {
@@ -351,12 +390,31 @@ impl Pass {
         }
         let plan = match (accelerator, grade, &self.field) {
             (Some(_), Some(grade), None) => grade.rgba8_compute(width, height),
-            (Some(_), None, Some(field)) if self.detail_gain == 1.0 && self.tone_gain == 1.0 => field.rgba8_compute(width, height)?,
+            (Some(_), None, Some(field)) if self.detail_gain == 1.0 && self.tone_gain == 1.0 => {
+                let mut old = workspace.as_deref_mut().and_then(|w| w.plan.take());
+                if let Some(plan) = old.as_mut()
+                    && plan.rebind(field)?
+                {
+                    old
+                } else {
+                    field.rgba8_compute(width, height)?
+                }
+            }
             _ => None,
         };
         let result = if let (Some(backend), Some(plan)) = (accelerator, plan) {
             let pixels = PixelInputs { source, selection: mask, brush: paint.map(|m| m.data()), reference, second_reference };
-            backend.preview(&plan, pixels, &cancelled).filter(|b| b.len() == plan.byte_len())
+            let bytes = plan.byte_len();
+            let result = if let Some(workspace) = workspace {
+                let output = backend.preview_held(&plan, pixels, workspace, &cancelled);
+                if grade.is_none() {
+                    workspace.plan = Some(plan);
+                }
+                output
+            } else {
+                backend.preview(&plan, pixels, &cancelled)
+            };
+            result.filter(|b| b.len() == bytes)
         } else {
             None
         };

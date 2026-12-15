@@ -1,9 +1,13 @@
 //! A native host backend for the kit's bounded pixel programs.
 use craft_field::ComputePlan;
-use craft_plugin_lab::portrait::{PixelAccelerator, PixelInputs};
+use craft_plugin_lab::portrait::{PixelAccelerator, PixelInputs, PixelWorkspace};
 use pollster::block_on;
 use std::{
-    sync::{Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 use wgpu::{BufferUsages as Usage, Device, Queue};
@@ -11,7 +15,39 @@ use wgpu::{BufferUsages as Usage, Device, Queue};
 struct Renderer {
     device: Device,
     queue: Queue,
-    last: Option<(String, wgpu::ComputePipeline)>,
+    pipelines: std::collections::VecDeque<(String, wgpu::ComputePipeline)>,
+    busy: Arc<AtomicBool>,
+    identity: Arc<()>,
+}
+
+const MAX_RETAINED: usize = 48 * 1024 * 1024;
+static RETAINED: AtomicUsize = AtomicUsize::new(0);
+
+struct Reservation(usize);
+
+impl Reservation {
+    fn claim(bytes: usize) -> Option<Self> {
+        RETAINED.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| used.checked_add(bytes).filter(|&next| next <= MAX_RETAINED)).ok()?;
+        Some(Self(bytes))
+    }
+}
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        RETAINED.fetch_sub(self.0, Ordering::Relaxed);
+    }
+}
+
+struct Buffers {
+    device: Arc<()>,
+    source: wgpu::Buffer,
+    layer: Option<wgpu::Buffer>,
+    layer2: Option<wgpu::Buffer>,
+    plain_weights: Option<wgpu::Buffer>,
+    output: wgpu::Buffer,
+    readback: wgpu::Buffer,
+    params: wgpu::Buffer,
+    lut: Option<(Vec<u8>, wgpu::Buffer)>,
+    reservation: Option<Reservation>,
 }
 
 static RENDERER: Mutex<Option<Renderer>> = Mutex::new(None);
@@ -33,12 +69,15 @@ impl Renderer {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = block_on(instance.request_adapter(&Default::default())).ok()?;
         let (device, queue) = block_on(adapter.request_device(&Default::default())).ok()?;
-        Some(Self { device, queue, last: None })
+        Some(Self { device, queue, pipelines: Default::default(), busy: Arc::new(AtomicBool::new(false)), identity: Arc::new(()) })
     }
 
     fn prepare(&mut self, plan: &ComputePlan) -> Option<()> {
         let device = &self.device;
-        if self.last.as_ref().is_none_or(|(key, _)| key != plan.wgsl()) {
+        if let Some(i) = self.pipelines.iter().position(|(key, _)| key == plan.wgsl()) {
+            let item = self.pipelines.remove(i)?;
+            self.pipelines.push_front(item);
+        } else {
             let module = checked(device, || {
                 device.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some("Craft pixel math"),
@@ -55,7 +94,10 @@ impl Renderer {
                     cache: None,
                 })
             })?;
-            self.last = Some((plan.wgsl().to_owned(), pipeline));
+            if self.pipelines.len() >= 4 {
+                self.pipelines.pop_back();
+            }
+            self.pipelines.push_front((plan.wgsl().to_owned(), pipeline));
         }
         Some(())
     }
@@ -85,9 +127,8 @@ impl Renderer {
         Some(b)
     }
 
-    fn run(&self, plan: &ComputePlan, input: PixelInputs<'_>, stop: &dyn Fn() -> bool) -> Option<Vec<u8>> {
-        let (device, queue) = (&self.device, &self.queue);
-        let (_, pipeline) = self.last.as_ref()?;
+    fn allocate(&self, plan: &ComputePlan, input: &PixelInputs<'_>, stop: &dyn Fn() -> bool) -> Option<Buffers> {
+        let device = &self.device;
         let bytes = plan.byte_len();
         let n = bytes as u64;
         let buffer = |size, usage| device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage, mapped_at_creation: false });
@@ -103,29 +144,85 @@ impl Renderer {
         } else {
             None
         };
-        let weights = self.upload(bytes, stop, |i| [input.selection[i], input.brush.map_or(255, |b| b[i]), 0, 0])?;
-        let dst = buffer(n, Usage::STORAGE | Usage::COPY_SRC);
-        let params = buffer(plan.uniforms().len() as u64, Usage::UNIFORM | Usage::COPY_DST);
-        queue.write_buffer(&params, 0, plan.uniforms());
-        let lattice = plan.lattice().map(|bytes| {
-            let b = buffer(bytes.len() as u64, Usage::STORAGE | Usage::COPY_DST);
-            queue.write_buffer(&b, 0, bytes);
-            b
-        });
-        let readback = buffer(n, Usage::MAP_READ | Usage::COPY_DST);
+        Some(Buffers {
+            device: self.identity.clone(),
+            source: src,
+            layer,
+            layer2,
+            plain_weights: None,
+            output: buffer(n, Usage::STORAGE | Usage::COPY_SRC),
+            params: buffer(plan.uniforms().len() as u64, Usage::UNIFORM | Usage::COPY_DST),
+            readback: buffer(n, Usage::MAP_READ | Usage::COPY_DST),
+            lut: None,
+            reservation: None,
+        })
+    }
+
+    fn run(&self, plan: &ComputePlan, input: PixelInputs<'_>, cache: &mut Option<Buffers>, retain: bool, stop: &dyn Fn() -> bool) -> Option<Vec<u8>> {
+        let (device, queue) = (&self.device, &self.queue);
+        let (_, pipeline) = self.pipelines.front()?;
+        let bytes = plan.byte_len();
+        let n = bytes as u64;
+        let selected = |i: usize| input.selection[i] != 0 && input.source[i][3] != 0;
+        let mut buffers = match cache.take() {
+            Some(b)
+                if Arc::ptr_eq(&b.device, &self.identity)
+                    && b.source.size() == n
+                    && b.layer.is_some() == plan.reference()
+                    && b.layer2.is_some() == plan.second_reference() =>
+            {
+                b
+            }
+            _ => self.allocate(plan, &input, stop)?,
+        };
+        let src = &buffers.source;
+        let layer = &buffers.layer;
+        let layer2 = &buffers.layer2;
+        let dst = &buffers.output;
+        let params = &buffers.params;
+        let readback = &buffers.readback;
+        let painted;
+        let weights = if let Some(brush) = input.brush {
+            painted = self.upload(bytes, stop, |i| [input.selection[i], brush[i], 0, 0])?;
+            &painted
+        } else {
+            if buffers.plain_weights.is_none() {
+                buffers.plain_weights = Some(self.upload(bytes, stop, |i| [input.selection[i], 255, 0, 0])?);
+            }
+            buffers.plain_weights.as_ref()?
+        };
+        let mut update_lut = false;
+        let lattice = if let Some(values) = plan.lattice() {
+            if buffers.lut.as_ref().is_none_or(|(v, _)| v.as_slice() != values) {
+                let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: None,
+                    size: values.len() as u64,
+                    usage: Usage::STORAGE | Usage::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                buffers.lut = Some((values.to_vec(), buffer));
+                update_lut = true;
+            }
+            Some(&buffers.lut.as_ref()?.1)
+        } else {
+            None
+        };
+        if stop() {
+            return None;
+        }
         let mut entries = vec![
             wgpu::BindGroupEntry { binding: 4, resource: weights.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 0, resource: src.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 1, resource: dst.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 2, resource: params.as_entire_binding() },
         ];
-        if let Some(b) = &layer {
+        if let Some(b) = layer {
             entries.push(wgpu::BindGroupEntry { binding: 3, resource: b.as_entire_binding() });
         }
-        if let Some(b) = &layer2 {
+        if let Some(b) = layer2 {
             entries.push(wgpu::BindGroupEntry { binding: 5, resource: b.as_entire_binding() });
         }
-        if let Some(b) = &lattice {
+        if let Some(b) = lattice {
             entries.push(wgpu::BindGroupEntry { binding: 6, resource: b.as_entire_binding() });
         }
         let group =
@@ -138,11 +235,19 @@ impl Renderer {
             let [x, y] = plan.workgroups();
             pass.dispatch_workgroups(x, y, 1);
         }
-        encoder.copy_buffer_to_buffer(&dst, 0, &readback, 0, n);
+        encoder.copy_buffer_to_buffer(dst, 0, readback, 0, n);
         if stop() {
             return None;
         }
+        queue.write_buffer(params, 0, plan.uniforms());
+        if update_lut {
+            let (values, buffer) = buffers.lut.as_ref()?;
+            queue.write_buffer(buffer, 0, values);
+        }
+        self.busy.store(true, Ordering::Release);
         let submission = queue.submit([encoder.finish()]);
+        let busy = self.busy.clone();
+        queue.on_submitted_work_done(move || busy.store(false, Ordering::Release));
         let slice = readback.slice(..);
         let (tx, rx) = mpsc::sync_channel(1);
         slice.map_async(wgpu::MapMode::Read, move |result| {
@@ -183,6 +288,16 @@ impl Renderer {
         }
         drop(values);
         readback.unmap();
+        if retain && !stop() {
+            let total =
+                bytes * (4 + usize::from(plan.reference()) + usize::from(plan.second_reference())) + plan.uniforms().len() + 2 * 17 * 17 * 17 * 16;
+            if buffers.reservation.is_none() {
+                buffers.reservation = Reservation::claim(total);
+            }
+            if buffers.reservation.is_some() {
+                *cache = Some(buffers);
+            }
+        }
         Some(output)
     }
 }
@@ -192,6 +307,16 @@ pub struct Gpu;
 
 impl PixelAccelerator for Gpu {
     fn preview(&self, plan: &ComputePlan, input: PixelInputs<'_>, stop: &dyn Fn() -> bool) -> Option<Vec<u8>> {
+        Self::dispatch(plan, input, &mut None, false, stop)
+    }
+
+    fn preview_held(&self, plan: &ComputePlan, input: PixelInputs<'_>, workspace: &mut PixelWorkspace, stop: &dyn Fn() -> bool) -> Option<Vec<u8>> {
+        Self::dispatch(plan, input, workspace.storage()?, true, stop)
+    }
+}
+
+impl Gpu {
+    fn dispatch(plan: &ComputePlan, input: PixelInputs<'_>, cache: &mut Option<Buffers>, retain: bool, stop: &dyn Fn() -> bool) -> Option<Vec<u8>> {
         let n = plan.byte_len() / 4;
         if input.source.len() != n
             || input.selection.len() != n
@@ -212,14 +337,21 @@ impl PixelAccelerator for Gpu {
         if stop() {
             return None;
         }
+        if gpu.busy.load(Ordering::Acquire) {
+            gpu.device.poll(wgpu::PollType::Poll).ok()?;
+            if gpu.busy.load(Ordering::Acquire) {
+                return None;
+            }
+        }
         gpu.prepare(plan)?;
         if stop() {
             return None;
         }
-        let result = checked(&gpu.device, || gpu.run(plan, input, stop)).flatten();
+        let result = checked(&gpu.device, || gpu.run(plan, input, cache, retain, stop));
         if result.is_none() {
+            *cache = None;
             *state = None;
         }
-        result
+        result.flatten().filter(|_| !stop())
     }
 }

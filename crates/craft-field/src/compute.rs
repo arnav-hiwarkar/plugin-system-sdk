@@ -6,6 +6,7 @@ use std::fmt::Write;
 /// A validated graph and its separately bound numeric parameters. Reuse pipelines across parameter edits.
 pub struct ComputePlan {
     code: String,
+    graph: Vec<Node>,
     uniforms: [u8; 16 * (MAX_NODES + 1)],
     size: [u32; 2],
     lattice: Option<Vec<u8>>,
@@ -14,6 +15,25 @@ pub struct ComputePlan {
 }
 
 impl ComputePlan {
+    /// Reuse shader source when only validated constants changed. Other edits require lowering again.
+    pub fn rebind(&mut self, field: &Field) -> Result<bool, &'static str> {
+        let [w, h] = self.size;
+        field.admit(w as usize, h as usize)?;
+        if self.graph.len() != field.nodes.len()
+            || self.graph.iter().zip(&field.nodes).any(|(a, b)| !matches!((a, b), (Node::Constant(_), Node::Constant(_))) && a != b)
+        {
+            return Ok(false);
+        }
+        for (index, node) in field.nodes.iter().enumerate() {
+            if let Node::Constant(rgb) = node {
+                let offset = 16 * (index + 1);
+                for (dst, value) in self.uniforms[offset..offset + 12].chunks_exact_mut(4).zip(rgb) {
+                    dst.copy_from_slice(&value.to_le_bytes());
+                }
+            }
+        }
+        Ok(true)
+    }
     pub fn wgsl(&self) -> &str {
         &self.code
     }
@@ -156,7 +176,7 @@ fn shade(@builtin(global_invocation_id) id: vec3u) {
             self.nodes.len() - 1
         )
         .map_err(|_| "Cannot close shader.")?;
-        Ok(Some(ComputePlan { lattice: None, code: source, uniforms, size, reference, second_reference }))
+        Ok(Some(ComputePlan { graph: self.nodes.clone(), lattice: None, code: source, uniforms, size, reference, second_reference }))
     }
 }
 
@@ -180,6 +200,34 @@ impl crate::grade::Grade {
                 bytes.extend_from_slice(&v.to_le_bytes());
             }
         }
-        Some(ComputePlan { code: include_str!("grade.wgsl").into(), uniforms, size, reference: false, second_reference: false, lattice: Some(bytes) })
+        Some(ComputePlan {
+            graph: Vec::new(),
+            code: include_str!("grade.wgsl").into(),
+            uniforms,
+            size,
+            reference: false,
+            second_reference: false,
+            lattice: Some(bytes),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_constant_edits_can_rebind_an_existing_shader() {
+        let mut f = Field { version: 1, nodes: vec![Node::Position, Node::Constant([0.5; 3]), Node::Mul(0, 1)] };
+        let mut plan = f.rgba8_compute(8, 3).unwrap().unwrap();
+        assert_eq!(&plan.uniforms()[8..12], &(1.0f32 / 3.0).to_le_bytes());
+        f.nodes[1] = Node::Constant([0.35, 0.2, 0.82]);
+        assert!(plan.rebind(&f).unwrap());
+        let fresh = f.rgba8_compute(8, 3).unwrap().unwrap();
+        assert_eq!(plan.uniforms(), fresh.uniforms());
+        assert_eq!(plan.wgsl(), fresh.wgsl());
+        f.nodes[2] = Node::Mul(1, 0);
+        assert!(!plan.rebind(&f).unwrap());
+        f.nodes[1] = Node::Constant([f32::NAN; 3]);
+        assert!(plan.rebind(&f).is_err());
     }
 }
