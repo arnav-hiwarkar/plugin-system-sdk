@@ -1,0 +1,40 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.scanline",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    28
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "lines = slider 0.45 0 1 Scanlines",
+    "mask = slider 0.2 0 1 Phosphor",
+    "split = value 0",
+    "values = join lines mask split"
+  ],
+  "variations": [],
+  "optics": {
+    "version": 1,
+    "passes": [
+      {
+        "Crt": {
+          "pitch": 3,
+          "scan": 1,
+          "grille": 1,
+          "split": 0
+        }
+      }
+    ]
+  }
+}

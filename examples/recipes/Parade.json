@@ -1,0 +1,45 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.parade",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    28
+  ],
+  "settings": {
+    "Motion": {
+      "text_only": false,
+      "stagger": 0.75,
+      "travel": [
+        -0.28,
+        0.07
+      ],
+      "fade": true
+    }
+  },
+  "program": [
+    "clock = source",
+    "t = x clock",
+    "zero = value 0",
+    "one = value 1",
+    "ease = slider 0.8 0 1 Easing",
+    "smooth = smooth zero one t",
+    "progress = mix t smooth ease",
+    "arrive = slider 0.65 0.1 1 Fade length",
+    "opacity = smooth zero arrive t",
+    "index = y clock",
+    "bow = slider 0.55 0 1 Arch",
+    "phase = value 3.1415927",
+    "turn = mul phase t",
+    "arc = sin turn",
+    "weight = mul bow index",
+    "offset = mul arc weight",
+    "height = add progress offset",
+    "result = join progress height opacity"
+  ],
+  "variations": []
+}

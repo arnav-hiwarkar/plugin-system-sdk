@@ -1,0 +1,56 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.phosphor",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    28
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "lines = slider 0.45 0 1 Scanlines",
+    "mask = slider 0.2 0 1 Phosphor",
+    "split = slider 0.55 0 1 Color separation",
+    "values = join lines mask split",
+    "order = source",
+    "warm = vector 0.45 0.48 0.35",
+    "settings = mix warm values order"
+  ],
+  "variations": [],
+  "optics": {
+    "version": 1,
+    "passes": [
+      {
+        "Bloom": {
+          "radius": 12,
+          "threshold": 0.8,
+          "knee": 0.1,
+          "gain": 1.5,
+          "tint": [
+            0.5,
+            0.9,
+            1
+          ]
+        }
+      },
+      {
+        "Crt": {
+          "pitch": 5,
+          "scan": 1,
+          "grille": 1,
+          "split": 4
+        }
+      }
+    ]
+  }
+}

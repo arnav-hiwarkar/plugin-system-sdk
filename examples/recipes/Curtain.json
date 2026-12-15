@@ -1,0 +1,35 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.curtain",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    28
+  ],
+  "settings": {
+    "Motion": {
+      "text_only": false,
+      "stagger": 0.18,
+      "travel": [
+        0.3,
+        0
+      ],
+      "fade": false
+    }
+  },
+  "program": [
+    "clock = source",
+    "t = x clock",
+    "zero = value 0",
+    "one = value 1",
+    "ease = slider 0.8 0 1 Easing",
+    "smooth = smooth zero one t",
+    "progress = mix t smooth ease",
+    "result = join progress progress one"
+  ],
+  "variations": []
+}

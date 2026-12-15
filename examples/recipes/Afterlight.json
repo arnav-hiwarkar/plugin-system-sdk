@@ -1,0 +1,45 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.afterlight",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    28
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "gain = slider 0.55 0 1 Intensity",
+    "gate = slider 0.6 0 1 Threshold",
+    "blur = slider 0.55 0 1 Radius",
+    "values = join gain gate blur"
+  ],
+  "variations": [],
+  "optics": {
+    "version": 1,
+    "passes": [
+      {
+        "Bloom": {
+          "radius": 24,
+          "threshold": 1,
+          "knee": 0.18,
+          "gain": 3,
+          "tint": [
+            1,
+            0.8,
+            0.54
+          ]
+        }
+      }
+    ]
+  }
+}

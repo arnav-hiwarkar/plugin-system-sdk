@@ -1,0 +1,64 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.drop",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    28
+  ],
+  "settings": {
+    "Formation": {
+      "shape": "Sphere",
+      "count": 8,
+      "size": 0.087,
+      "spread": 0.73,
+      "depth": 0.4,
+      "twist": 0,
+      "start": [
+        0.08,
+        0.81,
+        0.92
+      ],
+      "end": [
+        1,
+        0.56,
+        0.16
+      ],
+      "metallic": 0.4,
+      "roughness": 0.22
+    }
+  },
+  "program": [
+    "t = source",
+    "height = slider 0.22 0 0.5 Start height",
+    "tilt = slider 0.18 0 0.5 Incline",
+    "slope = mul tilt t",
+    "y = add height slope",
+    "z = value 0.5",
+    "positions = join t y z"
+  ],
+  "variations": [],
+  "simulation": {
+    "version": 1,
+    "seconds": 2,
+    "gravity": [
+      0,
+      1.25,
+      0
+    ],
+    "velocity": [
+      0.07,
+      0,
+      0
+    ],
+    "bounce": 0.72,
+    "drag": 0.08,
+    "floor": 0.4,
+    "tether": 0,
+    "pin_first": false
+  }
+}

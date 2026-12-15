@@ -1,0 +1,44 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.etch",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    28
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "light = slider 0.8 0 1 Edge light",
+    "gate = slider 0.35 0 1 Cutoff",
+    "soft = slider 0.55 0 1 Softness",
+    "values = join light gate soft"
+  ],
+  "variations": [],
+  "optics": {
+    "version": 1,
+    "passes": [
+      {
+        "Outline": {
+          "threshold": 0.5,
+          "softness": 0.35,
+          "gain": 3,
+          "tint": [
+            1,
+            0.27,
+            0.12
+          ]
+        }
+      }
+    ]
+  }
+}

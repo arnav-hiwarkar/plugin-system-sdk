@@ -1,0 +1,77 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.halation",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    28
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "gain = slider 0.55 0 1 Intensity",
+    "gate = slider 0.6 0 1 Threshold",
+    "blur = slider 0.55 0 1 Radius",
+    "values = join gain gate blur",
+    "order = source",
+    "falloff = slider 0.46 0 1 Outer glow",
+    "one = value 1",
+    "blend = mix one falloff order",
+    "weight = join blend one one",
+    "settings = mul values weight"
+  ],
+  "variations": [],
+  "optics": {
+    "version": 1,
+    "passes": [
+      {
+        "Bloom": {
+          "radius": 7,
+          "threshold": 1,
+          "knee": 0.12,
+          "gain": 1.5,
+          "tint": [
+            1,
+            0.53,
+            0.19
+          ]
+        }
+      },
+      {
+        "Bloom": {
+          "radius": 24,
+          "threshold": 0.82,
+          "knee": 0.36,
+          "gain": 2,
+          "tint": [
+            1,
+            0.21,
+            0.09
+          ]
+        }
+      },
+      {
+        "Bloom": {
+          "radius": 76,
+          "threshold": 0.7,
+          "knee": 0.32,
+          "gain": 1,
+          "tint": [
+            1,
+            0.31,
+            0.09
+          ]
+        }
+      }
+    ]
+  }
+}
