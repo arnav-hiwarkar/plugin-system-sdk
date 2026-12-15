@@ -31,10 +31,27 @@ gets 50,000 fuel plus 1,000 per pixel. The host copies at most 64 KiB each way, 
 Tests cover denied work before fetch, memory refusal, required termination, stale work, fresh state, bad
 alpha, non-finite pixels, guest refusal and successful custom arithmetic. A trap produces no output.
 
+## A separate Iris worker
+
+The opt-in isolated example embeds one developer-built Iris fixture in the executable. Its command line accepts five numbers and no guest path. The parent sends only one generated RGBA frame and parameters over private pipes. The child receives an empty environment, compiles once, runs fresh instances for each tile, and returns one proposal. The parent checks framing, size, color and original alpha again. Cancellation, worker failure or a five-second deadline drops the entire frame and kills and reaps the worker. The I/O thread runs separately so a blocked transfer does not hold the cancellation path. A terminal user can press Enter to cancel.
+
+After authorization to build, use an isolated local checkout and the nested workspace's default target directory. Build the example guest with the iris feature immediately before embedding it. Keep the build directory under trusted developer control.
+
+```sh
+cargo build --locked -p craft-tile-example --target wasm32-unknown-unknown --release --features iris
+cargo run --locked -p craft-tile-preview --features embedded-iris --example isolated -- --preview-iris 0.7 0.4 0.5 0.6 0.9 > iris.ppm
+```
+
+The arguments are progress, center X and Y, opening and depth. Each is a number from zero to one. The synthetic 251 × 159 frame deliberately has partial edge tiles. The display uses a square-root transfer. No file is read from the editor. Rebuild the original guest without iris before using compare or timing.
+
+For another local algorithm, use `tile!(window, process)` and accept `(&mut [Pixel], Window) -> bool`. Window gives the tile origin and extent, the full frame size, phase and four unit controls. Its position method returns normalized pixel centers in the full frame. The worker caps both sides at 256 pixels. A full message has a 36-byte header and at most 1 MiB of RGBA data. No project IDs, raw pointers or paths cross the pipes.
+
+This prototype has no OS-level memory limit on compilation, hard sandbox on the native process or authentication of developer build outputs. The guest still has no WASI, imports, network or host calls. The time limit relies on native process termination. Inspect and verify these properties and cancellation before considering editor integration. No editor or package accepts this format.
+
 ## What an editor would still have to prove
 
 The caller supplies a freshness check. The demo always permits its own synthetic data. There is no actual
-grant issuer, package signature, live revocation service, compilation budget, worker isolation or native
+grant issuer, package signature, live revocation service, compiler memory budget, OS confinement or native
 presentation in this experiment. Fuel limits computation, not wall time or compiler memory. No editor
 accepts this executable. Keep it separate from Glow1. Before connecting any new format, establish host
 consent for the exact build, protect the compiler path, account for peak memory, and make the last check

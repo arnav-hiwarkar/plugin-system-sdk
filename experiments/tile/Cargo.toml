@@ -22,3 +22,10 @@ debug = 0
 
 [dev-dependencies.craft-plugin-lab]
 path = "../../crates/craft-plugin-lab"
+
+[features]
+embedded-iris = []
+
+[[example]]
+name = "isolated"
+required-features = ["embedded-iris"]
