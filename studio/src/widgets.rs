@@ -142,6 +142,7 @@ pub fn guide(ui: &mut Ui, operation: Reference) {
     ui.monospace("input = source\ngain = slider 0.8 0 1 Gain\nresult = mul input gain");
     ui.weak("Use a name once. The last assignment is the result. Up to 32 lines and eight sliders.");
     ui.label("value · vector · slider · source · abs · sqrt · normalize · sin · add · sub · mul · div · min · max · step · dot · cross · mix");
+    ui.label("API 1.9 · x · y · z · join · length · cos · floor · fract · hash · rotate · smooth");
 }
 
 pub enum Display {

@@ -1,0 +1,36 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.copper",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    9
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "rgb = source",
+    "red = x rgb",
+    "green = y rgb",
+    "blue = z rgb",
+    "cool = max green blue",
+    "difference = sub red cool",
+    "edge = slider 0.04 0 0.2 Start at red excess",
+    "end = value 0.38",
+    "mask = smooth edge end difference",
+    "gain = slider 0.3 0 0.8 Copper warmth",
+    "lift = mul mask gain",
+    "gold = add green lift",
+    "dark = sub blue lift",
+    "adjusted = join red gold dark"
+  ]
+}

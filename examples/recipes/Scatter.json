@@ -1,0 +1,50 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.scatter",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    9
+  ],
+  "settings": {
+    "Formation": {
+      "shape": "Sphere",
+      "count": 24,
+      "size": 0.06,
+      "spread": 0.74,
+      "depth": 0.6,
+      "twist": 0,
+      "start": [
+        0.12,
+        0.8,
+        0.85
+      ],
+      "end": [
+        0.96,
+        0.32,
+        0.08
+      ],
+      "metallic": 0.45,
+      "roughness": 0.36
+    }
+  },
+  "program": [
+    "t = source",
+    "spread = value 128",
+    "index = mul t spread",
+    "seed = slider 12 0 1000 Seed",
+    "base = add index seed",
+    "dx = vector 41 0 0",
+    "dy = vector 0 79 0",
+    "sampleX = add base dx",
+    "sampleY = add base dy",
+    "u = hash sampleX",
+    "v = hash sampleY",
+    "w = hash base",
+    "point = join u v w"
+  ]
+}

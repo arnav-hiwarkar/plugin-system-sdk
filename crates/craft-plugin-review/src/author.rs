@@ -156,7 +156,8 @@ impl Recipe {
             names.push(name);
             nodes.push(node);
         }
-        self.field = Some(Field { version: 1, nodes });
+        let version = nodes.iter().map(|node| node.version()).max().unwrap_or(1);
+        self.field = Some(Field { version, nodes });
         self.validate()?;
         Ok(self)
     }
@@ -201,6 +202,17 @@ fn assignment<'a>(line: &'a str, names: &[&str], sliders: &mut Vec<Slider>) -> R
             });
             Constant([value; 3])
         }
+        ["x", a] => X(get(a)?),
+        ["y", a] => Y(get(a)?),
+        ["z", a] => Z(get(a)?),
+        ["join", a, b, c] => Join(get(a)?, get(b)?, get(c)?),
+        ["length", a] => Length(get(a)?),
+        ["cos", a] => Cos(get(a)?),
+        ["fract", a] => Fract(get(a)?),
+        ["floor", a] => Floor(get(a)?),
+        ["rotate", a, b] => Rotate(get(a)?, get(b)?),
+        ["smooth", a, b, c] => Smooth(get(a)?, get(b)?, get(c)?),
+        ["hash", a] => Hash(get(a)?),
         ["sqrt", a] => Sqrt(get(a)?),
         ["abs", a] => Abs(get(a)?),
         ["normalize", a] => Normalize(get(a)?),

@@ -93,13 +93,14 @@ impl Reference {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Capabilities {
     pub field_v1: bool,
+    pub field_v2: bool,
     pub sliders: bool,
     pub mask_paint: bool,
     pub pressure: bool,
 }
 
 impl Capabilities {
-    pub const ALL: Self = Self { field_v1: true, sliders: true, mask_paint: true, pressure: true };
+    pub const ALL: Self = Self { field_v1: true, field_v2: true, sliders: true, mask_paint: true, pressure: true };
 
     fn negotiate(self, package: &crate::ReviewedPackage) -> Result<Self, String> {
         let repair = matches!(package.settings(), Some(Settings::Mend { .. }));
@@ -109,12 +110,16 @@ impl Capabilities {
         };
         let required = Self {
             field_v1: recipe.is_some_and(|r| r.field.is_some()),
+            field_v2: recipe.and_then(|r| r.field.as_ref()).is_some_and(|f| f.version == 2),
             sliders: recipe.is_some_and(|r| !r.sliders.is_empty()),
             mask_paint: repair || recipe.is_some_and(|r| r.brushes.is_some()),
             pressure: recipe.and_then(|r| r.brushes.as_ref()).is_some_and(|b| b.uses_pressure()),
         };
         if required.field_v1 && !self.field_v1 {
             return Err("This adapter lacks vector fields v1.".into());
+        }
+        if required.field_v2 && !self.field_v2 {
+            return Err("This adapter lacks vector fields v2.".into());
         }
         if required.sliders && !self.sliders {
             return Err("This adapter cannot show package controls.".into());

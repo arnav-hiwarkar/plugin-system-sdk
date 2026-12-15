@@ -5,7 +5,7 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 8];
+pub const API: [u16; 2] = [1, 9];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, PackFile};
 pub use craft_field::{
     Field, Node,
@@ -94,6 +94,9 @@ impl Recipe {
             return Err("Color grades require recipe API 1.4.".into());
         }
         if let Some(field) = &self.field {
+            if field.version == 2 && minor < 9 {
+                return Err("Vector fields v2 require recipe API 1.9.".into());
+            }
             let portrait = matches!(self.settings, Settings::Portrait { .. });
             if minor < 1 || (minor < 2 && (!portrait || field.nodes.iter().any(|n| matches!(n, Node::Div(..) | Node::Sin(_))))) {
                 return Err("Use API 1.1 for pixel fields, 1.2 for motion, microphone weighting, Div or Sin.".into());

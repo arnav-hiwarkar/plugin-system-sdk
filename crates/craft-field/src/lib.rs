@@ -1,4 +1,4 @@
-//! Version 1 of a finite vector expression over a single pixel and its position.
+//! A finite vector expression over a single pixel and its position.
 //! Each instruction writes one register. Only earlier registers can be read.
 //! There are no calls, jumps, external resources or access to neighboring pixels.
 
@@ -35,6 +35,39 @@ pub enum Node {
     Normalize(u8),
     Step(u8, u8),
     Mix(u8, u8, u8),
+    X(u8),
+    Y(u8),
+    Z(u8),
+    Join(u8, u8, u8),
+    Cos(u8),
+    Floor(u8),
+    Fract(u8),
+    Length(u8),
+    Smooth(u8, u8, u8),
+    Rotate(u8, u8),
+    Hash(u8),
+}
+
+impl Node {
+    pub fn version(self) -> u16 {
+        use Node::*;
+        match self {
+            X(_) | Y(_) | Z(_) | Join(..) | Cos(_) | Floor(_) | Fract(_) | Length(_) | Smooth(..) | Rotate(..) | Hash(_) => 2,
+            _ => 1,
+        }
+    }
+
+    fn inputs(self) -> ([u8; 3], usize) {
+        use Node::*;
+        match self {
+            Source | Position | Constant(_) => ([0; 3], 0),
+            Sqrt(a) | Abs(a) | Sin(a) | Normalize(a) | X(a) | Y(a) | Z(a) | Cos(a) | Floor(a) | Fract(a) | Length(a) | Hash(a) => ([a, 0, 0], 1),
+            Add(a, b) | Div(a, b) | Sub(a, b) | Mul(a, b) | Max(a, b) | Min(a, b) | Dot(a, b) | Cross(a, b) | Step(a, b) | Rotate(a, b) => {
+                ([a, b, 0], 2)
+            }
+            Mix(a, b, c) | Join(a, b, c) | Smooth(a, b, c) => ([a, b, c], 3),
+        }
+    }
 }
 
 /// Position at pixel centers in a right-handed plane, y up. The shorter side spans two units.
@@ -47,23 +80,18 @@ pub struct Field {
 
 impl Field {
     pub fn validate(&self) -> Result<(), &'static str> {
-        if self.version != 1 {
-            return Err("This host supports field version 1 only.");
+        if !matches!(self.version, 1 | 2) {
+            return Err("This host supports field versions 1 and 2.");
         }
         if !(1..=MAX_NODES).contains(&self.nodes.len()) {
             return Err("A field needs 1 to 32 nodes.");
         }
         for (slot, &node) in self.nodes.iter().enumerate() {
-            use Node::*;
-            let prior = |r: u8| usize::from(r) < slot;
-            let valid = match node {
-                Source | Position => true,
-                Constant(v) => v.iter().all(|x| x.abs() <= LIMIT),
-                Sqrt(a) | Abs(a) | Sin(a) | Normalize(a) => prior(a),
-                Add(a, b) | Div(a, b) | Sub(a, b) | Mul(a, b) | Max(a, b) | Min(a, b) | Dot(a, b) | Cross(a, b) | Step(a, b) => prior(a) && prior(b),
-                Mix(a, b, c) => prior(a) && prior(b) && prior(c),
-            };
-            if !valid {
+            if node.version() > self.version {
+                return Err("This operation requires field version 2.");
+            }
+            let (args, count) = node.inputs();
+            if matches!(node, Node::Constant(v) if !v.iter().all(|x| x.abs() <= LIMIT)) || args[..count].iter().any(|&r| usize::from(r) >= slot) {
                 return Err("Use finite constants within ±65536 and refer only to earlier node numbers, starting at zero.");
             }
         }
@@ -82,17 +110,61 @@ impl Field {
     /// Scratch is at most 24 KiB, reused across spans.
     pub fn prepare(&self, width: usize, height: usize) -> Result<Kernel<'_>, &'static str> {
         self.admit(width, height)?;
-        Ok(Kernel { nodes: &self.nodes, width, height, scale: 1.0 / width.min(height) as f32, registers: vec![[[0.0; 3]; LANES]; self.nodes.len()] })
+        let mut live = 1_u32 << (self.nodes.len() - 1);
+        let mut dynamic = 0_u32;
+        for (i, &node) in self.nodes.iter().enumerate() {
+            let (args, n) = node.inputs();
+            if matches!(node, Node::Source | Node::Position) || args[..n].iter().any(|&r| dynamic & (1_u32 << r) != 0) {
+                dynamic |= 1_u32 << i;
+            }
+        }
+        for (i, &node) in self.nodes.iter().enumerate().rev() {
+            if live & (1_u32 << i) != 0 {
+                let (args, n) = node.inputs();
+                for &r in &args[..n] {
+                    live |= 1_u32 << r;
+                }
+            }
+        }
+        Ok(Kernel {
+            active: live,
+            repeating: live & dynamic,
+            nodes: &self.nodes,
+            width,
+            height,
+            scale: 1.0 / width.min(height) as f32,
+            registers: vec![[[0.0; 3]; LANES]; self.nodes.len()],
+        })
     }
 }
 
 /// Prepared for one image extent. Evaluate complete rows into private normalized RGB.
 pub struct Kernel<'a> {
+    active: u32,
+    repeating: u32,
     nodes: &'a [Node],
     width: usize,
     height: usize,
     scale: f32,
     registers: Vec<Block>,
+}
+
+fn hash_cell(v: Vector) -> f32 {
+    let mut h = 0x811c_9dc5_u32;
+    for x in v {
+        h = (h ^ (x.floor() as i32 as u32)).wrapping_mul(0x0100_0193);
+    }
+    h = (h ^ (h >> 16)).wrapping_mul(0x7feb_352d);
+    h = (h ^ (h >> 15)).wrapping_mul(0x846c_a68b);
+    ((h ^ (h >> 16)) >> 8) as f32 / 16_777_216.0
+}
+
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    if a == b {
+        return if x >= a { 1.0 } else { 0.0 };
+    }
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 fn dot(x: Vector, y: Vector) -> f32 {
@@ -114,7 +186,12 @@ impl Kernel<'_> {
         let fy = (self.height as f32 - (2 * y + 1) as f32) * self.scale;
         for (block, src) in pixels.chunks_mut(LANES).enumerate() {
             let left = block * LANES;
-            for (index, &node) in self.nodes.iter().enumerate() {
+            let mut active = self.active;
+            self.active = self.repeating;
+            while active != 0 {
+                let index = active.trailing_zeros() as usize;
+                active &= active - 1;
+                let node = self.nodes[index];
                 use Node::*;
                 let (inputs, outputs) = self.registers.split_at_mut(index);
                 let out = &mut outputs[0][..src.len()];
@@ -135,6 +212,27 @@ impl Kernel<'_> {
                     Sub(a, b) => binary!(a, b, |x, y| x - y),
                     Mul(a, b) => binary!(a, b, |x, y| x * y),
                     Div(a, b) => binary!(a, b, |x: f32, y: f32| if y.abs() < 1e-8 { 0.0 } else { x / y }),
+                    X(a) => map(out, |i| [read(a, i)[0]; 3]),
+                    Y(a) => map(out, |i| [read(a, i)[1]; 3]),
+                    Z(a) => map(out, |i| [read(a, i)[2]; 3]),
+                    Join(a, b, c) => map(out, |i| [read(a, i)[0], read(b, i)[0], read(c, i)[0]]),
+                    Cos(a) => map(out, |i| read(a, i).map(f32::cos)),
+                    Floor(a) => map(out, |i| read(a, i).map(f32::floor)),
+                    Fract(a) => map(out, |i| read(a, i).map(|x| x - x.floor())),
+                    Length(a) => map(out, |i| {
+                        let v = read(a, i);
+                        [dot(v, v).sqrt(); 3]
+                    }),
+                    Hash(a) => map(out, |i| [hash_cell(read(a, i)); 3]),
+                    Rotate(a, b) => map(out, |i| {
+                        let [x, y, z] = read(a, i);
+                        let (s, c) = read(b, i)[0].sin_cos();
+                        [x * c - y * s, x * s + y * c, z]
+                    }),
+                    Smooth(a, b, t) => map(out, |i| {
+                        let (x, y, w) = (read(a, i), read(b, i), read(t, i));
+                        std::array::from_fn(|c| smooth(x[c], y[c], w[c]))
+                    }),
                     Sin(a) => map(out, |i| read(a, i).map(f32::sin)),
                     Max(a, b) => binary!(a, b, f32::max),
                     Min(a, b) => binary!(a, b, f32::min),

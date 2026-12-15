@@ -220,9 +220,9 @@ keys. Lights add to the layer in linear color and respect existing opacity. Use
 a visible layer at least two frames long. This is a prescribed flow without
 collisions, emission masks or pressure simulation.
 
-## API 1.8
+## API 1.9
 
-The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. `version` is the author's release triple.
+The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested
 minor must be supported. API 1.0 supports settings. 1.1 adds Portrait fields and brush
 packs. 1.2 adds motion and audio fields plus Sin and Div. 1.3 adds up to eight sliders.
@@ -264,6 +264,25 @@ earlier nodes. The last register supplies the result. Intermediate components cl
   zero for lengths at or below 1e−8. `Abs`, `Sin` (radians) and `Sqrt` (negative
   input becomes zero) are unary. `Mix` interpolates two registers by a third clamped
   to [0, 1].
+
+### Vector fields v2
+
+Set `api` to `[1, 9]`. A named program automatically chooses the lowest field version that supports its operators. For numbered nodes set `field.version` to 2. The adapter must offer both the baseline field capability and the v2 extensions. Existing v1 programs keep their evaluation rules. All declared nodes count toward the work limit, including unused branches. The evaluator runs only nodes that lead to the result and reuses constant branches between blocks.
+
+| Expression | Result |
+|---|---|
+| `x rgb`, `y rgb`, `z rgb` | First, second or third component repeated across all channels |
+| `join red green blue` | Combine the first component of each input into a vector |
+| `length point` | Euclidean length repeated three times |
+| `rotate point angle` | Rotate xy counterclockwise by the first angle component in radians. Keep z |
+| `cos angle` | Component-wise cosine in radians |
+| `floor point`, `fract point` | Round each component down, or keep its remainder in [0, 1). For −0.25, these give −1 and 0.75 |
+| `smooth lo hi value` | Cubic interpolation from 0 to 1 over each interval, clamped at both ends. Reversed endpoints fade down. Equal endpoints use Step |
+| `hash point` | Floor xyz to a cell and mix the three signed integers into a repeatable scalar in [0, 1). All three outputs match |
+
+Start with [Copper](../examples/recipes/Copper.json) to isolate reds across all three editors. In [Newsprint](../examples/recipes/Newsprint.json), rotate the dot screen in PhotoCraft and vary ink strength. [Scatter](../examples/recipes/Scatter.json) uses three shifted cell hashes to place 24 editable solids in EffectCraft. Try changing the seed before applying.
+
+### Inputs and results
 
 | Adapter | Source | Result |
 |---|---|---|
