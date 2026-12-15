@@ -2,7 +2,10 @@
 
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+};
 
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 
@@ -24,7 +27,18 @@ impl Drop for PreviewSlot {
 }
 
 /// Keep one in-flight task per dialog. Grant lifetime controls cancellation and each editor validates adoption.
-pub struct PreviewTask<T>(Receiver<Result<T, String>>);
+pub struct PreviewTask<T> {
+    result: Receiver<Result<T, String>>,
+    interrupt: Option<Arc<AtomicBool>>,
+}
+
+impl<T> Drop for PreviewTask<T> {
+    fn drop(&mut self) {
+        if let Some(signal) = &self.interrupt {
+            signal.store(true, Ordering::Release);
+        }
+    }
+}
 
 impl<T: Send + 'static> PreviewTask<T> {
     /// Web hosts without threads perform the same work inline.
@@ -42,12 +56,25 @@ impl<T: Send + 'static> PreviewTask<T> {
         std::thread::Builder::new().name("craft-preview".into()).spawn(run).map_err(|e| format!("Cannot start a preview. {e}"))?;
         #[cfg(target_arch = "wasm32")]
         run();
-        Ok(Self(rx))
+        Ok(Self { result: rx, interrupt: None })
+    }
+
+    /// Bridge native decoders that take a stop flag. Dropping the task signals interruption
+    /// without handing the decoder any access to the grant or its revocation state.
+    pub fn start_interruptible(
+        work: impl FnOnce(Arc<AtomicBool>) -> Result<T, String> + Send + 'static,
+        wake: impl FnOnce() + Send + 'static,
+    ) -> Result<Self, String> {
+        let signal = Arc::new(AtomicBool::new(false));
+        let worker = signal.clone();
+        let mut task = Self::start(move || work(worker), wake)?;
+        task.interrupt = Some(signal);
+        Ok(task)
     }
 
     /// Take the result once, without blocking the UI. Remove the task on either terminal outcome.
     pub fn poll(&self) -> Option<Result<T, String>> {
-        match self.0.try_recv() {
+        match self.result.try_recv() {
             Ok(result) => Some(result),
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => Some(Err("Preview worker stopped. Preview again.".into())),

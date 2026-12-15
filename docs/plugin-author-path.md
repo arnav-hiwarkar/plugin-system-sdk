@@ -65,6 +65,12 @@ properties. FilmCraft proposes only picture edits and keeps master audio. PhotoC
 applies the reviewed full-resolution RGB result and retains native opacity. Reopening
 a saved edit needs no grant. A new invocation always does.
 
+Each editor enables just its own `craft-plugin-lab` feature (`beacon`, `dialogue` or
+`portrait`) with default features disabled. The full lab and demos stay available
+to developers. The kit admits up to two active preview workers per process so
+closing and reopening a dialog cannot leave an unlimited number of jobs running.
+Cancel drops the right to apply immediately. A native decoder may take longer to stop.
+
 ## API 1.2
 
 The schema defines the carrier member. `version` is the author's release triple.
