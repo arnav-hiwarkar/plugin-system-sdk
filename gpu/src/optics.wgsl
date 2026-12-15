@@ -18,6 +18,14 @@ fn light(p:vec4f)->vec3f{
     let level=dot(p.rgb,cfg.luma.rgb);
     let delta=level-cfg.args.x*p.a;
     let knee=cfg.args.y*p.a;
+    if cfg.dims.z==6u {
+        var gate=step(0.0,delta);
+        if knee>0.0 {
+            let t=saturate(0.5+0.5*delta/knee);
+            gate=t*t*(3.0-2.0*t);
+        }
+        return max(p.rgb,vec3f(0.0))*gate;
+    }
     var excess=max(delta,0.0);
     if knee>0.0 && abs(delta)<knee{
         excess=(delta+knee)*(delta+knee)/(4.0*knee);
@@ -41,28 +49,36 @@ fn shade(@builtin(global_invocation_id) id:vec3u){
     let r=min(w-1u,x+1u);
     let t=max(y,1u)-1u;
     let b=min(h-1u,y+1u);
-    if op==0u{
+    if op==0u || op==6u{
         let lo=max(radius,x)-radius;
         let hi=min(w,x+radius+1u);
         var sum=vec3f(0.0);
+        var norm=0.0;
         for(var j=lo;j<hi;j++){
-            sum+=light(src[y*w+j]);
+            let weight=select(1.0,f32(radius+1u-(max(x,j)-min(x,j))),op==6u);
+            sum+=weight*light(src[y*w+j]);
+            norm+=weight;
         }
-        dst[i]=vec4f(sum/f32(hi-lo),p.a);
-    }else if op==1u{
+        dst[i]=vec4f(sum/norm,p.a);
+    }else if op==1u || op==7u{
         let lo=max(radius,y)-radius;
         let hi=min(h,y+radius+1u);
         var sum=vec3f(0.0);
+        var norm=0.0;
         for(var j=lo;j<hi;j++){
-            sum+=src[j*w+x].rgb;
+            let weight=select(1.0,f32(radius+1u-(max(y,j)-min(y,j))),op==7u);
+            sum+=weight*src[j*w+x].rgb;
+            norm+=weight;
         }
         let base=dst[i];
-        dst[i]=vec4f(base.rgb+sum*(base.a/f32(hi-lo))*cfg.tint.rgb,base.a);
+        dst[i]=vec4f(base.rgb+sum*(base.a/norm)*cfg.tint.rgb,base.a);
     }else if op==2u{
         let dx=(intensity(r,t)-intensity(l,t))+2.0*(intensity(r,y)-intensity(l,y))+(intensity(r,b)-intensity(l,b));
         let dy=(intensity(l,b)-intensity(l,t))+2.0*(intensity(x,b)-intensity(x,t))+(intensity(r,b)-intensity(r,t));
         let edge=saturate((length(vec2f(dx,dy))*0.25-cfg.args.x)/cfg.args.y);
         dst[i]=vec4f(p.rgb+(edge*edge*(3.0-2.0*edge)*p.a)*cfg.tint.rgb,p.a);
+    }else if op==5u{
+        dst[i]=vec4f(p.rgb*pattern[y],p.a);
     }else if op==4u{
         if p.a==0.0 || cfg.args.x==0.0 { dst[i]=p; return; }
         let xx=vec3u(l,x,r);

@@ -247,3 +247,24 @@ fn sampled_curves_stay_editable_for_every_operation() {
         }
     }
 }
+
+#[cfg(feature = "author")]
+#[test]
+fn new_optical_passes_require_an_opted_in_editor_and_api() {
+    use craft_plugin_review::{Adapter, Template};
+    for name in ["Telecast", "Radiance", "Monitor", "Twilight"] {
+        let mut recipe = Template::named(name).unwrap().create("org.example.optical").unwrap().recipe().unwrap();
+        let mut review = Review::default();
+        assert!(!review.import(&recipe.pack().unwrap()).unwrap().enabled);
+        for old in [Adapter::EffectLayerV9, Adapter::FilmClipV9, Adapter::PhotoSelectionV9] {
+            assert!(review.offer_for(old).err().unwrap().contains("v10"));
+        }
+        for host in [Adapter::EffectLayerV10, Adapter::FilmClipV10, Adapter::PhotoSelectionV10] {
+            assert!(review.offer_for(host).unwrap().required.optics_v3);
+        }
+        recipe.api = [1, 29];
+        assert!(recipe.pack().is_err());
+        recipe.optics.as_mut().unwrap().version = 2;
+        assert!(recipe.pack().is_err());
+    }
+}

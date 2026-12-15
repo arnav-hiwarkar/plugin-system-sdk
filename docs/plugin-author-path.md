@@ -4,13 +4,13 @@ For a graphical authoring path see [Craft Plugin Studio](../studio/README.md). T
 
 Use the kit and editors from the same local handoff. These are development interfaces.
 The source and package pairs in [examples/recipes](../examples/recipes/) are ready for the
-first editor walk. This pass has no editor or runtime qualification.
+editor workflow. The desktop builds are local development builds.
 
 ## Build a spatial effect, a panel or a motion rig
 
-The following walkthrough uses recipe API 1.29. EffectLayerV9, FilmClipV9 and PhotoSelectionV9 accept inline panels and matrix filters. FilmDialogueV9 supports conditional panels, native radio groups, units, named values and steps. Each host still checks the actual selection, media, requested operations and working space. A template destination means the adapter understands the recipe.
+The following walkthrough uses recipe API 1.30. EffectLayerV10, FilmClipV10 and PhotoSelectionV10 accept inline panels and matrix filters. FilmDialogueV9 supports conditional panels, native radio groups, units, named values and steps. Each host still checks the actual selection, media, requested operations and working space. A template destination means the adapter understands the recipe.
 
-After the build hold, start in a clean folder with an ID you own.
+Start in a clean folder with an ID you own.
 
 ```sh
 craft-ext templates --find "custom convolution"
@@ -23,13 +23,20 @@ Open the JSON in Studio to edit the matrix or reorder its bloom pass. Save the s
 
 ### Light and color
 
-Use [Afterlight](../examples/recipes/Afterlight.json) for threshold bloom, [Scanline](../examples/recipes/Scanline.json) for CRT, [Etch](../examples/recipes/Etch.json) for a Sobel outline and [Highbeam](../examples/recipes/Highbeam.json) for bright HDR input. [Nightwire](../examples/recipes/Nightwire.json) combines edges, bloom and a switchable CRT finish. These are independent recipes. No reference-plugin compatibility or visual match has been measured.
+Use [Afterlight](../examples/recipes/Afterlight.json) for threshold bloom, [Scanline](../examples/recipes/Scanline.json) for CRT, [Etch](../examples/recipes/Etch.json) for a Sobel outline and [Highbeam](../examples/recipes/Highbeam.json) for bright HDR input. [Nightwire](../examples/recipes/Nightwire.json) combines edges, bloom and a switchable CRT finish. These are independent recipes. Do not assume a visual match to other plugins.
 
 * API 1.27 adds `optics` to Grade. Version 1 takes one to four ordered Bloom, Outline or Crt passes. A program receives each pass's fractional index as Source. A single pass gets zero. Its RGB output multiplies gain, threshold and radius or softness respectively. For CRT the three multipliers are scan depth, grille and separation. Recheck the mappings when reordering. Omit the program for literal values.
 * Start with [LinePair](../examples/recipes/LinePair.json) for alternate scanlines or [LumaVeil](../examples/recipes/LumaVeil.json) for a neutral highlight threshold. [Airwave](../examples/recipes/Airwave.json) adds sharpening and bloom before the screen pattern. [SoftPrism](../examples/recipes/SoftPrism.json) layers four halo sizes. [ColdPress](../examples/recipes/ColdPress.json) and [LightMap](../examples/recipes/LightMap.json) combine signed filters or edge detection with colored halos.
 * API 1.29 adds optics version 2. A Kernel takes nine row-major signed weights from top left to bottom right, with absolute sum at most 16, amount 0–1, gain 0–2 and bias −2 to 2. Program output multiplies amount, gain and bias. [Clarity](../examples/recipes/Clarity.json) and [Chisel](../examples/recipes/Chisel.json) show sharpening and directional relief. The CPU keeps only three input rows for this pass. Edges repeat. Where a neighbor has less coverage, the center color fills the missing coverage. Alpha stays unchanged.
 * Pixels are premultiplied in the host's linear working primaries. Grade contrast and saturation run before the passes. Strength mixes with the original. The common limit is 9,437,184 pixels and 16,384 per side. Reduced preview sampling can change the apparent detail. The optional GPU path uses fixed host shaders, up to 2,097,152 pixels and 134,217,728 taps. Studio and PhotoCraft compare optical proposals against CPU output. Device refusal, mismatch or excess work leaves the CPU path available. EffectCraft (plugin-gpu) and FilmCraft (gpu-grade-sample) offer opt-in optical comparison during private video preview. They compare every linear component before Strength, share source-pixel CRT row and column coverage at reduced scales, and keep the CPU result on any difference. This adds comparison work and leaves playback and export on CPU.
 * EffectCraft requires a visible non-adjustment layer in a supported built-in working space. FilmCraft requires an online local movie or still and Rec.709 or Rec.2020 primaries. PhotoCraft supports untagged sRGB and Display P3 under the corresponding built-in working spaces, supported tagged RGB16, and embedded linear-sRGB float for optics. Higher depths use CPU only with 2,097,152 pixels and 128 tiles maximum. See the editor guides for profile restrictions.
+
+### Resolution-aware screens and soft glow
+
+API 1.30 adds optics version 3 to the v10 layer, clip and selection adapters. Prior adapters refuse it before Enable. The limit stays at four passes. In Studio choose **+ Line screen** or **+ Soft glow**. Start with [Telecast](../examples/recipes/Telecast.json), [Monitor](../examples/recipes/Monitor.json), [Radiance](../examples/recipes/Radiance.json) or [Twilight](../examples/recipes/Twilight.json).
+
+* A `Raster` sets 1–2160 lines across the current input height. In PhotoCraft this is the selected crop. A 360-line screen has a three-pixel period at 1080 and six at 2160. The phase shifts the pattern in cycles. The three field outputs multiply depth, phase and linear gain respectively. Depth and phase range from zero to one, and gain from zero to two. The pattern fades to its average between three and two samples per cycle. To see the bands in a small preview, reduce the line count. Use Crt for fixed source-pixel spacing.
+* A `SoftGlow` spreads the whole color of pixels above a linear-light threshold using triangular weights. The soft knee fades in from threshold minus knee to threshold plus knee. At zero knee the threshold is inclusive. Bloom spreads only the excess. Both use gain, threshold and radius multipliers. Radiance starts at a linear threshold near 0.214, which corresponds to 50% sRGB gray. The radius ranges from 1 to 96 source pixels. The CPU keeps at most 194 rows of RGB history, one light row and running sums across the width. Both passes preserve alpha and use the same optional comparison path and CPU fallback as earlier optics.
 
 ### Panel layout
 
@@ -70,7 +77,7 @@ Save points for reuse with **Templates… → From sample curve…**. Choose the
 
 A gate below 0.5 suppresses the vote or correction. The destination retains its native admission rules. On Motion, set nonzero travel for both axes to use both position tracks. See [Sail](../examples/recipes/Sail.json), [Tape](../examples/recipes/Tape.json) and [Inkstone](../examples/recipes/Inkstone.json) and their [sample files](../examples/samples/). Use [MicCheck](../examples/recipes/MicCheck.json) in Dialogue to try conditional microphone voting with named percentage and RMS values. A control cannot enable an input.
 
-After the build hold, from the kit root with a fresh output name, try the following.
+From the kit root with a fresh output name, try the following.
 
 ```sh
 craft-ext from-samples examples/samples/Sail.json motion --id studio.example.entry
@@ -115,7 +122,7 @@ fn tint() -> Result<Draft, String> {
 
 Use `draft.source()?` to get editable JSON or `draft.recipe()?.pack()?` for a single package. A wire can only connect to earlier expressions from the same build. Each operation checks its input count. `p.point("Center", [0.5, 0.5])?` makes two linked sliders and an XY vector. `p.control` accepts a ControlKind for whole numbers, toggles and choices. Returning a wire keeps only the branch that produces it. All editor, permission and work limits still apply.
 
-When local builds are authorized, the example can write either format to standard output. Use an empty directory for the outputs. Open the source in Studio to customize its identity and edit the blocks, or import the package through PhotoCraft’s plugin chooser.
+The example can write either format to standard output. Use an empty directory for the outputs. Open the source in Studio to customize its identity and edit the blocks, or import the package through PhotoCraft’s plugin chooser.
 
 ```sh
 cargo run --locked -p craft-plugin --features recipes --example halo -- --source > Halo.json
@@ -128,7 +135,7 @@ Use `craft-ext cpp Trio --id studio.example.two-lights` in an empty directory. T
 
 The generated source includes a local `Program`, wire values, the template settings and the current palette of `op_*` methods. Edit the calls in `main`. For example, use `const auto w = p.slider("Mix", 0.6f, 0.0f, 1.0f);` followed by `const auto result = p.op_mix(a, b, w);` where a and b are earlier wires. Emit the last wire with `p.emit(std::cout, result);`. Preserve labels used in variations and layout metadata. Loops in your author code may build a finite graph. They do not execute in the editor.
 
-After the build hold lifts, a local C++17 compiler can turn that file into an author tool. Redirect its standard output to `studio.example.two-lights.json`. Run `craft-ext pack studio.example.two-lights.json --for photocraft`. Only the validated package goes to the editor. The CLI does not invoke a compiler or run an author binary. No native library, source code or executable is accepted by the editor.
+A local C++17 compiler can turn that file into an author tool. Redirect its standard output to `studio.example.two-lights.json`. Run `craft-ext pack studio.example.two-lights.json --for photocraft`. Only the validated package goes to the editor. The CLI does not invoke a compiler or run an author binary. No native library, source code or executable is accepted by the editor.
 
 ## Fit a local color key
 

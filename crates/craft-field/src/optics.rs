@@ -80,10 +80,46 @@ const SIDE: usize = 16384;
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Pass {
-    Bloom { radius: u8, threshold: f32, knee: f32, gain: f32, tint: [f32; 3] },
-    Outline { threshold: f32, softness: f32, gain: f32, tint: [f32; 3] },
-    Kernel { weights: [f32; 9], amount: f32, gain: f32, bias: f32 },
-    Crt { pitch: u8, scan: f32, grille: f32, split: u8 },
+    Bloom {
+        radius: u8,
+        threshold: f32,
+        knee: f32,
+        gain: f32,
+        tint: [f32; 3],
+    },
+    /// Gate the full highlight color, then distribute it with a separable tent.
+    SoftGlow {
+        radius: u8,
+        threshold: f32,
+        knee: f32,
+        gain: f32,
+        tint: [f32; 3],
+    },
+    Outline {
+        threshold: f32,
+        softness: f32,
+        gain: f32,
+        tint: [f32; 3],
+    },
+    Kernel {
+        weights: [f32; 9],
+        amount: f32,
+        gain: f32,
+        bias: f32,
+    },
+    /// A sinusoidal line screen fitted to the current image height. Phase is in cycles.
+    Raster {
+        lines: u16,
+        depth: f32,
+        phase: f32,
+        gain: f32,
+    },
+    Crt {
+        pitch: u8,
+        scan: f32,
+        grille: f32,
+        split: u8,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -124,12 +160,13 @@ pub struct Stack {
 
 impl Optics {
     pub fn validate(&self) -> Result<(), &'static str> {
-        if !matches!(self.version, 1 | 2) || !(1..=4).contains(&self.passes.len()) {
-            return Err("Use optics v1 or v2 with one to four passes.");
+        if !(1..=3).contains(&self.version) || !(1..=4).contains(&self.passes.len()) {
+            return Err("Use optics v1–v3 with one to four passes.");
         }
         for &p in &self.passes {
             let valid = match p {
-                Pass::Bloom { radius, threshold, knee, gain, tint } => {
+                Pass::SoftGlow { .. } if self.version < 3 => false,
+                Pass::SoftGlow { radius, threshold, knee, gain, tint } | Pass::Bloom { radius, threshold, knee, gain, tint } => {
                     (1..=96).contains(&radius)
                         && (0.0..=16.0).contains(&threshold)
                         && (0.0..=4.0).contains(&knee)
@@ -143,11 +180,14 @@ impl Optics {
                         && tint.into_iter().all(unit)
                 }
                 Pass::Kernel { weights, amount, gain, bias } => {
-                    self.version == 2
+                    self.version >= 2
                         && unit(amount)
                         && (0.0..=2.0).contains(&gain)
                         && (-2.0..=2.0).contains(&bias)
                         && weights.iter().map(|w| w.abs()).sum::<f32>() <= 16.0
+                }
+                Pass::Raster { lines, depth, phase, gain } => {
+                    self.version >= 3 && (1..=2160).contains(&lines) && unit(depth) && unit(phase) && (0.0..=2.0).contains(&gain)
                 }
                 Pass::Crt { pitch, scan, grille, split } => (2..=64).contains(&pitch) && unit(scan) && unit(grille) && split <= 32,
             };
@@ -169,12 +209,17 @@ impl Optics {
             f.prepare(n, 1)?.row(0, &mut controls[..n])?;
             for (p, [a, b, c]) in plan.passes.iter_mut().zip(controls) {
                 match p {
+                    Pass::Raster { depth, phase, gain, .. } => {
+                        *depth *= a;
+                        *phase *= b;
+                        *gain *= c;
+                    }
                     Pass::Kernel { amount, gain, bias, .. } => {
                         *amount *= a;
                         *gain *= b;
                         *bias *= c;
                     }
-                    Pass::Bloom { radius, threshold, gain, .. } => {
+                    Pass::SoftGlow { radius, threshold, gain, .. } | Pass::Bloom { radius, threshold, gain, .. } => {
                         *radius = ((*radius as f32 * c).round() as u8).max(1);
                         *threshold *= b;
                         *gain *= a;
@@ -391,7 +436,7 @@ impl Stack {
             adjusted = self.plan.passes.clone();
             for pass in &mut adjusted {
                 match pass {
-                    Pass::Bloom { radius, .. } => *radius = scaled(*radius, 1, 96) as u8,
+                    Pass::SoftGlow { radius, .. } | Pass::Bloom { radius, .. } => *radius = scaled(*radius, 1, 96) as u8,
                     Pass::Crt { split, .. } => *split = scaled(*split, 0, 32) as u8,
                     _ => {}
                 }
@@ -425,11 +470,25 @@ impl Stack {
                 check(&stop)?;
                 match pass {
                     Pass::Kernel { weights, amount, gain, bias } => convolve(&mut pixels, width, weights, amount, gain, bias, &stop)?,
+                    Pass::SoftGlow { radius, threshold, knee, gain, tint } => {
+                        soft_glow(&mut pixels, width, scaled(radius, 1, 96), k, threshold, knee, tint.map(|t| t * gain), &stop)?
+                    }
                     Pass::Bloom { radius, threshold, knee, gain, tint } => {
                         bloom(&mut pixels, width, scaled(radius, 1, 96), k, threshold, knee, tint.map(|t| t * gain), &stop)?
                     }
                     Pass::Outline { threshold, softness, gain, tint } => {
                         outline(&mut pixels, width, k, threshold, softness, tint.map(|t| t * gain), &stop)?
+                    }
+                    Pass::Raster { lines, depth, phase, gain } => {
+                        let rows = ScanPattern::raster_rows([width, height], lines, depth, phase, gain)?;
+                        for (row, level) in pixels.chunks_exact_mut(width).zip(rows) {
+                            check(&stop)?;
+                            for p in row {
+                                for c in &mut p[..3] {
+                                    *c *= level;
+                                }
+                            }
+                        }
                     }
                     Pass::Crt { pitch, scan, grille, split } => {
                         crt(&mut pixels, width, pitch as usize, scan, grille, scaled(split, 0, 32), scale, &stop)?
@@ -511,6 +570,108 @@ fn convolve(
             for c in 0..3 {
                 let filtered = sum[c] * gain + bias * alpha;
                 p[c] += amount * (filtered - p[c]);
+            }
+        }
+    }
+    Ok(())
+}
+
+// Two box sums give a triangular footprint. Only the horizontal result needs
+// history. The second difference of the tent is +1, -2, +1 at offsets 0, n, 2n.
+// Divide by the exact truncated weight at each border so a flat field stays flat.
+fn tent_weight(i: usize, len: usize, n: usize) -> f64 {
+    let missing = |distance: usize| {
+        let k = n.saturating_sub(distance + 1);
+        k * (k + 1) / 2
+    };
+    (n * n - missing(i) - missing(len - 1 - i)) as f64
+}
+
+#[derive(Clone, Copy, Default)]
+struct Tent {
+    slope: [f64; 3],
+    sum: [f64; 3],
+}
+
+impl Tent {
+    fn advance(&mut self, new: [f32; 3], middle: [f32; 3], old: [f32; 3]) {
+        for c in 0..3 {
+            self.slope[c] += f64::from(new[c]) - 2.0 * f64::from(middle[c]) + f64::from(old[c]);
+            self.sum[c] += self.slope[c];
+        }
+    }
+}
+
+fn soft_glow(
+    pixels: &mut [Pixel],
+    w: usize,
+    r: usize,
+    k: [f32; 3],
+    threshold: f32,
+    knee: f32,
+    tint: [f32; 3],
+    stop: &impl Fn() -> bool,
+) -> Result<(), &'static str> {
+    if tint == [0.0; 3] {
+        return Ok(());
+    }
+    let h = pixels.len() / w;
+    let n = r + 1;
+    let rows = (2 * n).min(h);
+    let mut ring = allocate(rows * w, [0.0f32; 3])?;
+    let mut light = allocate(w, [0.0f32; 3])?;
+    let mut columns = allocate(w, Tent::default())?;
+    let mut inverse = allocate(w, 0.0f64)?;
+    for (x, v) in inverse.iter_mut().enumerate() {
+        *v = 1.0 / tent_weight(x, w, n);
+    }
+    let black = [0.0; 3];
+    for step in 0..h + r {
+        check(stop)?;
+        if step < h {
+            for (out, &p) in light.iter_mut().zip(&pixels[step * w..][..w]) {
+                let d = luma(p, k) - threshold * p[3];
+                let span = knee * p[3];
+                let gate = if span > 0.0 {
+                    let t = (0.5 + 0.5 * d / span).clamp(0.0, 1.0);
+                    t * t * (3.0 - 2.0 * t)
+                } else if d >= 0.0 {
+                    1.0
+                } else {
+                    0.0
+                };
+                *out = std::array::from_fn(|c| p[c].max(0.0) * gate);
+            }
+        }
+        let slot = step % rows * w;
+        let mid = step.checked_sub(n).filter(|&j| j < h).map(|j| j % rows * w);
+        let old = step.checked_sub(2 * n).map(|j| j % rows * w);
+        let mut line = Tent::default();
+        let tap = |i: usize| light.get(i).copied().unwrap_or(black);
+        if step < h {
+            for i in 0..r {
+                line.advance(tap(i), black, black);
+            }
+        }
+        for (x, column) in columns.iter_mut().enumerate() {
+            let mut value = black;
+            let middle = mid.map_or(black, |j| ring[j + x]);
+            let expired = old.map_or(black, |j| ring[j + x]);
+            if step < h {
+                line.advance(tap(x + r), tap(x.wrapping_sub(1)), tap(x.wrapping_sub(r + 2)));
+                value = line.sum.map(|v| (v.max(0.0) * inverse[x]) as f32);
+                ring[slot + x] = value;
+            }
+            column.advance(value, middle, expired);
+        }
+        if step >= r {
+            let y = step - r;
+            let weight = tent_weight(y, h, n) as f32;
+            for (p, column) in pixels[y * w..][..w].iter_mut().zip(&columns) {
+                let gain = p[3] / weight;
+                for c in 0..3 {
+                    p[c] += column.sum[c].max(0.0) as f32 * gain * tint[c];
+                }
             }
         }
     }
@@ -655,6 +816,25 @@ pub struct ScanPattern {
 }
 
 impl ScanPattern {
+    /// Evaluate at pixel centers. Above one cycle per three samples, roll off the
+    /// oscillation to the mean by Nyquist so a reduced preview cannot invent bands.
+    pub fn raster_rows([w, h]: [usize; 2], lines: u16, depth: f32, phase: f32, gain: f32) -> Result<Vec<f32>, &'static str> {
+        Stack::admit(w, h)?;
+        if !(1..=2160).contains(&lines) || !unit(depth) || !unit(phase) || !(0.0..=2.0).contains(&gain) {
+            return Err("Use 1–2160 screen lines, unit depth and phase, and gain up to two.");
+        }
+        let cycles = f64::from(lines) / h as f64;
+        let t = (3.0 - 6.0 * cycles).clamp(0.0, 1.0);
+        let response = t * t * (3.0 - 2.0 * t);
+        let mut rows = allocate(h, 1.0)?;
+        for (y, level) in rows.iter_mut().enumerate() {
+            let position = (y as f64 + 0.5) * cycles + f64::from(phase);
+            let modulation = (0.5 + 0.5 * response * (position * std::f64::consts::TAU).cos()) as f32;
+            *level = gain * (1.0 - depth * modulation);
+        }
+        Ok(rows)
+    }
+
     pub fn new([w, h]: [usize; 2], pitch: usize, scan: f32, grille: f32, scale: f32) -> Result<Self, &'static str> {
         Stack::admit(w, h)?;
         if !(2..=64).contains(&pitch) || !unit(scan) || !unit(grille) || !scale.is_finite() || scale <= 0.0 {
@@ -718,6 +898,59 @@ fn crt(
 #[cfg(test)]
 mod plane_tests {
     use super::*;
+    #[test]
+    fn rolling_glow_matches_direct_normalized_tents_including_edges_and_alpha() {
+        for (w, h, r) in [(1usize, 1usize, 96usize), (1, 11, 2), (16, 1, 3), (19, 23, 1), (8, 5, 4), (5, 7, 96), (37, 39, 8)] {
+            let input: Vec<Pixel> = (0..w * h)
+                .map(|i| {
+                    let a = [1.0, 0.375, 0.0, 0.8][i % 4];
+                    [a * ((i * 13 % 71) as f32 / 16.0), -0.03 * a, 0.075 * a, a]
+                })
+                .collect();
+            let mut result = input.clone();
+            let tint = [1.0, 0.8, 0.6];
+            soft_glow(&mut result, w, r, [1.0, 0.0, 0.0], 0.5, 0.25, tint, &|| false).unwrap();
+            for y in 0..h {
+                for x in 0..w {
+                    let mut light = [0.0f64; 3];
+                    let mut total = 0.0;
+                    for j in y.saturating_sub(r)..h.min(y + r + 1) {
+                        for i in x.saturating_sub(r)..w.min(x + r + 1) {
+                            let q = input[j * w + i];
+                            let weight = ((r + 1 - i.abs_diff(x)) * (r + 1 - j.abs_diff(y))) as f64;
+                            total += weight;
+                            if q[3] > 0.0 {
+                                let t = ((q[0] / q[3] - 0.25) / 0.5).clamp(0.0, 1.0);
+                                for c in 0..3 {
+                                    light[c] += weight * f64::from(q[c].max(0.0) * t * t * (3.0 - 2.0 * t));
+                                }
+                            }
+                        }
+                    }
+                    let a = input[y * w + x];
+                    let b = result[y * w + x];
+                    assert_eq!(a[3], b[3]);
+                    for c in 0..3 {
+                        let direct = a[c] + a[3] * tint[c] * (light[c] / total) as f32;
+                        assert!((b[c] - direct).abs() < 1e-6, "{w}x{h} radius {r} at ({x},{y}) {b:?} vs {direct}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn line_screen_fits_the_frame_and_removes_unresolvable_bands() {
+        for h in [1080, 2160] {
+            let rows = ScanPattern::raster_rows([1, h], 360, 0.5, 0.0, 1.2).unwrap();
+            let period = h / 360;
+            assert!(rows[0] < rows[period / 2]);
+            assert!(rows.iter().zip(&rows[period..]).all(|(a, b)| (a - b).abs() < 1e-6));
+        }
+        let tiny = ScanPattern::raster_rows([1, 181], 360, 0.5, 0.25, 1.0).unwrap();
+        assert!(tiny.iter().all(|&v| v == 0.75));
+        assert!(ScanPattern::raster_rows([1, 100], 0, 1.0, 0.0, 1.0).is_err());
+    }
 
     #[test]
     fn decoded_plane_keeps_storage_and_matches_the_scalar_path() {

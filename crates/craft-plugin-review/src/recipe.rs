@@ -5,7 +5,7 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 29];
+pub const API: [u16; 2] = [1, 30];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
     Appearance, CameraFrame, ComputePlan, Field, FieldInfo, FrameSignals, Node, PlanCost, PortraitPlan, RasterRow, Timeline,
@@ -179,6 +179,9 @@ impl Recipe {
                 return Err("Use optics with Grade on API 1.27 or newer, without an embedded LUT.".into());
             }
             plan.validate()?;
+            if plan.version >= 3 && minor < 30 {
+                return Err("Optics v3 needs API 1.30 for line screens and soft glow.".into());
+            }
             if plan.version >= 2 && minor < 29 {
                 return Err("Optics v2 needs API 1.29 for custom kernels.".into());
             }

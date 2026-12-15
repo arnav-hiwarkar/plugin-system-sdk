@@ -1,0 +1,71 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.monitor",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    30
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "order = source",
+    "one = value 1",
+    "bloom = slider 0.4 0 1 Halo",
+    "gate = slider 0.35 0 1 Threshold",
+    "flare = join bloom gate one",
+    "lines = slider 0.6 0 1 Depth",
+    "phase = slider 0.15 0 1 Phase",
+    "screen = join lines phase one",
+    "half = value 0.5",
+    "late = step half order",
+    "out = mix flare screen late"
+  ],
+  "variations": [],
+  "optics": {
+    "version": 3,
+    "passes": [
+      {
+        "Bloom": {
+          "radius": 12,
+          "threshold": 1,
+          "knee": 0.15,
+          "gain": 2,
+          "tint": [
+            0.34,
+            1,
+            0.75
+          ]
+        }
+      },
+      {
+        "Raster": {
+          "lines": 72,
+          "depth": 1,
+          "phase": 1,
+          "gain": 1.05
+        }
+      }
+    ]
+  },
+  "layout": {
+    "Halo": {
+      "section": "Glow"
+    },
+    "Depth": {
+      "section": "Line screen"
+    },
+    "Phase": {
+      "nudge": 0.01
+    }
+  }
+}

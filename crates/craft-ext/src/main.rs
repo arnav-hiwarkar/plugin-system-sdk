@@ -57,7 +57,7 @@ fn run() -> Result<()> {
             let budget = if data.starts_with(b"PK") {
                 let mut review = Review::default();
                 review.import(&data)?;
-                review.offer_for(craft_plugin_review::Adapter::PhotoSelectionV9)?.portrait_budget().ok_or("Choose a Portrait package.")?
+                review.offer_for(craft_plugin_review::Adapter::PhotoSelectionV10)?.portrait_budget().ok_or("Choose a Portrait package.")?
             } else {
                 Draft::read(&data)?.recipe()?.portrait_budget()?
             };

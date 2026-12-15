@@ -12,14 +12,15 @@ pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, scale: f32
     }
     let height = linear.len() / width;
     Stack::admit(width, height).ok()?;
-    Optics { version: 2, passes: passes.to_vec() }.validate().ok()?;
+    Optics { version: 3, passes: passes.to_vec() }.validate().ok()?;
     let taps: usize = passes
         .iter()
         .map(|pass| match pass {
-            Pass::Bloom { radius, .. } => 4 * usize::from(*radius) + 2,
+            Pass::SoftGlow { radius, .. } | Pass::Bloom { radius, .. } => 4 * usize::from(*radius) + 2,
             Pass::Kernel { .. } => 9,
             Pass::Outline { .. } => 13,
             Pass::Crt { .. } => 3,
+            Pass::Raster { .. } => 1,
         })
         .sum();
     if taps * linear.len() > 128 * 1024 * 1024 {
@@ -105,14 +106,20 @@ impl Renderer {
             uniform.get_mapped_range_mut(..).ok()?.copy_from_slice(values.map(u32::to_le_bytes).as_flattened());
             uniform.unmap();
             let pattern;
-            let mask = if op == 3 {
-                let filtered = craft_field::optics::ScanPattern::new([width, height], radius as usize, args[0], args[1], scale).ok()?;
-                pattern = create((width * 3 + height) * 4, Usage::STORAGE, true);
+            let mask = if op == 3 || op == 5 {
+                use craft_field::optics::ScanPattern;
+                let (columns, rows) = if op == 5 {
+                    (Vec::new(), ScanPattern::raster_rows([width, height], radius as u16, args[0], args[1], args[2]).ok()?)
+                } else {
+                    let pattern = ScanPattern::new([width, height], radius as usize, args[0], args[1], scale).ok()?;
+                    (pattern.columns, pattern.rows)
+                };
+                pattern = create((columns.len() * 3 + rows.len()) * 4, Usage::STORAGE, true);
                 {
                     let mut mapped = pattern.get_mapped_range_mut(..).ok()?;
                     let mut offset = 0;
                     let mut scratch = [0u8; 4096];
-                    for axis in [filtered.columns.as_flattened(), filtered.rows.as_slice()] {
+                    for axis in [columns.as_flattened(), rows.as_slice()] {
                         for chunk in axis.chunks(1024) {
                             if stop() {
                                 return None;
@@ -144,11 +151,13 @@ impl Renderer {
         };
         for &pass in passes {
             match pass {
-                Pass::Bloom { radius, threshold, knee, gain, tint } => {
-                    record(0, radius.into(), [threshold, knee, 0.0], [0.0; 3], [0.0; 9])?;
-                    record(1, radius.into(), [0.0; 3], tint.map(|v| v * gain), [0.0; 9])?;
+                Pass::SoftGlow { radius, threshold, knee, gain, tint } | Pass::Bloom { radius, threshold, knee, gain, tint } => {
+                    let op = if matches!(pass, Pass::SoftGlow { .. }) { 6 } else { 0 };
+                    record(op, radius.into(), [threshold, knee, 0.0], [0.0; 3], [0.0; 9])?;
+                    record(op + 1, radius.into(), [0.0; 3], tint.map(|v| v * gain), [0.0; 9])?;
                 }
                 Pass::Outline { threshold, softness, gain, tint } => record(2, 1, [threshold, softness, 0.0], tint.map(|v| v * gain), [0.0; 9])?,
+                Pass::Raster { lines, depth, phase, gain } => record(5, lines.into(), [depth, phase, gain], [0.0; 3], [0.0; 9])?,
                 Pass::Crt { pitch, scan, grille, split } => record(3, pitch.into(), [scan, grille, split as f32], [0.0; 3], [0.0; 9])?,
                 Pass::Kernel { weights, amount, gain, bias } => record(4, 1, [amount, gain, bias], [0.0; 3], weights)?,
             }

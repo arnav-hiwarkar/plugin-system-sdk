@@ -122,6 +122,7 @@ pub struct Capabilities {
     pub tool_defaults: bool,
     pub colors: bool,
     pub lut: bool,
+    pub optics_v3: bool,
     pub convolution: bool,
     pub optics: bool,
     pub simulation: bool,
@@ -155,6 +156,7 @@ impl Capabilities {
         tool_defaults: true,
         colors: true,
         lut: true,
+        optics_v3: true,
         convolution: true,
         optics: true,
         simulation: true,
@@ -194,6 +196,7 @@ impl Capabilities {
             conditional_controls: recipe.is_some_and(|r| r.layout.values().any(|s| s.when.is_some())),
             simulation: recipe.is_some_and(|r| r.simulation.is_some()),
             motion: matches!(package.settings(), Some(Settings::Motion(_))),
+            optics_v3: recipe.is_some_and(|r| r.optics.as_ref().is_some_and(|plan| plan.version >= 3)),
             convolution: recipe.is_some_and(|r| r.optics.as_ref().is_some_and(|plan| plan.version >= 2)),
             optics: recipe.is_some_and(|r| r.optics.is_some()),
             lut: recipe.is_some_and(|r| r.lut.is_some()),
@@ -283,6 +286,11 @@ impl Capabilities {
         }
         if required.motion && !self.motion {
             return Err("Selected-layer motion needs EffectCraft layer adapter v8.".into());
+        }
+        if required.optics_v3 && !self.optics_v3 {
+            return Err(
+                "Optics v3 needs a v10 layer, selection or video adapter. Remove line screens and soft glow to target earlier adapters.".into()
+            );
         }
         if required.convolution && !self.convolution {
             return Err("Custom optical kernels need a v9 layer, selection or video adapter.".into());
@@ -583,8 +591,10 @@ impl Review {
                 .iter()
                 .map(|pass| match pass {
                     Pass::Kernel { .. } => "3x3 kernel",
+                    Pass::SoftGlow { .. } => "Soft glow",
                     Pass::Bloom { .. } => "Bloom",
                     Pass::Outline { .. } => "Outline",
+                    Pass::Raster { .. } => "Line screen",
                     Pass::Crt { .. } => "CRT",
                 })
                 .collect::<Vec<_>>()

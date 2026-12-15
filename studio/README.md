@@ -2,10 +2,12 @@
 
 A standalone Rust desktop editor for the kit’s data-only packages. Its own workspace
 keeps windowing, file dialogs and rendering dependencies out of the kit CLI and
-editor adapters. This is unbuilt source. Runtime checks are deferred.
+editor adapters.
 
-When builds are authorized, build the package in this directory using its lockfile
+Build the package in this directory using its lockfile
 and open the resulting `craft-plugin-studio` executable.
+
+For an optical effect, start with **Telecast** for 360 scan lines, **Radiance** for a soft glow, or **Twilight** for a glow and outline. Adjust the controls and edit the pass list. The line screen follows image height. Bands below two preview pixels display as an average. [Optical control mappings](../docs/plugin-author-path.md#resolution-aware-screens-and-soft-glow).
 
 Choose **Bake numeric source…** to review a selected numeric function and approve a single calculation on synthetic colors or a path. **Open editable draft** loads the result. This experimental tool uses a separate bounded interpreter and never sends your sample media. See [author computation](../docs/plugin-author-path.md#custom-computation-outside-editors) for limits and system requirements.
 

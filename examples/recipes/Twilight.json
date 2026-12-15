@@ -1,0 +1,72 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.twilight",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    30
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "order = source",
+    "one = value 1",
+    "energy = slider 0.24 0 1 Energy",
+    "gate = slider 0.48 0 1 Threshold",
+    "radius = slider 0.7 0 1 Diffusion",
+    "warm = join energy gate radius",
+    "edge = slider 0.35 0 1 Edge",
+    "cool = join edge one one",
+    "half = value 0.5",
+    "late = step half order",
+    "out = mix warm cool late"
+  ],
+  "variations": [],
+  "optics": {
+    "version": 3,
+    "passes": [
+      {
+        "SoftGlow": {
+          "radius": 44,
+          "threshold": 1,
+          "knee": 0.18,
+          "gain": 2,
+          "tint": [
+            1,
+            0.45,
+            0.2
+          ]
+        }
+      },
+      {
+        "Outline": {
+          "threshold": 0.03,
+          "softness": 0.32,
+          "gain": 1.2,
+          "tint": [
+            0.1,
+            0.58,
+            1
+          ]
+        }
+      }
+    ]
+  },
+  "layout": {
+    "Energy": {
+      "section": "Warm diffusion"
+    },
+    "Edge": {
+      "section": "Cool rim"
+    }
+  }
+}

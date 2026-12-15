@@ -7,7 +7,7 @@ use craft_plugin_review::{
 };
 use eframe::egui::{self, Ui};
 
-pub const GUIDE: &str = "Source is pass order from 0 to 1 (0 for a single pass). RGB multiplies gain, threshold and radius or softness. CRT uses scan, grille and split. Kernels use amount, gain and bias. Removing the final pass restores ordinary RGB grading.";
+pub const GUIDE: &str = "Source is pass order from 0 to 1 (0 for a single pass). RGB multiplies gain, threshold and radius or softness. CRT uses scan, grille and split. Line screens use depth, phase and gain. Kernels use amount, gain and bias. Removing the final pass restores ordinary RGB grading.";
 
 pub fn edit(ui: &mut Ui, draft: &mut Draft, timed: bool) -> bool {
     let changed = match &draft.settings {
@@ -32,8 +32,10 @@ fn optics(ui: &mut Ui, plan: &mut Option<Optics>) -> bool {
         for (i, pass) in stack.passes.iter_mut().enumerate() {
             ui.push_id(("optics", i), |ui| {
                 let name = match pass {
+                    Pass::SoftGlow { .. } => "Soft glow",
                     Pass::Bloom { .. } => "Bloom",
                     Pass::Outline { .. } => "Outline",
+                    Pass::Raster { .. } => "Line screen",
                     Pass::Crt { .. } => "CRT",
                     Pass::Kernel { .. } => "Custom kernel",
                 };
@@ -68,9 +70,11 @@ fn optics(ui: &mut Ui, plan: &mut Option<Optics>) -> bool {
     ui.add_enabled_ui(count < 4, |ui| {
         ui.horizontal_wrapped(|ui| {
             for (label, pass) in [
+                ("+ Soft glow", Pass::SoftGlow { radius: 18, threshold: 0.35, knee: 0.12, gain: 0.8, tint: [1.0; 3] }),
                 ("+ Bloom", Pass::Bloom { radius: 12, threshold: 0.65, knee: 0.2, gain: 1.0, tint: [1.0; 3] }),
                 ("+ Outline", Pass::Outline { threshold: 0.25, softness: 0.15, gain: 1.0, tint: [0.2, 0.8, 1.0] }),
                 ("+ Kernel", Pass::Kernel { weights: [0.0, -1.0, 0.0, -1.0, 5.0, -1.0, 0.0, -1.0, 0.0], amount: 0.4, gain: 1.0, bias: 0.0 }),
+                ("+ Line screen", Pass::Raster { lines: 72, depth: 0.55, phase: 0.0, gain: 1.0 }),
                 ("+ CRT", Pass::Crt { pitch: 6, scan: 0.3, grille: 0.2, split: 1 }),
             ] {
                 if ui.button(label).clicked() && plan.as_ref().is_none_or(|p| p.passes.len() < 4) {
@@ -81,7 +85,13 @@ fn optics(ui: &mut Ui, plan: &mut Option<Optics>) -> bool {
         });
     });
     if changed && let Some(stack) = plan {
-        stack.version = if stack.passes.iter().any(|p| matches!(p, Pass::Kernel { .. })) { 2 } else { 1 };
+        stack.version = if stack.passes.iter().any(|p| matches!(p, Pass::Raster { .. } | Pass::SoftGlow { .. })) {
+            3
+        } else if stack.passes.iter().any(|p| matches!(p, Pass::Kernel { .. })) {
+            2
+        } else {
+            1
+        };
     }
     changed
 }
@@ -94,7 +104,7 @@ fn controls(ui: &mut Ui, pass: &mut Pass) -> bool {
         };
     }
     match pass {
-        Pass::Bloom { radius, knee, .. } => {
+        Pass::SoftGlow { radius, knee, .. } | Pass::Bloom { radius, knee, .. } => {
             slider!("Radius px", radius, 1..=96);
             slider!("Knee", knee, 0.0..=4.0);
         }
@@ -126,6 +136,13 @@ fn controls(ui: &mut Ui, pass: &mut Pass) -> bool {
             slider!("Filter gain", gain, 0.0..=2.0);
             slider!("Bias", bias, -2.0..=2.0);
         }
+        Pass::Raster { lines, depth, phase, gain } => {
+            slider!("Lines per frame", lines, 1..=2160);
+            slider!("Depth", depth, 0.0..=1.0);
+            slider!("Phase", phase, 0.0..=1.0);
+            slider!("Line gain", gain, 0.0..=2.0);
+            ui.weak("The preview averages bands finer than two pixels. Lower the line count to inspect the pattern.");
+        }
         Pass::Crt { pitch, scan, grille, split } => {
             slider!("Pitch px", pitch, 2..=64);
             slider!("Scan", scan, 0.0..=1.0);
@@ -133,7 +150,9 @@ fn controls(ui: &mut Ui, pass: &mut Pass) -> bool {
             slider!("Split px", split, 0..=32);
         }
     }
-    if let Pass::Bloom { threshold, gain, tint, .. } | Pass::Outline { threshold, gain, tint, .. } = pass {
+    if let Pass::SoftGlow { threshold, gain, tint, .. } | Pass::Bloom { threshold, gain, tint, .. } | Pass::Outline { threshold, gain, tint, .. } =
+        pass
+    {
         slider!("Threshold", threshold, 0.0..=16.0);
         slider!("Gain", gain, 0.0..=8.0);
         ui.horizontal(|ui| {

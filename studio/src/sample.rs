@@ -492,7 +492,21 @@ mod tests {
     #[test]
     fn gpu_requests_preserve_the_cpu_sample() {
         let stop = AtomicBool::new(false);
-        for name in ["Afterlight", "Etch", "Scanline", "Chisel", "Nightwire", "Harbor", "Prism", "Portal", "Trio"] {
+        for name in [
+            "Radiance",
+            "Twilight",
+            "Telecast",
+            "Monitor",
+            "Afterlight",
+            "Etch",
+            "Scanline",
+            "Chisel",
+            "Nightwire",
+            "Harbor",
+            "Prism",
+            "Portal",
+            "Trio",
+        ] {
             let draft = Template::named(name).unwrap().create("org.example.compare").unwrap();
             let preview = |gpu| {
                 let view = View { gpu, ..View::default() };
