@@ -25,7 +25,7 @@ impl Transition {
     pub fn input(operation: Reference) -> &'static str {
         match operation {
             Reference::Formation => "object order",
-            Reference::Beacon | Reference::Drift => "layer time",
+            Reference::Beacon | Reference::Drift | Reference::Motion => "layer time",
             Reference::Dialogue | Reference::Pulse => "clip time",
             Reference::Grade | Reference::Portrait | Reference::Mend => "source brightness",
         }
@@ -38,7 +38,7 @@ impl Transition {
         let source = push(blocks, Block::new("input", Op::Source));
         let input = match operation {
             Reference::Formation | Reference::Beacon | Reference::Drift => source,
-            Reference::Pulse | Reference::Dialogue => {
+            Reference::Motion | Reference::Pulse | Reference::Dialogue => {
                 let mut z = Block::new("progress", Op::Z);
                 z.inputs[0] = source;
                 push(blocks, z)

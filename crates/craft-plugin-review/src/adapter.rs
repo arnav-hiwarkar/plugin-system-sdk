@@ -11,6 +11,7 @@ pub enum Adapter {
     EffectLayerV4,
     EffectLayerV5,
     EffectLayerV6,
+    EffectLayerV8,
     EffectLayerV7,
     FilmClipV1,
     FilmClipV2,
@@ -18,6 +19,7 @@ pub enum Adapter {
     FilmClipV4,
     FilmClipV5,
     FilmClipV6,
+    FilmClipV8,
     FilmClipV7,
     FilmDialogueV1,
     FilmDialogueV2,
@@ -25,12 +27,14 @@ pub enum Adapter {
     FilmDialogueV4,
     FilmDialogueV5,
     FilmDialogueV6,
+    FilmDialogueV8,
     PhotoSelectionV1,
     PhotoSelectionV2,
     PhotoSelectionV3,
     PhotoSelectionV4,
     PhotoSelectionV5,
     PhotoSelectionV6,
+    PhotoSelectionV8,
     PhotoSelectionV7,
 }
 
@@ -51,6 +55,7 @@ impl Adapter {
             EffectLayerV3 => (Surface::Layer, 3),
             EffectLayerV4 => (Surface::Layer, 4),
             EffectLayerV6 => (Surface::Layer, 6),
+            EffectLayerV8 => (Surface::Layer, 8),
             EffectLayerV7 => (Surface::Layer, 7),
             EffectLayerV5 => (Surface::Layer, 5),
             FilmClipV1 => (Surface::Clip, 1),
@@ -58,12 +63,14 @@ impl Adapter {
             FilmClipV3 => (Surface::Clip, 3),
             FilmClipV4 => (Surface::Clip, 4),
             FilmClipV6 => (Surface::Clip, 6),
+            FilmClipV8 => (Surface::Clip, 8),
             FilmClipV7 => (Surface::Clip, 7),
             FilmClipV5 => (Surface::Clip, 5),
             FilmDialogueV1 => (Surface::DialoguePicker, 1),
             FilmDialogueV2 => (Surface::DialoguePicker, 2),
             FilmDialogueV3 => (Surface::DialoguePicker, 3),
             FilmDialogueV6 => (Surface::DialoguePicker, 6),
+            FilmDialogueV8 => (Surface::DialoguePicker, 8),
             FilmDialogueV5 => (Surface::DialoguePicker, 5),
             FilmDialogueV4 => (Surface::DialoguePicker, 4),
             PhotoSelectionV1 => (Surface::Selection, 1),
@@ -71,6 +78,7 @@ impl Adapter {
             PhotoSelectionV3 => (Surface::Selection, 3),
             PhotoSelectionV4 => (Surface::Selection, 4),
             PhotoSelectionV6 => (Surface::Selection, 6),
+            PhotoSelectionV8 => (Surface::Selection, 8),
             PhotoSelectionV7 => (Surface::Selection, 7),
             PhotoSelectionV5 => (Surface::Selection, 5),
         }
@@ -82,6 +90,7 @@ impl Adapter {
     pub fn operations(self) -> &'static [Reference] {
         use Reference::*;
         match self.surface() {
+            Surface::Layer if self.contract().1 >= 8 => &[Beacon, Grade, Formation, Drift, Motion],
             Surface::Layer => &[Beacon, Grade, Formation, Drift],
             Surface::Clip => &[Grade, Pulse],
             Surface::DialoguePicker => &[Dialogue],
@@ -100,6 +109,8 @@ impl Adapter {
             field_v2: true,
             field_v3: true,
             expanded_program: revision >= if dialogue { 5 } else { 6 },
+            motion: layer && revision >= 8,
+            simulation: layer && revision >= 8,
             large_scene: layer && revision >= 6,
             extended_math: revision >= if dialogue { 4 } else { 5 },
             variations: true,
@@ -148,7 +159,7 @@ impl Offer {
         use Adapter::*;
         use Reference::*;
         let op = self.settings.operation();
-        [EffectLayerV7, FilmClipV7, FilmDialogueV6, PhotoSelectionV7]
+        [EffectLayerV8, FilmClipV8, FilmDialogueV8, PhotoSelectionV8]
             .into_iter()
             .filter(|adapter| adapter.operations().contains(&op))
             .map(|adapter| {
@@ -165,6 +176,8 @@ impl Offer {
                     (Surface::Layer, Formation) => "Select a layer in an Advanced 3D composition.",
                     (Surface::Layer,Grade) if self.required.optics=>"Select one unlocked layer up to 9 Mi pixels in a supported working space.",
                     (Surface::Layer, Grade) => "Select one visible unlocked layer in an SDR composition.",
+                    (Surface::Layer,Motion) if matches!(self.settings,Settings::Motion(m) if m.text_only)=>"Select one to twelve eligible text layers.",
+                    (Surface::Layer,Motion)=>"Select one to twelve eligible layers.",
                     (Surface::Layer, Drift) => "Select one visible unlocked layer at least two frames long.",
                     (Surface::Layer, Beacon) if self.required.field_v1 => "Select one visible unlocked layer at least two frames long.",
                     (Surface::Layer, _) => "Select one visible unlocked layer.",

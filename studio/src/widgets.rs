@@ -23,6 +23,13 @@ pub fn parameters(ui: &mut Ui, settings: &mut Settings, inputs: Option<craft_plu
             slider!("Cut threshold", cut, 0.05..=2.0);
             slider!("Strength", strength, 0.0..=1.0);
         }
+        Settings::Motion(p) => {
+            changed |= ui.checkbox(&mut p.text_only, "Text layers only").changed();
+            changed |= ui.checkbox(&mut p.fade, "Write opacity").changed();
+            slider!("Layer stagger", &mut p.stagger, 0.0..=0.9);
+            slider!("Horizontal travel", &mut p.travel[0], -2.0..=2.0);
+            slider!("Vertical travel", &mut p.travel[1], -2.0..=2.0);
+        }
         Settings::Drift(p) => {
             slider!("Seed", &mut p.seed, 0..=65535);
             slider!("Particles", &mut p.count, 1..=Drift::LIMIT);
@@ -105,7 +112,7 @@ pub fn sample_settings(ui: &mut Ui, view: &mut View, operation: Reference, brush
     if operation == Reference::Formation {
         changed |= ui.add(egui::Slider::new(&mut view.orbit, -180.0..=180.0).text("Orbit view °")).changed();
     }
-    if operation == Reference::Formation && timed {
+    if (operation == Reference::Formation && timed) || operation == Reference::Motion {
         changed |= ui.add(egui::Slider::new(&mut view.time, 0..=Formation::SAMPLES - 1).text("Motion sample")).changed();
     }
     if matches!(operation, Reference::Beacon | Reference::Drift) {
@@ -133,6 +140,7 @@ pub fn sample_settings(ui: &mut Ui, view: &mut View, operation: Reference, brush
 pub fn guide(ui: &mut Ui, operation: Reference) {
     ui.label(match operation {
         Reference::Pulse => "Source is brightness, relative correction size and time. Return lift weight, lowering weight and a gate.",
+        Reference::Motion => "Source gives local progress, layer order and global time. Return X and Y progress and opacity.",
         Reference::Drift => "Source repeats time. Return age, size and intensity multipliers.",
         Reference::Formation => "Source repeats the instance fraction. API 1.20 adds time across the layer. Return normalized x, y and depth.",
         Reference::Grade => "Source is RGB after saturation, contrast and any embedded look. Output supplies table RGB.",
@@ -144,7 +152,7 @@ pub fn guide(ui: &mut Ui, operation: Reference) {
         Reference::Mend => "Source is donor RGB. Return the repair color. Brush and selection set opacity.",
     });
     ui.monospace("input = source\ngain = slider 0.8 0 1 Gain\nresult = mul input gain");
-    ui.weak("Use a name once. The last assignment is the result. Up to 32 lines and eight controls.");
+    ui.weak("Use a name once. The last assignment is the result. Up to 64 lines and 16 controls.");
     ui.label(
         "value · vector · color · slider · source · abs · sqrt · normalize · sin · add · sub · mul · div · min · max · step · dot · cross · mix",
     );

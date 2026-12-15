@@ -16,6 +16,7 @@ pub enum Settings {
     Formation(crate::recipe::Formation),
     Pulse { radius: usize, max_stops: f32, cut: f32, strength: f32 },
     Drift(crate::recipe::Drift),
+    Motion(crate::recipe::Motion),
     Grade { contrast: f32, saturation: f32, strength: f32 },
     Mend { reach: usize, texture: f32, strength: f32 },
     Portrait { radius: usize, detail_gain: f32, tone_gain: f32 },
@@ -29,6 +30,7 @@ impl Settings {
             Self::Formation(_) => Reference::Formation,
             Self::Pulse { .. } => Reference::Pulse,
             Self::Drift(_) => Reference::Drift,
+            Self::Motion(_) => Reference::Motion,
             Self::Grade { .. } => Reference::Grade,
             Self::Mend { .. } => Reference::Mend,
             Self::Portrait { .. } => Reference::Portrait,
@@ -44,6 +46,7 @@ impl Reference {
             Self::Dialogue => include_bytes!("../../../examples/reference/Dialogue.craftplugin"),
             Self::Formation => include_bytes!("../../../examples/reference/Formation.craftplugin"),
             Self::Pulse => include_bytes!("../../../examples/reference/Pulse.craftplugin"),
+            Self::Motion => include_bytes!("../../../examples/reference/Motion.craftplugin"),
             Self::Drift => include_bytes!("../../../examples/reference/Drift.craftplugin"),
             Self::Grade => include_bytes!("../../../examples/reference/Grade.craftplugin"),
             Self::Mend => include_bytes!("../../../examples/reference/Mend.craftplugin"),
@@ -66,6 +69,7 @@ impl Reference {
             Self::Dialogue => Settings::Dialogue { hold_windows: 5, confirm_windows: 3, margin_db: 1.7609125 },
             Self::Formation => Settings::Formation(Default::default()),
             Self::Pulse => Settings::Pulse { radius: 4, max_stops: 0.45, cut: 0.42, strength: 0.8 },
+            Self::Motion => Settings::Motion(Default::default()),
             Self::Drift => Settings::Drift(Default::default()),
             Self::Grade => Settings::Grade { contrast: 1.12, saturation: 0.8, strength: 1.0 },
             Self::Mend => Settings::Mend { reach: 32, texture: 0.25, strength: 1.0 },
@@ -85,6 +89,7 @@ impl Reference {
             Self::Pulse => {
                 "Measure up to 360 frames of the selected clip. Apply adds editable exposure keys to this clip only. Audio stays unchanged."
             }
+            Self::Motion => "Preview position and opacity on the selected layers. Apply writes native transform keys only on those layers.",
             Self::Drift => "Preview animated lights over the selected layer. Apply adds one editable particle effect. Alpha is preserved.",
             Self::Grade => "Preview an RGB color transform. Apply changes color on this target only.",
             Self::Mend => "Read the selected layer and mask. Use only selected, unpainted donors. Apply adds a separate repair layer.",
@@ -118,6 +123,8 @@ pub struct Capabilities {
     pub colors: bool,
     pub lut: bool,
     pub optics: bool,
+    pub simulation: bool,
+    pub motion: bool,
     pub mask_paint: bool,
     pub pressure: bool,
 }
@@ -146,6 +153,8 @@ impl Capabilities {
         colors: true,
         lut: true,
         optics: true,
+        simulation: true,
+        motion: true,
         mask_paint: true,
         pressure: true,
     };
@@ -174,7 +183,9 @@ impl Capabilities {
             neighbors: field.is_some_and(craft_field::Field::uses_neighbors),
             offset_samples: field.is_some_and(|f| f.nodes.iter().any(|n| matches!(n, craft_field::Node::Offset(_)))),
             frame_signals: field.is_some_and(craft_field::Field::uses_meter),
-            object_time: field.is_some_and(craft_field::Field::uses_time),
+            object_time: field.is_some_and(craft_field::Field::uses_time) || recipe.is_some_and(|r| r.simulation.is_some()),
+            simulation: recipe.is_some_and(|r| r.simulation.is_some()),
+            motion: matches!(package.settings(), Some(Settings::Motion(_))),
             optics: recipe.is_some_and(|r| r.optics.is_some()),
             lut: recipe.is_some_and(|r| r.lut.is_some()),
             colors: recipe.is_some_and(|r| !r.colors.is_empty()),
@@ -248,6 +259,12 @@ impl Capabilities {
         }
         if required.colors && !self.colors {
             return Err("This adapter cannot present package color pickers.".into());
+        }
+        if required.simulation && !self.simulation {
+            return Err("Simulated formations need EffectCraft layer adapter v8.".into());
+        }
+        if required.motion && !self.motion {
+            return Err("Selected-layer motion needs EffectCraft layer adapter v8.".into());
         }
         if required.optics && !self.optics {
             return Err("Spatial optics needs a v7 layer, selection or video adapter.".into());
@@ -480,6 +497,12 @@ impl Review {
             (Reference::Portrait, _) if required.raster => {
                 "Preview selected RGB, local pixel differences and coverage. Apply changes color inside the selection and brush mask. Opacity stays unchanged."
             }
+            (Reference::Motion, _) if matches!(settings,Settings::Motion(m) if m.text_only) => {
+                "Animate only selected text layers. Apply writes position and opacity keys without changing any text."
+            }
+            (Reference::Formation, _) if required.simulation => {
+                "Preview up to 48 moving solids using gravity and sphere contacts. Apply writes 33 native poses, with camera access only if separately chosen."
+            }
             (Reference::Formation, _) if required.object_time => {
                 "Preview up to 48 moving solids with up to 33 keys per changing property. Camera placement needs a separate choice. Apply can group solids under one 3D null."
             }
@@ -603,6 +626,7 @@ pub struct BoundProgram {
     field: Option<craft_field::Field>,
     lut: Option<crate::recipe::Lut>,
     optics: Option<craft_field::optics::Stack>,
+    simulation: Option<crate::recipe::Simulation>,
 }
 
 impl BoundProgram {
@@ -610,6 +634,9 @@ impl BoundProgram {
         self.field.as_ref()
     }
 
+    pub fn simulation(&self) -> Option<crate::recipe::Simulation> {
+        self.simulation
+    }
     pub fn optics(&self) -> Option<&craft_field::optics::Stack> {
         self.optics.as_ref()
     }
@@ -663,7 +690,11 @@ impl<T: PartialEq> Grant<T> {
 
     /// Freeze the entire reviewed program, including resources, before sending work to another thread.
     pub fn program(&self, review: &Review, current: &T, values: &[f32], settings: Settings) -> Result<BoundProgram, String> {
-        if self.check(review, current)?.operation() != settings.operation() {
+        let reviewed = self.check(review, current)?;
+        if matches!(reviewed,Settings::Motion(m) if !matches!(settings,Settings::Motion(next) if next.text_only==m.text_only && next.fade==m.fade)) {
+            return Err("Review the motion targets and affected properties again.".into());
+        }
+        if reviewed.operation() != settings.operation() {
             return Err("These controls do not match the enabled operation.".into());
         }
         settings.validate()?;
@@ -671,16 +702,21 @@ impl<T: PartialEq> Grant<T> {
         if let Settings::Formation(layout) = settings {
             layout.admit_motion(field.as_ref().is_some_and(craft_field::Field::uses_time))?;
         }
-        let (lut, optics) = match review.0.as_ref().map(|i| &i.package) {
-            Some(crate::ReviewedPackage::Recipe { recipe, .. }) => (recipe.lut.clone(), recipe.optics.as_ref()),
-            _ => (None, None),
+        let (lut, optics, simulation) = match review.0.as_ref().map(|i| &i.package) {
+            Some(crate::ReviewedPackage::Recipe { recipe, .. }) => (recipe.lut.clone(), recipe.optics.as_ref(), recipe.simulation),
+            _ => (None, None, None),
         };
         let optics = match (optics, settings) {
             (Some(plan), Settings::Grade { contrast, saturation, strength }) => Some(plan.bind(field.as_ref(), contrast, saturation, strength)?),
             (Some(_), _) => return Err("Choose a Grade package for optics.".into()),
             (None, _) => None,
         };
-        Ok(BoundProgram { settings, field, lut, optics })
+        if simulation.is_some()
+            && let Settings::Formation(layout) = settings
+        {
+            layout.admit_motion(true)?;
+        }
+        Ok(BoundProgram { settings, field, lut, optics, simulation })
     }
 
     /// Bake only the reviewed grade with the host's current controls.

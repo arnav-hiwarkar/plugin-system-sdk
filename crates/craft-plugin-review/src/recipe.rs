@@ -5,13 +5,14 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 27];
+pub const API: [u16; 2] = [1, 28];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
     Appearance, CameraFrame, ComputePlan, Field, FieldInfo, FrameSignals, Node, PlanCost, PortraitPlan, RasterRow, Timeline,
     drift::Drift,
     formation::{Formation, Instance, Solid},
     grade::{Grade, Lut},
+    motion::{Motion, Simulation},
     optics,
 };
 
@@ -83,6 +84,8 @@ pub struct Recipe {
     pub layout: std::collections::BTreeMap<String, crate::ControlStyle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub optics: Option<craft_field::optics::Optics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub simulation: Option<craft_field::motion::Simulation>,
 }
 
 impl Recipe {
@@ -100,6 +103,7 @@ impl Recipe {
             colors: Vec::new(),
             lut: None,
             optics: None,
+            simulation: None,
             variations: Vec::new(),
             tool: None,
             layout: Default::default(),
@@ -147,13 +151,28 @@ impl Recipe {
             return Err("Larger formations and particle counts require recipe API 1.25.".into());
         }
         if let Settings::Formation(layout) = self.settings {
-            layout.admit_motion(self.field.as_ref().is_some_and(Field::uses_time))?;
+            layout.admit_motion(self.simulation.is_some() || self.field.as_ref().is_some_and(Field::uses_time))?;
         }
         if let Some(tool) = self.tool {
             if minor < 23 {
                 return Err("Native tool defaults require recipe API 1.23.".into());
             }
             tool.validate(self.settings)?;
+        }
+        if matches!(self.settings, Settings::Motion(_)) && minor < 28 {
+            return Err("Layer motion needs recipe API 1.28.".into());
+        }
+        if let Some(sim) = self.simulation {
+            sim.validate()?;
+            let Settings::Formation(layout) = self.settings else {
+                return Err("Use simulation on a Formation.".into());
+            };
+            if minor < 28 || self.field.as_ref().is_some_and(Field::uses_time) {
+                return Err("Use a static starting layout and API 1.28 for physics.".into());
+            }
+            if sim.pin_first && layout.count < 2 {
+                return Err("An anchored simulation needs at least two bodies.".into());
+            }
         }
         if let Some(plan) = &self.optics {
             if minor < 27 || !matches!(self.settings, Settings::Grade { .. }) || self.lut.is_some() {
@@ -278,6 +297,7 @@ impl Settings {
             Settings::Pulse { radius, max_stops, cut, strength } => {
                 (1..=12).contains(&radius) && (0.01..=1.5).contains(&max_stops) && (0.05..=2.0).contains(&cut) && unit(strength)
             }
+            Settings::Motion(m) => return m.validate().map_err(str::to_owned),
             Settings::Drift(drift) => return drift.validate().map_err(str::to_owned),
             Settings::Grade { contrast, saturation, strength } => unit(strength) && [contrast, saturation].iter().all(|v| (0.0..=2.0).contains(v)),
             Settings::Portrait { radius, detail_gain, tone_gain } => {

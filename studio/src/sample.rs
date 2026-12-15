@@ -210,8 +210,11 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
     }
     if let Settings::Formation(layout) = recipe.settings {
         let end = craft_plugin_review::recipe::Formation::SAMPLES - 1;
-        let image =
-            craft_plugin_lab::scene::formation::sample_at(&layout, recipe.field.as_ref(), view.orbit, view.time.min(end) as f32 / end as f32)?;
+        let image = if let Some(sim) = recipe.simulation {
+            craft_plugin_lab::scene::formation::sample_simulation(&layout, recipe.field.as_ref(), sim, view.orbit, view.time.min(end), cancelled)?
+        } else {
+            craft_plugin_lab::scene::formation::sample_at(&layout, recipe.field.as_ref(), view.orbit, view.time.min(end) as f32 / end as f32)?
+        };
         return Ok(Output::Scene(image.rgb.into_flattened()));
     }
     if let Settings::Dialogue { hold_windows, confirm_windows, margin_db } = recipe.settings {
@@ -344,6 +347,30 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
             let pass = Mend { reach, texture, strength, field: recipe.field };
             let out = pass.render(w, &input, &vec![255; input.len()], Some(&paint), cancelled)?;
             (out.thumbnail, format!("{} painted pixels · opaque scan", out.samples.len()))
+        }
+        Settings::Motion(motion) => {
+            let tracks = motion.tracks(recipe.field.as_ref(), 5)?;
+            let index = view.time.min(32);
+            let mut preview = input.clone();
+            for (i, track) in tracks.iter().enumerate() {
+                let [x, y, alpha] = track[index];
+                let left = ((0.2 + x) * w as f32).round() as isize;
+                let top = ((0.2 + i as f32 * 0.13 + y) * h as f32).round() as isize;
+                let length = w * (6 - i) / 10;
+                for row in top.max(0)..(top + (h / 15).max(1) as isize).min(h as isize) {
+                    if cancelled() {
+                        return Err("Preview cancelled.".into());
+                    }
+                    for col in left.max(0)..(left + length as isize).min(w as isize) {
+                        let p = &mut preview[row as usize * w + col as usize];
+                        for c in 0..3 {
+                            let old = f32::from(p[c]);
+                            p[c] = (old + ([255.0, 224.0, 148.0][c] - old) * alpha).round() as u8;
+                        }
+                    }
+                }
+            }
+            (preview.into_flattened(), format!("Five sample layers · pose {} of 33 · position and opacity", index + 1))
         }
         Settings::Drift(mut drift) => {
             use craft_plugin_lab::swarm::player::{Player, Region};

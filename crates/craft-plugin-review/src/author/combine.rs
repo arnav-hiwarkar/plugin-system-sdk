@@ -20,7 +20,7 @@ impl Combine {
             return target == donor && matches!(target, Formation | Beacon | Pulse);
         }
         let rgb = |op| matches!(op, Portrait | Grade | Mend);
-        let motion = |op| matches!(op, Formation | Beacon | Drift);
+        let motion = |op| matches!(op, Formation | Beacon | Drift | Motion);
         (rgb(target) && rgb(donor)) || (self != Self::Then && (target == donor || (motion(target) && motion(donor))))
     }
 }

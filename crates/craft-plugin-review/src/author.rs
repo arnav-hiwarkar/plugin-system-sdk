@@ -50,11 +50,14 @@ pub struct Draft {
     pub layout: std::collections::BTreeMap<String, crate::ControlStyle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub optics: Option<craft_field::optics::Optics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub simulation: Option<craft_field::motion::Simulation>,
 }
 
 impl From<Recipe> for Draft {
     fn from(recipe: Recipe) -> Self {
-        let Recipe { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, layout, optics, tool } = recipe;
+        let Recipe { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, layout, optics, simulation, tool } =
+            recipe;
         Self {
             schema,
             id: id.as_str().into(),
@@ -69,6 +72,7 @@ impl From<Recipe> for Draft {
             variations,
             layout,
             optics,
+            simulation,
             tool,
             program: None,
         }
@@ -114,9 +118,11 @@ impl Draft {
     }
 
     fn lower(self) -> Result<Recipe, String> {
-        let Self { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, layout, optics, tool, program } = self;
+        let Self { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, layout, optics, simulation, tool, program } =
+            self;
         let id = ExtensionId::new(&id).map_err(|e| e.to_string())?;
-        let recipe = Recipe { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, layout, optics, tool };
+        let recipe =
+            Recipe { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, layout, optics, simulation, tool };
         if let Some(lines) = program {
             return recipe.with_program(&lines);
         }
@@ -223,7 +229,7 @@ impl Recipe {
         let settings = imported.settings().ok_or("Choose a reference or recipe package.")?;
         let mut copy = Self::new(id, [1, 0, 0], settings)?;
         if let ReviewedPackage::Recipe { recipe, .. } = imported {
-            let Self { id, field, brushes, sliders, colors, lut, variations, layout, optics, tool, .. } = *recipe;
+            let Self { id, field, brushes, sliders, colors, lut, variations, layout, optics, simulation, tool, .. } = *recipe;
             if copy.id == id {
                 return Err("Give the copy a different package ID.".into());
             }
@@ -233,6 +239,7 @@ impl Recipe {
             copy.colors = colors;
             copy.lut = lut;
             copy.optics = optics;
+            copy.simulation = simulation;
             copy.variations = variations;
             copy.tool = tool;
             copy.layout = layout;
