@@ -134,6 +134,22 @@ impl Pass {
         paint: Option<&craft_brush_pack::Mask>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Output, &'static str> {
+        self.render_color(width, source, mask, paint, None, cancelled)
+    }
+
+    /// A portable grade replaces the portrait bands. Both modes share coverage and thumbnail output.
+    pub fn render_color(
+        &self,
+        width: usize,
+        source: &[[u8; 4]],
+        mask: &[u8],
+        paint: Option<&craft_brush_pack::Mask>,
+        grade: Option<&craft_field::grade::Grade>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Output, &'static str> {
+        if grade.is_some() && (self.field.is_some() || self.detail_gain != 1.0 || self.tone_gain != 1.0) {
+            return Err("Use either a grade or a portrait pass.");
+        }
         if width == 0
             || !source.len().is_multiple_of(width)
             || mask.len() != source.len()
@@ -179,7 +195,15 @@ impl Pass {
                     original
                 } else {
                     touched += 1;
-                    if kernel.is_some() {
+                    if let Some(grade) = grade {
+                        let color = grade.rgb8(original);
+                        if m == 255 {
+                            color
+                        } else {
+                            let weight = u16::from(m);
+                            std::array::from_fn(|c| ((u16::from(original[c]) * (255 - weight) + u16::from(color[c]) * weight + 127) / 255) as u8)
+                        }
+                    } else if kernel.is_some() {
                         std::array::from_fn(|c| {
                             let value = f32::from(original[c]);
                             (value + (row[x][c] * 255.0 - value) * (f32::from(m) / 255.0)).round() as u8
