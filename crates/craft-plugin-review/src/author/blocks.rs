@@ -163,17 +163,17 @@ impl Block {
     }
 
     /// Return a mask with bit i set for each required row i, including the chosen output.
-    pub fn dependencies(blocks: &[Self], output: usize) -> Result<u32, String> {
+    pub fn dependencies(blocks: &[Self], output: usize) -> Result<u64, String> {
         Self::dependencies_until(blocks, output, 0)
     }
 
-    pub(super) fn dependencies_until(blocks: &[Self], output: usize, inputs: u32) -> Result<u32, String> {
+    pub(super) fn dependencies_until(blocks: &[Self], output: usize, inputs: u64) -> Result<u64, String> {
         if output >= blocks.len() || blocks.len() > Self::LIMIT {
-            return Err("Choose an output in a program of 1 to 32 blocks.".into());
+            return Err("Choose an output in a program of 1 to 64 blocks.".into());
         }
-        let mut active = 1u32 << output;
+        let mut active = 1u64 << output;
         for i in (0..=output).rev() {
-            if active & !inputs & (1u32 << i) == 0 {
+            if active & !inputs & (1u64 << i) == 0 {
                 continue;
             }
             let block = &blocks[i];
@@ -181,7 +181,7 @@ impl Block {
                 if usize::from(slot) >= i {
                     return Err(format!("Block {} needs an earlier input.", i + 1));
                 }
-                active |= 1u32 << slot;
+                active |= 1u64 << slot;
             }
         }
         Ok(active)
@@ -193,7 +193,7 @@ impl Block {
         let mut result = Vec::with_capacity(active.count_ones() as usize);
         let mut remap = [0u8; Self::LIMIT];
         for (i, block) in blocks.iter().enumerate() {
-            if active & (1u32 << i) == 0 {
+            if active & (1u64 << i) == 0 {
                 continue;
             }
             let mut copy = block.clone();

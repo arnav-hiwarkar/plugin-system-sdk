@@ -91,6 +91,7 @@ impl Adapter {
             field_v1: true,
             field_v2: true,
             field_v3: true,
+            expanded_program: revision >= if dialogue { 5 } else { 6 },
             large_scene: layer && revision >= 6,
             extended_math: revision >= if dialogue { 4 } else { 5 },
             variations: true,

@@ -6,13 +6,13 @@ use super::{Field, MAX_NODES, Node};
 pub(super) struct Layout {
     slots: [u8; MAX_NODES],
     pub count: usize,
-    pub active: u32,
-    pub varying: u32,
-    pub per_lane: u32,
+    pub active: u64,
+    pub varying: u64,
+    pub per_lane: u64,
 }
 
 impl Layout {
-    pub fn new(nodes: &[Node], live: u32, independent: u32) -> Self {
+    pub fn new(nodes: &[Node], live: u64, independent: u64) -> Self {
         let mut plan = Self { slots: [0; MAX_NODES], count: 0, active: 0, varying: 0, per_lane: 0 };
         let mut keys = [None; MAX_NODES];
         for (i, &node) in nodes.iter().enumerate() {
@@ -20,7 +20,7 @@ impl Layout {
                 continue;
             }
             let (args, len) = node.inputs();
-            let mut parents = 0u32;
+            let mut parents = 0u64;
             for &r in &args[..len] {
                 parents |= 1 << r;
             }
@@ -68,7 +68,7 @@ impl Field {
     /// A terminal Outputs node keeps its own index in the source, outside the scratch registers.
     pub fn compact_indices(&self, independent: impl IntoIterator<Item = u8>) -> Result<[Option<u8>; MAX_NODES], &'static str> {
         let info = self.info()?;
-        let mut pinned = 0u32;
+        let mut pinned = 0u64;
         for i in independent {
             if !matches!(self.nodes.get(usize::from(i)), Some(Node::Constant(_))) {
                 return Err("Only a constant can hold an editable value.");

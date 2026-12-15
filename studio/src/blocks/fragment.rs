@@ -5,8 +5,8 @@ use rfd::FileDialog;
 pub(super) struct Panel {
     at: usize,
     output: String,
-    ancestors: u32,
-    ports: u32,
+    ancestors: u64,
+    ports: u64,
     name: String,
     chosen: Option<Connections>,
     notice: Option<Result<String, String>>,
@@ -28,7 +28,7 @@ pub(super) enum Choice {
 
 impl Panel {
     pub(super) fn open(blocks: &[Block], at: usize) -> Result<Self, String> {
-        let ancestors = Block::dependencies(blocks, at)? & !(1u32 << at);
+        let ancestors = Block::dependencies(blocks, at)? & !(1u64 << at);
         let output = blocks[at].name.clone();
         Ok(Self { at, name: output.clone(), output, ancestors, ports: Fragment::suggested_inputs(blocks, at)?, chosen: None, notice: None })
     }
@@ -54,7 +54,7 @@ impl Panel {
 
     fn save(&self, draft: &Draft, blocks: &[Block]) -> Result<Option<String>, String> {
         let names: Vec<_> =
-            blocks[..self.at].iter().enumerate().filter(|(i, _)| self.ports & (1u32 << *i) != 0).map(|(_, b)| b.name.as_str()).collect();
+            blocks[..self.at].iter().enumerate().filter(|(i, _)| self.ports & (1u64 << *i) != 0).map(|(_, b)| b.name.as_str()).collect();
         let item = Fragment::extract(draft, &self.name, &self.output, &names)?;
         let bytes = item.source()?;
         let Some(path) =

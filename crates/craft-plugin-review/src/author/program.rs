@@ -37,7 +37,7 @@ impl Draft {
 impl<'id> Program<'id> {
     fn add(&mut self, mut b: Block) -> Result<Wire<'id>, String> {
         if self.blocks.len() >= Block::LIMIT {
-            return Err("A program can contain up to 32 blocks.".into());
+            return Err("A program can contain up to 64 blocks.".into());
         }
         let index = self.blocks.len();
         b.name = format!("{}{}", b.op.name(), index);

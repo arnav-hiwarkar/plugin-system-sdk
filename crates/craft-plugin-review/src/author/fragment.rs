@@ -48,11 +48,11 @@ impl Fragment {
     }
 
     /// Return the host reads at the edge of a branch. A sampled pixel hides its address calculation.
-    pub fn suggested_inputs(blocks: &[Block], output: usize) -> Result<u32, String> {
+    pub fn suggested_inputs(blocks: &[Block], output: usize) -> Result<u64, String> {
         if blocks.len() > Block::LIMIT || output >= blocks.len() {
             return Err("Choose a block to export.".into());
         }
-        let mut mask = 0u32;
+        let mut mask = 0u64;
         for (i, block) in blocks[..output].iter().enumerate() {
             if Self::external(block.op) {
                 mask |= 1 << i;
@@ -91,7 +91,7 @@ impl Fragment {
             return Err("Give the fragment a name of 1–32 letters, numbers or simple symbols.".into());
         }
         if !(1..=Self::MAX_INPUTS).contains(&inputs.len()) || program.is_empty() || inputs.len() + program.len() > Block::LIMIT {
-            return Err("Use 1–8 inputs and at least one calculation within 32 blocks including inputs.".into());
+            return Err("Use 1–8 inputs and at least one calculation within 64 blocks including inputs.".into());
         }
         let mut lines = Vec::with_capacity(inputs.len() + program.len());
         let mut ports = Vec::with_capacity(inputs.len());
@@ -154,7 +154,7 @@ impl Fragment {
         }
         let mut remap = [0u8; Block::LIMIT];
         let mut local = Vec::new();
-        let mut ports = 0u32;
+        let mut ports = 0u64;
         for input in inputs {
             let name = input.as_ref();
             let index =
@@ -193,14 +193,14 @@ impl Fragment {
         self.iterate(draft, after, connections, &self.inputs[0], 1)
     }
 
-    fn plan(&self, feedback: &str, passes: usize) -> Result<(usize, u32, usize), String> {
+    fn plan(&self, feedback: &str, passes: usize) -> Result<(usize, u64, usize), String> {
         if !(1..=Self::MAX_PASSES).contains(&passes) {
             return Err(format!("Choose 1–{} passes.", Self::MAX_PASSES));
         }
         let port = self.inputs.iter().position(|n| n == feedback).ok_or("Choose a fragment input to receive each result.")?;
-        let mut varying = 1u32 << port;
+        let mut varying = 1u64 << port;
         for (i, b) in self.blocks.iter().enumerate().skip(self.inputs.len()) {
-            if b.inputs[..b.op.ports().len()].iter().any(|&arg| varying & (1u32 << arg) != 0) {
+            if b.inputs[..b.op.ports().len()].iter().any(|&arg| varying & (1u64 << arg) != 0) {
                 varying |= 1 << i;
             }
         }

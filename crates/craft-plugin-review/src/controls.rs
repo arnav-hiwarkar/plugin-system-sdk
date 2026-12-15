@@ -158,8 +158,8 @@ impl Recipe {
         if self.sliders.is_empty() {
             return Ok(Vec::new());
         }
-        if self.api[1] < 3 || self.sliders.len() > 8 {
-            return Err("Up to eight sliders are supported starting with recipe API 1.3.".into());
+        if self.api[1] < 3 || self.sliders.len() > if self.api[1] >= 25 { 16 } else { 8 } {
+            return Err("Use up to eight sliders at API 1.3 or sixteen at API 1.25.".into());
         }
         let field = self.field.as_ref().ok_or("Sliders require a field.")?;
         let mut controls = Vec::with_capacity(self.sliders.len());
@@ -200,8 +200,9 @@ impl Recipe {
         if self.colors.is_empty() {
             return Ok(Vec::new());
         }
-        if self.api[1] < 11 || self.colors.len() > 4 || self.sliders.len() + self.colors.len() > 8 {
-            return Err("Use recipe API 1.11 with at most four colors and eight total controls.".into());
+        let capacity = if self.api[1] >= 25 { 16 } else { 8 };
+        if self.api[1] < 11 || self.colors.len() > capacity / 2 || self.sliders.len() + self.colors.len() > capacity {
+            return Err("Use at most 4 colors and 8 total controls at API 1.11, or 8 colors and 16 total at API 1.25.".into());
         }
         let field = self.field.as_ref().ok_or("Color controls require a field.")?;
         let mut colors = Vec::with_capacity(self.colors.len());

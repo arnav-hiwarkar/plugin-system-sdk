@@ -101,6 +101,7 @@ pub struct Capabilities {
     pub field_v3: bool,
     pub extended_math: bool,
     pub large_scene: bool,
+    pub expanded_program: bool,
     pub outputs: bool,
     pub raster: bool,
     pub reference: bool,
@@ -126,6 +127,7 @@ impl Capabilities {
         field_v3: true,
         extended_math: true,
         large_scene: true,
+        expanded_program: true,
         outputs: true,
         raster: true,
         reference: true,
@@ -155,6 +157,8 @@ impl Capabilities {
             field_v1: field.is_some(),
             field_v2: field.is_some_and(|f| f.version >= 2),
             field_v3: field.is_some_and(|f| f.version >= 3),
+            expanded_program: field.is_some_and(|f| f.version >= 12)
+                || recipe.is_some_and(|r| r.sliders.len() + r.colors.len() > 8 || r.colors.len() > 4),
             large_scene: recipe.is_some_and(|r| r.settings.large_scene()),
             extended_math: field.is_some_and(|f| f.version >= 11),
             outputs: field.is_some_and(craft_field::Field::has_outputs),
@@ -184,6 +188,9 @@ impl Capabilities {
         }
         if required.field_v2 && !self.field_v2 {
             return Err("This adapter lacks vector fields v2.".into());
+        }
+        if required.expanded_program && !self.expanded_program {
+            return Err("Use a current adapter for field v12 and expanded controls.".into());
         }
         if required.large_scene && !self.large_scene {
             return Err("Large scenes require EffectLayerV6.".into());

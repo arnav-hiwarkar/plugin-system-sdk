@@ -92,7 +92,7 @@ impl Draft {
         let mut sweep = Block::new("sweep", Op::Value);
         let turn = std::f32::consts::TAU;
         sweep.value = [turn; 3];
-        if blocks.iter().filter(|b| matches!(b.op, Op::Color | Op::Slider)).count() < 8 {
+        if blocks.iter().filter(|b| matches!(b.op, Op::Color | Op::Slider)).count() < 16 {
             sweep.op = Op::Slider;
             sweep.label = "Orbit radians".into();
             sweep.value = [turn, -2.0 * turn, 2.0 * turn];
@@ -131,8 +131,8 @@ impl Draft {
         let pulse = self.settings.operation() == Reference::Pulse;
         let mut color = Block::new(if pulse { "balance" } else { "tint" }, Op::Value);
         if !pulse
-            && blocks.iter().filter(|b| b.op == Op::Color).count() < 4
-            && blocks.iter().filter(|b| matches!(b.op, Op::Color | Op::Slider)).count() < 8
+            && blocks.iter().filter(|b| b.op == Op::Color).count() < 8
+            && blocks.iter().filter(|b| matches!(b.op, Op::Color | Op::Slider)).count() < 16
         {
             color.op = Op::Color;
             color.label = "Tint multiplier".into();
@@ -181,17 +181,17 @@ impl Draft {
         if donor_outputs.is_some() && target != donor.settings.operation() {
             return Err("Shape channels differ across operations. Extract a single path to reuse it here.".into());
         }
-        let mut keep = u32::MAX;
+        let mut keep = u64::MAX;
         if mode == Combine::Appearance {
             let output = donor_outputs.ok_or("Choose a program ending in outputs path tint shape.")?;
             let path = base_outputs.map_or(blocks.len() - 1, |b| usize::from(b.inputs[0]));
             blocks = Block::branch(&blocks, path)?;
             let [_, tint, shape] = output.inputs;
-            keep = Block::dependencies(&other, usize::from(tint))? | Block::dependencies(&other, usize::from(shape))? | (1u32 << (other.len() - 1));
+            keep = Block::dependencies(&other, usize::from(tint))? | Block::dependencies(&other, usize::from(shape))? | (1u64 << (other.len() - 1));
         }
         if mode == Combine::Then {
             let live = Block::dependencies(&other, other.len() - 1)?;
-            if !other.iter().enumerate().any(|(i, b)| live & (1u32 << i) != 0 && b.op == Op::Source) {
+            if !other.iter().enumerate().any(|(i, b)| live & (1u64 << i) != 0 && b.op == Op::Source) {
                 return Err("The next program must use its source in the final output.".into());
             }
         }
@@ -205,7 +205,7 @@ impl Draft {
         let mut remap = [0u8; Block::LIMIT];
         let mut last = 0;
         for (i, mut block) in other.into_iter().enumerate() {
-            if keep & (1u32 << i) == 0 {
+            if keep & (1u64 << i) == 0 {
                 continue;
             }
             for (port, slot) in block.inputs[..block.op.ports().len()].iter_mut().enumerate() {
@@ -247,7 +247,7 @@ impl Draft {
             return Err("Choose a Portrait program for a focus point.".into());
         }
         let mut blocks = self.blocks()?;
-        if blocks.iter().filter(|b| matches!(b.op, Op::Slider | Op::Color)).count() > 4 {
+        if blocks.iter().filter(|b| matches!(b.op, Op::Slider | Op::Color)).count() > 12 {
             return Err("Free four control slots for a point, radius and feather.".into());
         }
         let center = unique("Focus", 28, |label| {

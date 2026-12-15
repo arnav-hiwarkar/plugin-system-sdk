@@ -167,6 +167,9 @@ impl Recipe {
             return Err("Color grades require recipe API 1.4.".into());
         }
         if let Some(field) = &self.field {
+            if field.version >= 12 && minor < 25 {
+                return Err("Field v12 requires recipe API 1.25.".into());
+            }
             if field.version >= 11 && minor < 24 {
                 return Err("Extended field math requires recipe API 1.24.".into());
             }

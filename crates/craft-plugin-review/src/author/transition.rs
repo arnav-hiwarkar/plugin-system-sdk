@@ -86,7 +86,7 @@ impl Draft {
         let mut changed = false;
         let mut switch = None;
         for (i, mut block) in original.into_iter().enumerate() {
-            if active & (1u32 << i) == 0 {
+            if active & (1u64 << i) == 0 {
                 continue;
             }
             if let (Op::Source, Some(source)) = (block.op, source) {

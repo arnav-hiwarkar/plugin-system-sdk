@@ -18,7 +18,7 @@ pub mod grade;
 
 use serde::{Deserialize, Serialize};
 
-pub const MAX_NODES: usize = 32;
+pub const MAX_NODES: usize = 64;
 pub const MAX_WORK: usize = 128 * 1024 * 1024;
 const LANES: usize = 64;
 const LIMIT: f32 = 65536.0;
@@ -191,7 +191,7 @@ pub struct FieldInfo {
     pub reads_source: bool,
     pub reads_mean: bool,
     pub reads_time: bool,
-    live: u32,
+    live: u64,
 }
 
 /// Two extra normalized vectors per sample. Each adapter defines the three shape channels.
@@ -245,19 +245,22 @@ impl Field {
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
-        if !matches!(self.version, 1..=11) {
-            return Err("This host supports field versions 1 through 11.");
+        if !matches!(self.version, 1..=12) {
+            return Err("This host supports field versions 1 through 12.");
         }
         if !(1..=MAX_NODES).contains(&self.nodes.len()) {
-            return Err("A field needs 1 to 32 nodes.");
+            return Err("A field needs 1 to 64 nodes.");
         }
-        if self.version == 11 {
+        if self.version < 12 && self.nodes.len() > 32 {
+            return Err("More than 32 blocks require field v12.");
+        }
+        if self.version >= 11 {
             let spatial = self.uses_raster() || self.nodes.contains(&Node::Position);
-            if !self.nodes.iter().any(|n| n.version() == 11)
+            if (self.version == 11 && !self.nodes.iter().any(|n| n.version() == 11))
                 || (spatial && (self.uses_time() || self.uses_meter() || self.has_outputs()))
                 || (self.uses_time() && self.uses_meter())
             {
-                return Err("Field v11 needs extended math and a single compatible input family.");
+                return Err("Choose a single compatible input family. Field v11 requires extended math.");
             }
         }
         if self.version == 10 && (!self.uses_neighbors() || self.uses_time() || self.uses_raster() || self.nodes.contains(&Node::Position)) {
@@ -313,21 +316,21 @@ impl Field {
     pub fn info(&self) -> Result<FieldInfo, &'static str> {
         self.validate()?;
         let work_per_sample = self.nodes.iter().map(|node| node.cost()).sum::<usize>();
-        let mut live = 1u32 << (self.nodes.len() - 1);
+        let mut live = 1u64 << (self.nodes.len() - 1);
         let mut reads_source = false;
         let mut reads_mean = false;
         for (i, &node) in self.nodes.iter().enumerate().rev() {
-            if live & (1u32 << i) == 0 {
+            if live & (1u64 << i) == 0 {
                 continue;
             }
             reads_source |= node == Node::Source;
             reads_mean |= matches!(node, Node::Mean | Node::Detail);
             if matches!(node, Node::Outputs(..)) {
-                live &= !(1u32 << i);
+                live &= !(1u64 << i);
             }
             let (inputs, n) = node.inputs();
             for &slot in &inputs[..n] {
-                live |= 1u32 << slot;
+                live |= 1u64 << slot;
             }
         }
         Ok(FieldInfo {
@@ -355,7 +358,7 @@ impl Field {
         Ok(budget)
     }
 
-    /// Scratch is at most 24 KiB, reused across spans.
+    /// Scratch is at most 48 KiB, reused across spans.
     pub fn prepare(&self, width: usize, height: usize) -> Result<Kernel<'_>, &'static str> {
         if self.has_outputs() {
             return Err("Choose an adapter that accepts path, tint and shape.");
@@ -431,7 +434,7 @@ pub struct Kernel<'a> {
     reference: bool,
     needs_mean: bool,
     needs_source: bool,
-    active: u32,
+    active: u64,
     layout: layout::Layout,
     nodes: &'a [Node],
     width: usize,
@@ -627,7 +630,7 @@ impl Kernel<'_> {
                     Diffuse(a, b) => map(out, |i| [geometry::diffuse(read(a, i), read(b, i)); 3]),
                     Reflect(a, b) => map(out, |i| geometry::reflect(read(a, i), read(b, i))),
                     Spin(a, b, c) => {
-                        if layout.per_lane & ((1u32 << b) | (1u32 << c)) == 0 {
+                        if layout.per_lane & ((1u64 << b) | (1u64 << c)) == 0 {
                             let rotation = geometry::Rotation::new(read(b, 0), read(c, 0)[0]);
                             map(out, |i| rotation.apply(read(a, i)));
                         } else {

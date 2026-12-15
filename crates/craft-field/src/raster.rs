@@ -24,7 +24,7 @@ impl RasterRow<'_> {
         match node {
             Node::Original => {
                 for (pixel, &[r, g, b, _]) in out.iter_mut().zip(&self.source[start..]) {
-                    *pixel = [r, g, b].map(|v| f32::from(v) * SCALE);
+                    *pixel = [r, g, b].map(|v| f32::from(v) / 255.0);
                 }
             }
             Node::Mean => {
