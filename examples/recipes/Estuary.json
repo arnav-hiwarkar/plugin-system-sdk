@@ -1,0 +1,48 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.estuary",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    12
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1.08,
+      "saturation": 0.92,
+      "strength": 1
+    }
+  },
+  "program": [
+    "rgb = source",
+    "weights = vector 0.2126 0.7152 0.0722",
+    "luma = dot rgb weights",
+    "cool = vector -0.05 0.05 0.09",
+    "warm = vector 0.08 0.015 -0.07",
+    "shadows = slider 0.7 0 1.5 Cool shadows",
+    "highlights = slider 0.8 0 1.5 Warm highlights",
+    "low = mul cool shadows",
+    "high = mul warm highlights",
+    "offset = mix low high luma",
+    "graded = add rgb offset",
+    "weights_2 = vector 0.2126 0.7152 0.0722",
+    "luma_2 = dot rgb weights_2",
+    "ink = vector 0.045 0.07 0.18",
+    "paper = vector 1 0.79 0.51",
+    "lift = slider 0.1 -0.5 0.5 Shadow lift",
+    "level = add luma_2 lift",
+    "tinted = mix ink paper level",
+    "amount = slider 0.75 0 1 Split tone",
+    "result = mix rgb tinted amount",
+    "zero = value 0",
+    "one = value 1",
+    "normalized = mix zero one graded",
+    "normalized_2 = mix zero one result",
+    "blend = slider 0.5 0 1 Program blend",
+    "combined = mix normalized normalized_2 blend"
+  ]
+}

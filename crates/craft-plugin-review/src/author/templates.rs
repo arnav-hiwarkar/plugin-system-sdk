@@ -23,6 +23,7 @@ impl Template {
     pub const ALL: &'static [Self] = templates![
         Grade "Harbor" "Cool shadows and warm highlights.",
         Grade "Tritone" "Map shadows, midtones and highlights to three editable colors.",
+        Grade "Estuary" "Blend a color balance with a split-tone program from Portrait.",
         Grade "Dusk" "Lift deep blues and soften whites with an embedded 3D look.",
         Grade "Cove" "Shape a four-color palette over luminance with a cubic curve.",
         Grade "Copper" "Shift reds toward copper with a feathered color key.",
@@ -32,6 +33,7 @@ impl Template {
         Beacon "Orbit" "Move a warm light along a projected orbit.",
         Drift "Fireflies" "Pulse a swarm of moving lights.",
         Formation "Helix" "Arrange editable solids along a helix.",
+        Formation "Ribbon" "Blend a cubic bridge with the path of a swinging light.",
         Formation "Bridge" "Place a line of cubes along an editable 3D curve.",
         Formation "Scatter" "Scatter spheres through a seeded volume.",
         Dialogue "Crosstalk" "Suppress camera switches while voices overlap.",

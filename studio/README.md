@@ -9,6 +9,12 @@ and open the resulting `craft-plugin-studio` executable.
 
 Use **Templates…** to start with a shipped example. Choose **Grade → Copper** for selective color, **Portrait → Newsprint** for an adjustable screen or **Formation → Scatter** for a seeded 3D pattern. Hover over a template to see what it changes. Choose your own ID before exporting.
 
+## Combine two programs
+
+Open **Templates… → Grade → Harbor**. In **Edit blocks → Reuse program… → Blend outputs** choose **Portrait · Prism**. The new **Program blend** slider chooses the balance between the two branches. Keep the program, then move the slider under defaults. The source for [Estuary](../examples/recipes/Estuary.json) shows the resulting connections.
+
+Use **Run after** for sequential RGB operations or **Replace blocks** to start from another program. Use **From file…** for your own JSON or package. The incoming program supplies only its blocks and controls. Check the base operation and resources before exporting. **Cancel** discards all block edits together. See [supported inputs and limits](../docs/plugin-author-path.md#reuse-another-program).
+
 ## Make a plugin from a color table
 
 Choose **Open or fork…** and open [Dusk.cube](../examples/recipes/Dusk.cube) or your own normalized 3D SDR cube. Studio starts a Grade with neutral settings. Change the ID and strength. Use **Edit blocks** to process the mapped RGB values, then save source and export the package.

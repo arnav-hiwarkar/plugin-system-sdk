@@ -1,4 +1,4 @@
-use craft_plugin_review::{Block, Draft, Op, reference::Reference};
+use craft_plugin_review::{Block, Combine, Draft, Op, Template, reference::Reference};
 use eframe::egui::{self, Ui};
 
 pub enum Action {
@@ -16,6 +16,8 @@ pub struct Workspace {
     selected: usize,
     dirty: bool,
     error: Option<String>,
+    import_error: Option<String>,
+    programs: Option<Vec<Template>>,
 }
 
 impl Workspace {
@@ -29,6 +31,8 @@ impl Workspace {
             blocks,
             dirty: false,
             error: None,
+            import_error: None,
+            programs: None,
         })
     }
 
@@ -161,11 +165,79 @@ impl Workspace {
         changed
     }
 
+    fn reuse(&mut self, ui: &mut Ui) -> bool {
+        let target = self.original.settings.operation();
+        let mut choice = None;
+        ui.menu_button("Reuse program…", |ui| {
+            ui.weak("Copy blocks and controls only. Keep this draft’s settings and resources.");
+            let programs = self.programs.get_or_insert_with(|| {
+                Template::ALL
+                    .iter()
+                    .copied()
+                    .filter(|t| Combine::Replace.supports(target, t.operation))
+                    .filter(|t| {
+                        t.create("studio.example.source")
+                            .and_then(|draft| draft.blocks())
+                            .is_ok_and(|blocks| !blocks.is_empty() && (target == Reference::Portrait || !blocks.iter().any(|b| b.op == Op::Position)))
+                    })
+                    .collect()
+            });
+            for (mode, title) in [(Combine::Replace, "Replace blocks"), (Combine::Then, "Run after"), (Combine::Blend, "Blend outputs")] {
+                if (mode != Combine::Replace && self.blocks.is_empty()) || !mode.supports(target, target) {
+                    continue;
+                }
+                ui.menu_button(title, |ui| {
+                    if ui.button("From file…").clicked() {
+                        choice = Some((mode, None));
+                        ui.close();
+                    }
+                    for template in programs.iter().filter(|t| mode.supports(target, t.operation)) {
+                        let label = format!("{} · {}", template.operation.name(), template.name);
+                        if ui.button(label).on_hover_text(template.description).clicked() {
+                            choice = Some((mode, Some(*template)));
+                            ui.close();
+                        }
+                    }
+                });
+            }
+        });
+        let Some((mode, template)) = choice else { return false };
+        let next = (|| -> Result<Option<Vec<Block>>, String> {
+            let draft = if mode == Combine::Replace { self.original.clone() } else { self.original.with_blocks(&self.blocks)? };
+            let combined = if let Some(t) = template {
+                draft.combine(&t.create("studio.example.source")?, mode)?
+            } else {
+                let Some(path) = rfd::FileDialog::new().add_filter("Recipe or package", &["json", "craftplugin"]).pick_file() else {
+                    return Ok(None);
+                };
+                let bytes = craft_ext::bounded(&path, craft_plugin_review::glow::MAX_PACKAGE_BYTES).map_err(|e| e.to_string())?;
+                draft.combine_bytes(&bytes, mode)?
+            };
+            combined.blocks().map(Some)
+        })();
+        match next {
+            Ok(Some(blocks)) => {
+                self.selected = blocks.len().saturating_sub(1);
+                self.blocks = blocks;
+                true
+            }
+            Ok(None) => false,
+            Err(e) => {
+                self.import_error = Some(e);
+                false
+            }
+        }
+    }
+
     fn edit_list(&mut self, ui: &mut Ui) -> bool {
         ui.heading("Program blocks");
         ui.weak("Keep program saves one undoable draft edit. Cancel restores the previous program.");
+        let mut changed = self.reuse(ui);
+        if let Some(e) = &self.import_error {
+            ui.colored_label(ui.visuals().error_fg_color, e.as_str());
+        }
         self.list(ui);
-        let mut changed = self.tools(ui);
+        changed |= self.tools(ui);
         if !self.blocks.is_empty() {
             let (prior, tail) = self.blocks.split_at_mut(self.selected);
             let position = self.original.settings.operation() == Reference::Portrait;
@@ -199,6 +271,7 @@ impl Workspace {
             self.edit_list(ui)
         };
         if changed {
+            self.import_error = None;
             self.dirty = true;
             match self.original.with_blocks(&self.blocks) {
                 Ok(draft) => {

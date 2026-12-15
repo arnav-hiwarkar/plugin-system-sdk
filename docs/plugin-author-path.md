@@ -35,6 +35,28 @@ Use `craft-ext guide` to read this page from the terminal.
 | `beacon` | [Pendulum](../examples/recipes/Pendulum.json) | Swings and swing size drive the animated path |
 | `dialogue` | [Crosstalk](../examples/recipes/Crosstalk.json) | Minimum RMS gap and starting microphone weight affect cut suggestions. Adjust before Enable |
 
+### Reuse another program
+
+In Studio open **Edit blocks → Reuse program…**. Choose a compatible template or open a source or package. The incoming program contributes its math, sliders and color pickers. The base supplies the operation, native defaults, brush pack and any embedded look. Both programs become one editable field with a single host operation, review and undo step. No additional file is needed in the editor.
+
+In an empty folder with copies of the named sources, try these author commands after the CLI is built.
+
+```text
+craft-ext combine Harbor.json --blend Prism.json --id studio.example.estuary
+craft-ext combine Bridge.json --blend Pendulum.json --id studio.example.ribbon
+craft-ext combine Dust.json --then Copper.json --id studio.example.warmrepair
+craft-ext combine Texture.json --replace Tritone.craftplugin --id studio.example.ink
+craft-ext pack studio.example.estuary.json
+```
+
+- **Blend outputs** evaluates both branches on the same input. A new **Program blend** slider mixes their normalized outputs. At 0 it selects the base and at 1 the imported branch. [Estuary](../examples/recipes/Estuary.json) turns a Portrait split tone into one branch of a portable Grade. [Ribbon](../examples/recipes/Ribbon.json) uses a Beacon light path to position cubes in Formation. Its 32 blocks fill the available budget.
+- **Run after** passes the first RGB result, clamped to 0–1, to every `source` in the next program. The second program must use the input. Position remains local to Portrait.
+- **Replace blocks** brings just the donor program into the base, including a base with no existing blocks.
+
+Grade, Mend and Portrait share RGB. Beacon, Formation and Drift share normalized sampling along a path. For the latter three, check the meaning of the output axes in the [adapter table](#inputs-and-results) before reusing the program. Pulse and Dialogue each accept programs only from the same operation. Only RGB supports **Run after**.
+
+In the SDK use `base.combine(&donor, Combine::Blend)?` or `base.combine_bytes(data, Combine::Then)?`. Choose `Combine::Replace` to replace the field. The CLI starts the new ID at version 1.0.0. The SDK and Studio keep the base identity until you edit it. Choose an ID you own. Duplicate names and control labels gain numbered suffixes. A numbered field with per-channel sliders needs manual JSON editing. The same limits of 32 blocks, 8 controls including at most 4 color pickers, and 64 KiB still apply. The extra normalization and blend blocks count toward those limits.
+
 ### Draw a path or palette
 
 Use **Draw curve** in Studio or `craft-ext new formation --id studio.example.arch --curve` in the CLI. The SDK offers `Cubic { points: [[f32; 3]; 4] }`. Use `curve.apply(&draft)?` for a new draft, `curve.blocks(operation)?` for editable instructions and `curve.sample(t)` for a point. Supply finite unit coordinates. The four control points define a cubic Bézier. Six ordinary Mix instructions evaluate the curve. `Cubic::from_blocks` recognizes that structure when reopening a source or a package fork.
