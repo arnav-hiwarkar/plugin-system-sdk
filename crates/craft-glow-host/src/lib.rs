@@ -54,6 +54,7 @@ fn check(cancel: &impl Fn() -> bool) -> Result<(), Refusal> {
 }
 
 /// Returns the complete canonical pre-finish grid. The byte offer includes the borrowed source.
+/// The horizontal pass holds at most 145 full or 73 reduced rows.
 /// Half requires even stored dimensions. A zero gain reserves only source and output.
 /// For the fixed Gaussian arguments in [0, 4.5], the positive exponential series through
 /// degree 48 has a tail below 1e-29. Fewer than 150 binary64 operations on positive terms
@@ -85,9 +86,17 @@ pub fn render_cancellable(
     }
     let m = if half { n / 4 } else { n };
     let radius = if half { 36 } else { 72 };
-    let (planes, weights) = if strength == 0.0 { (1, 0) } else { (2 + usize::from(half), (2 * radius + 2) * size_of::<f32>()) };
+    let stride = if half { width / 2 } else { width };
+    let (extra, weights) = if strength == 0.0 {
+        (0, 0)
+    } else {
+        let rows = (m / stride).min(2 * radius + 1);
+        let ring = rows * stride;
+        let extra = ring.checked_add(if half { m } else { 0 }).ok_or(Refusal::Overflow)?;
+        (extra, (2 * radius + 2) * size_of::<f32>())
+    };
     let needed = m
-        .checked_mul(planes)
+        .checked_add(extra)
         .and_then(|v| v.checked_add(n))
         .and_then(|v| v.checked_mul(size_of::<Pixel>()))
         .and_then(|v| v.checked_add(weights))
@@ -107,7 +116,7 @@ pub fn render_cancellable(
         source
     };
     let output = if strength > 0.0 {
-        kernels::filter(input, if half { width / 2 } else { width }, radius, strength, &cancelled)?
+        kernels::filter(input, stride, half, strength, &cancelled)?
     } else if half {
         reduced
     } else {

@@ -65,3 +65,25 @@ fn reduction_folds_in_row_order_and_blackens_underflowed_coverage() {
     assert_eq!(render(2, 2, &[tiny; 4], 0.0, true, 80).unwrap(), [CLEAR]);
     assert_eq!(render(1, 1, &[tiny], 0.0, false, 31), Err(Refusal::OverBudget { needed: 32, limit: 31 }));
 }
+
+#[test]
+fn rolling_rows_keep_only_the_current_support_and_preserve_edges() {
+    for half in [false, true] {
+        let stride = 3;
+        let scale = if half { 2 } else { 1 };
+        let rows = if half { 73 } else { 145 };
+        let (width, height) = (stride * scale, (2 * rows + 1) * scale);
+        let mut pixels = vec![CLEAR; width * height];
+        let m = width * height / (scale * scale);
+        let needed = (pixels.len() + m * (1 + usize::from(half)) + rows * stride) * 16 + (rows + 1) * 4;
+        assert_eq!(render(width, height, &pixels, 1.0, half, needed - 1), Err(Refusal::OverBudget { needed, limit: needed - 1 }));
+        let center = rows * scale * width;
+        pixels[center..center + width * scale].fill(WHITE);
+        let tall = render(width, height, &pixels, 1.0, half, needed).unwrap();
+        let offset = rows - rows / 2;
+        let crop = &pixels[offset * scale * width..(offset + rows) * scale * width];
+        let short = render(width, rows * scale, crop, 1.0, half, needed).unwrap();
+        assert_eq!(&tall[offset * stride..(offset + rows) * stride], short);
+        assert!(tall[..offset * stride].iter().chain(&tall[(offset + rows) * stride..]).all(|p| *p == CLEAR));
+    }
+}

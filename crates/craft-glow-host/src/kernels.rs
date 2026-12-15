@@ -67,66 +67,107 @@ fn exp_negative(x: f32) -> Result<f32, Refusal> {
     Ok(low)
 }
 
-fn taps(radius: usize) -> Result<Vec<f32>, Refusal> {
+struct Kernel<const N: usize> {
+    weights: [f32; N],
+    horizontal: f32,
+    vertical: f32,
+}
+
+fn taps<const N: usize>() -> Result<Kernel<N>, Refusal> {
+    let radius = N / 2;
     let sigma = (radius / 3) as f32;
-    let mut weights = reserve(2 * radius + 1)?;
+    let mut weights = [0.0; N];
     let mut denominator = 0.0;
-    for i in 0..=2 * radius {
+    for (i, slot) in weights.iter_mut().enumerate() {
         let d = i.abs_diff(radius);
         let w = exp_negative((d * d) as f32 / ((2.0 * sigma) * sigma))?;
         denominator += w;
-        weights.push(w);
+        *slot = w;
     }
     for w in &mut weights {
         *w /= denominator;
     }
-    Ok(weights)
+    let horizontal = weights.iter().fold(0.0, |s, w| s + w);
+    let vertical = weights.iter().fold(0.0, |s, w| s + w * horizontal);
+    Ok(Kernel { weights, horizontal, vertical })
 }
 
-fn convolve(line: &[Pixel], pos: usize, stride: usize, weights: &[f32], ceiling: f32) -> Result<Pixel, Refusal> {
-    let mut sum = [0.0; 4];
-    let radius = weights.len() / 2;
-    let start = radius.saturating_sub(pos);
-    let mut index = pos.saturating_sub(radius) * stride;
-    for &weight in &weights[start..] {
-        let Some(&p) = line.get(index) else { break };
-        add(&mut sum, p, weight);
-        index += stride;
-    }
+fn checked(sum: Pixel, ceiling: f32) -> Result<Pixel, Refusal> {
     if !sum.into_iter().all(f32::is_finite) || !(0.0..=ceiling).contains(&sum[3]) {
         return Err(Refusal::Arithmetic);
     }
     Ok(sum)
 }
 
-pub(super) fn filter(input: &[Pixel], width: usize, radius: usize, gain: f32, cancel: &impl Fn() -> bool) -> Result<Vec<Pixel>, Refusal> {
-    let weights = taps(radius)?;
-    let hmax = weights.iter().fold(0.0, |s, w| s + w);
-    let vmax = weights.iter().fold(0.0, |s, w| s + w * hmax);
+pub(super) fn filter(input: &[Pixel], width: usize, half: bool, gain: f32, cancel: &impl Fn() -> bool) -> Result<Vec<Pixel>, Refusal> {
+    use std::sync::OnceLock;
+    static FULL: OnceLock<Result<Kernel<145>, Refusal>> = OnceLock::new();
+    static HALF: OnceLock<Result<Kernel<73>, Refusal>> = OnceLock::new();
+    let (weights, hmax, vmax) = if half {
+        let k = HALF.get_or_init(taps).as_ref().map_err(|_| Refusal::Arithmetic)?;
+        (k.weights.as_slice(), k.horizontal, k.vertical)
+    } else {
+        let k = FULL.get_or_init(taps).as_ref().map_err(|_| Refusal::Arithmetic)?;
+        (k.weights.as_slice(), k.horizontal, k.vertical)
+    };
+    let radius = weights.len() / 2;
+    let height = input.len() / width;
+    let rows = height.min(weights.len());
     let mut output = reserve(input.len())?;
-    let mut horizontal = reserve(input.len())?;
-    for block in input.chunks(1024) {
-        check(cancel)?;
-        for &p in block {
-            output.push(bright(p)?);
-        }
-    }
-    for row in output.chunks_exact(width) {
-        for x in 0..width {
-            if x.is_multiple_of(256) {
+    let mut horizontal = reserve(rows * width)?;
+    let mut next = 0;
+    for y in 0..height {
+        let bottom = height.min(y + radius + 1);
+        while next < bottom {
+            let base = next * width;
+            for block in input[base..base + width].chunks(1024) {
                 check(cancel)?;
+                for &p in block {
+                    output.push(bright(p)?);
+                }
             }
-            horizontal.push(convolve(row, x, 1, &weights, hmax)?);
+            let row = &output[base..base + width];
+            let slot = (next % rows) * width;
+            for x in 0..width {
+                if x.is_multiple_of(256) {
+                    check(cancel)?;
+                }
+                let mut sum = [0.0; 4];
+                let start = x.saturating_sub(radius);
+                let taps = &weights[radius.saturating_sub(x)..];
+                for (&p, &w) in row[start..].iter().zip(taps) {
+                    add(&mut sum, p, w);
+                }
+                let pixel = checked(sum, hmax)?;
+                if next < rows {
+                    horizontal.push(pixel);
+                } else {
+                    horizontal[slot + x] = pixel;
+                }
+            }
+            next += 1;
         }
-    }
-    for (i, (dest, &src)) in output.iter_mut().zip(input).enumerate() {
-        if i.is_multiple_of(256) {
+        let top = y.saturating_sub(radius);
+        let taps = &weights[radius.saturating_sub(y)..];
+        let base = y * width;
+        for (block, strip) in output[base..base + width].chunks_mut(256).enumerate() {
             check(cancel)?;
+            let x = block * 256;
+            strip.fill([0.0; 4]);
+            for (row, &w) in (top..bottom).zip(taps) {
+                let slot = (row % rows) * width + x;
+                let count = strip.len();
+                for (sum, &p) in strip.iter_mut().zip(&horizontal[slot..slot + count]) {
+                    add(sum, p, w);
+                }
+            }
+            for (dest, src) in strip.iter_mut().zip(&input[base + x..]) {
+                let mut blur = checked(*dest, vmax)?;
+                blur[3] = blur[3].min(1.0);
+                let [r, g, b, a] = logical(blur);
+                *dest = logical([src[0] + gain * r, src[1] + gain * g, src[2] + gain * b, src[3] + (1.0 - src[3]) * a]);
+            }
         }
-        let mut blur = convolve(&horizontal[i % width..], i / width, width, &weights, vmax)?;
-        blur[3] = blur[3].min(1.0);
-        let [r, g, b, a] = logical(blur);
-        *dest = logical([src[0] + gain * r, src[1] + gain * g, src[2] + gain * b, src[3] + (1.0 - src[3]) * a]);
     }
     Ok(output)
 }
