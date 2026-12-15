@@ -65,3 +65,25 @@ accepts this executable. Keep it separate from Glow1. Before connecting any new 
 consent for the exact build, protect the compiler path, account for peak memory, and make the last check
 atomic with any real presentation. See [Wasmtime isolation](https://docs.wasmtime.dev/security.html)
 and [store limits](https://docs.rs/wasmtime/51.0.0/wasmtime/struct.StoreLimitsBuilder.html).
+
+## Bake a custom color algorithm offline
+
+The separate `bake` example is an experimental author tool on Linux and macOS. It accepts a selected numeric source file and explicit permission to evaluate synthetic colors. It accepts no document, guest binary, WAT, shader, import or arbitrary host function. The parent parses the selected bytes once, sends the same bounded copy to a separate process with an empty environment and reviews the whole response before writing a table. The child parses again, emits the fixed tile ABI using only typed operands and known operations, then runs the generated arithmetic with Wasmtime. No editor runs that executable.
+
+After the build hold, from this directory, use a fresh output name. Continue only on a successful exit.
+
+```sh
+cargo run --locked --release --example bake -- --allow-generated-grid examples/bake/Tide.rgb > Tide.cube &&
+craft-ext from-cube Tide.cube --id studio.example.tide &&
+craft-ext pack studio.example.tide.json
+```
+
+Open the resulting Grade package under the normal per-target permission in any of the three editors. Studio also accepts the table through Attach .cube on a non-optical Grade. The table is an SDR approximation at 17³ nodes with interpolation between nodes. Narrow transitions and discontinuities can soften. Keep the RGB source for revisions. The package contains only the quantized table and recipe.
+
+The two original examples are [Tide](examples/bake/Tide.rgb) for iterative channel curves and [Ember](examples/bake/Ember.rgb) for branching. Start with `craft.rgb.1` and `repeat N`, then one assignment per line. Empty lines and text following # are ignored.
+
+* v0, v1 and v2 start with red, green and blue and supply the final RGB. v3 through v15 start at zero for each color. All registers carry across repetitions for that color.
+* Use `v3 = value 0.5` for a finite constant in −64 to 64. Unary operations are abs, neg, floor, ceil, sqrt and round to nearest even. Binary operations are add, sub, mul, div, min and max. `v4 = pick v0 v3 v1 v2` chooses green if red is below v3 and blue otherwise.
+* Up to 8192 ASCII bytes, 1–32 repetitions, 96 total assignments per color including repeats. Only finite RGB in [0,1] is accepted. The module has one 64 KiB memory and no imports. Each of 17 fresh planes gets 339,000 fuel. Only 58,956 bytes of floats plus an eight-byte marker can be returned.
+* Press Enter in an interactive terminal to revoke. A trap, malformed return, worker failure or five-second deadline discards the proposal. The child has the same process limits as Iris. A new request starts clean. Shell redirection may leave an empty file on failure.
+* Wasmtime isolates guest arithmetic. The worker process itself still lacks OS sandbox confinement and a macOS compiler memory ceiling. The source and worker have not been qualified at runtime. Leave arbitrary guest execution disabled.

@@ -1,0 +1,13 @@
+craft.rgb.1
+# Push middle blue values up, with a smaller lift in green.
+repeat 6
+v3 = value 1
+v4 = value 0.18
+v5 = sub v3 v2
+v6 = mul v5 v2
+v7 = mul v6 v4
+v2 = add v2 v7
+v8 = value 0.04
+v9 = sub v3 v1
+v10 = mul v9 v8
+v1 = add v1 v10

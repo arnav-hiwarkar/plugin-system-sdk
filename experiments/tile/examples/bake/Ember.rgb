@@ -1,0 +1,14 @@
+craft.rgb.1
+# Warm dark neutrals preferentially, then preserve the brighter endpoint.
+repeat 4
+v3 = value 1
+v4 = value 0.4
+v5 = value 0.16
+v6 = value 0.03
+v7 = pick v1 v4 v5 v6
+v8 = sub v3 v0
+v9 = mul v8 v7
+v0 = add v0 v9
+v10 = mul v2 v7
+v11 = mul v10 v4
+v2 = sub v2 v11
