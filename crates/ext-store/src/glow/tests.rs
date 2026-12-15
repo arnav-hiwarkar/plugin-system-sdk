@@ -33,6 +33,37 @@ fn canonical_reference_files() {
 }
 
 #[test]
+fn test_line_identifies_one_retained_package_without_trimming() {
+    use ReceiptComparison::{Invalid, Match, Mismatch};
+    let a = reference();
+    let b = Package::encode(a.id(), a.version(), PIN, &["exact"]).unwrap();
+    let line = format!("{} {SCHEMA_ID}", a.digest());
+    assert_eq!(a.compare_test_line(&line), Match);
+    assert_eq!(a.compare_test_line(&format!("{line}\n")), Match);
+    assert_eq!(b.compare_test_line(&line), Mismatch);
+    for suffix in ["2", "4294967295"] {
+        assert_eq!(a.compare_test_line(&format!("{} craft.glow.strength.{suffix}", a.digest())), Mismatch);
+    }
+    for suffix in ["", "+1", "0", "01", "-1", "4294967296"] {
+        assert_eq!(a.compare_test_line(&format!("{} craft.glow.strength.{suffix}", a.digest())), Invalid);
+    }
+    for invalid in [
+        String::new(),
+        a.digest().to_owned(),
+        format!("{} {SCHEMA_ID}", a.digest().to_uppercase()),
+        format!(" {line}"),
+        format!("{line} "),
+        line.replace(' ', "  "),
+        line.replace(' ', "\t"),
+        format!("{line}\r\n"),
+        format!("{line}\n\n"),
+        format!("{line}\n{line}"),
+    ] {
+        assert_eq!(a.compare_test_line(&invalid), Invalid);
+    }
+}
+
+#[test]
 fn all_subsets_round_trip_and_retain_their_own_bytes() {
     let id = format!("a.{}", "b".repeat(62));
     let pin = "abcdef01".repeat(5);

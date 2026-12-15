@@ -6,6 +6,16 @@ use sha2::{Digest, Sha256};
 use std::fmt;
 
 pub const SCHEMA_ID: &str = "craft.glow.strength.1";
+
+/// Result of comparing a test receipt. All three outcomes leave the import Off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+pub enum ReceiptComparison {
+    Invalid,
+    Mismatch,
+    Match,
+}
+
 const MAX_DECLARATION: usize = 65_536;
 const OVERHEAD: usize = 114;
 pub const MAX_PACKAGE_BYTES: usize = MAX_DECLARATION + OVERHEAD;
@@ -166,6 +176,29 @@ impl Package {
     pub fn digest(&self) -> &str {
         &self.digest
     }
+
+    /// Compare a pasted Test line to this retained package while the editor stays Off.
+    /// This only compares identities. It cannot authenticate the line or grant Enable.
+    /// Recheck against the current import and input when handling any queued request.
+    pub fn compare_test_line(&self, line: &str) -> ReceiptComparison {
+        use ReceiptComparison::{Invalid, Match, Mismatch};
+        let pair = line.strip_suffix('\n').unwrap_or(line);
+        // 64 hex digits, one space, the schema prefix and at most ten u32 digits.
+        const PREFIX: &str = "craft.glow.strength.";
+        if pair.len() > 64 + 1 + PREFIX.len() + 10 {
+            return Invalid;
+        }
+        let Some((digest, schema)) = pair.split_once(' ') else { return Invalid };
+        if digest.len() != 64 || !digest.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Invalid;
+        }
+        let Some(suffix) = schema.strip_prefix(PREFIX) else { return Invalid };
+        if suffix.starts_with(['0', '+']) || suffix.parse::<u32>().is_err() {
+            return Invalid;
+        }
+        if digest == self.digest() && schema == SCHEMA_ID { Match } else { Mismatch }
+    }
+
     pub fn id(&self) -> &str {
         self.id.as_str()
     }
