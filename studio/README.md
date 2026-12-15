@@ -9,6 +9,8 @@ and open the resulting `craft-plugin-studio` executable.
 
 Use **Templates…** to start with a shipped example. Choose **Grade → Copper** for selective color, **Portrait → Newsprint** for an adjustable screen or **Formation → Scatter** for a seeded 3D pattern. Hover over a template to see what it changes. Choose your own ID before exporting.
 
+Choose **Templates… → Browse and preview…** to try an example before opening it. Filter by compatible editor or operation. Search for a slider name, variation, block or capability. Try **animated motion**, **offset** or **shadow floor**. Switch variations, scrub a motion sample or inspect a graph. The gallery uses generated inputs and keeps the current draft and its local sample separate. **Back to draft** leaves the draft intact. **Use this template** starts a new draft with the selected variation as its defaults. If the open draft has unsaved edits Studio asks before replacing it.
+
 Check **Review · Off** for each editor's picker, selection requirements and any unsupported capabilities. A warning still allows export for reuse in another draft. For a target-specific export gate see [Check the destination](../docs/plugin-author-path.md#check-the-destination-before-export). The editor verifies the actual layer or clip when you import.
 
 ## Move colors between effects

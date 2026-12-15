@@ -10,6 +10,16 @@ first editor walk. This pass has no editor or runtime qualification.
 
 In Studio, choose **Templates…** and a host operation. In a terminal, use `craft-ext templates` to see the same sources. For example, `craft-ext from Copper --id studio.example.copperlook` writes an editable selective grade. The SDK equivalent is `Template::named("Copper")?.create("studio.example.copperlook")?`. Templates are compiled into author tools only. The editor receives the same one-member package as for a recipe you wrote yourself.
 
+For a live sample, open **Templates… → Browse and preview…** and choose an editor. Search terms match template names, descriptions, controls, named variations, expressions and supported capabilities. Every word must match. The editor filter checks the declared adapter profile, so compatible Grade recipes appear for all three editors. Actual layer and clip checks happen at import. Try these searches after building the CLI.
+
+```sh
+craft-ext templates --for effectcraft --find "animated motion"
+craft-ext templates --for filmcraft --find "frame measurements"
+craft-ext templates --for photocraft --find "offset"
+```
+
+In Rust, `Template::search("animated motion", Some("EffectCraft"))` returns matching entries. Each includes the permission, destinations, controls and field cost. `Template::index()` also reports any recipe that failed to pack or review. This index is local to the author tool and contains no user files.
+
 ## Make a plugin with its own controls
 
 After the CLI build, try a starter in an empty directory.

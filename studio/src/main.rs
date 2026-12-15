@@ -5,6 +5,7 @@ mod blocks;
 mod brushes;
 mod curve;
 mod document;
+mod gallery;
 mod gradient;
 mod media;
 mod preview;

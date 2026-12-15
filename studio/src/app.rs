@@ -29,6 +29,7 @@ pub struct Studio {
     closing: bool,
     notice: Option<Result<String, String>>,
     preview: Preview,
+    gallery: Option<crate::gallery::Gallery>,
     view: View,
     media: crate::media::SampleMedia,
 }
@@ -54,6 +55,7 @@ impl Studio {
             closing: false,
             notice: None,
             preview: Preview::new(),
+            gallery: None,
             view: View::default(),
             media: Default::default(),
         })
@@ -192,6 +194,12 @@ impl Studio {
                 }
             }
             ui.menu_button("Templates…", |ui| {
+                if ui.button("Browse and preview…").clicked() {
+                    self.gallery = Some(crate::gallery::Gallery::open(ui.ctx(), self.draft.settings.operation()));
+                    ui.close();
+                    ui.ctx().request_repaint();
+                }
+                ui.separator();
                 for &op in Reference::ALL {
                     ui.menu_button(op.name(), |ui| {
                         for example in Template::ALL.iter().filter(|t| t.operation == op) {
@@ -545,6 +553,18 @@ impl eframe::App for Studio {
                 {
                     self.replace(ui.ctx(), action);
                 }
+                return;
+            }
+            if let Some(gallery) = &mut self.gallery {
+                match gallery.show(ui) {
+                    crate::gallery::Action::Stay => return,
+                    crate::gallery::Action::Back => self.gallery = None,
+                    crate::gallery::Action::Use(draft, saved) => {
+                        self.gallery = None;
+                        self.request(ui.ctx(), Replace::Switch(draft, saved));
+                    }
+                }
+                ui.ctx().request_repaint();
                 return;
             }
             self.toolbar(ui);
