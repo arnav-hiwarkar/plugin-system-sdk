@@ -23,6 +23,12 @@ impl Template {
     pub const ALL: &'static [Self] = templates![
         Grade "Harbor" "Cool shadows and warm highlights.",
         Grade "Afterlight" "Extract bright regions and bloom in linear light.",
+        Grade "LumaVeil" "Bloom the bright half of a scene with a neutral 12 pixel halo.",
+        Grade "LinePair" "Darken alternate rows with an optional phosphor grille and channel shift.",
+        Grade "SoftPrism" "Layer three warm haloes over a narrow neutral core.",
+        Grade "Airwave" "Sharpen a broadcast image, add a halo and separate the phosphors.",
+        Grade "ColdPress" "Combine a relief kernel, turquoise contours and two scales of cold light.",
+        Grade "LightMap" "Emphasize fine contours in amber with a broad cool outline.",
         Grade "Chisel" "Shape color relief with a custom directional kernel before bloom.",
         Grade "Clarity" "Sharpen fine detail in linear light with a custom 3 by 3 filter.",
         Grade "Rasterglass" "Show inline phosphor choices and named scanline levels with fine nudging.",

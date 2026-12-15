@@ -1,0 +1,89 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.softprism",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    29
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "energy = slider 0.5 0 1 Glow",
+    "gate = slider 0.5 0 1 Threshold",
+    "spread = slider 0.5 0 1 Spread",
+    "light = join energy gate spread",
+    "order = source",
+    "fall = slider 0.68 0 1 Distant falloff",
+    "far = join fall gate spread",
+    "outer = mul far light",
+    "result = mix light outer order"
+  ],
+  "variations": [],
+  "optics": {
+    "version": 2,
+    "passes": [
+      {
+        "Bloom": {
+          "radius": 6,
+          "threshold": 1,
+          "knee": 0.08,
+          "gain": 0.82,
+          "tint": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      {
+        "Bloom": {
+          "radius": 22,
+          "threshold": 1.2,
+          "knee": 0.14,
+          "gain": 0.55,
+          "tint": [
+            1,
+            0.9,
+            0.72
+          ]
+        }
+      },
+      {
+        "Bloom": {
+          "radius": 62,
+          "threshold": 1.4,
+          "knee": 0.23,
+          "gain": 0.24,
+          "tint": [
+            1,
+            0.64,
+            0.4
+          ]
+        }
+      },
+      {
+        "Bloom": {
+          "radius": 96,
+          "threshold": 1.55,
+          "knee": 0.3,
+          "gain": 0.19,
+          "tint": [
+            1,
+            0.42,
+            0.25
+          ]
+        }
+      }
+    ]
+  }
+}

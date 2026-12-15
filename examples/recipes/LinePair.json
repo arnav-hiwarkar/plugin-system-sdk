@@ -1,0 +1,40 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.linepair",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    29
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "lines = slider 0.55 0 1 Scanlines",
+    "grille = slider 0 0 1 Phosphor",
+    "fringe = slider 0 0 1 Channel shift",
+    "tube = join lines grille fringe"
+  ],
+  "variations": [],
+  "optics": {
+    "version": 2,
+    "passes": [
+      {
+        "Crt": {
+          "pitch": 2,
+          "scan": 1,
+          "grille": 1,
+          "split": 4
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.lightmap",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    29
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "energy = slider 0.5 0 1 Glow",
+    "gate = slider 0.5 0 1 Threshold",
+    "spread = slider 0.5 0 1 Spread",
+    "light = join energy gate spread"
+  ],
+  "variations": [],
+  "optics": {
+    "version": 2,
+    "passes": [
+      {
+        "Outline": {
+          "threshold": 0.38,
+          "softness": 0.26,
+          "gain": 2.1,
+          "tint": [
+            1,
+            0.42,
+            0.13
+          ]
+        }
+      },
+      {
+        "Bloom": {
+          "radius": 16,
+          "threshold": 1.1,
+          "knee": 0.18,
+          "gain": 1.0,
+          "tint": [
+            0.8,
+            0.26,
+            0.08
+          ]
+        }
+      },
+      {
+        "Outline": {
+          "threshold": 0.8,
+          "softness": 0.45,
+          "gain": 1.2,
+          "tint": [
+            0.14,
+            0.52,
+            1
+          ]
+        }
+      },
+      {
+        "Bloom": {
+          "radius": 48,
+          "threshold": 1.2,
+          "knee": 0.32,
+          "gain": 0.55,
+          "tint": [
+            0.14,
+            0.3,
+            1
+          ]
+        }
+      }
+    ]
+  }
+}

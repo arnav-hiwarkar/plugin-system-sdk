@@ -1,0 +1,83 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.airwave",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    29
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "sharp = slider 0.25 0 1 Sharpness",
+    "unity = value 1",
+    "focus = join sharp unity unity",
+    "order = source",
+    "halo = slider 0.2 0 1 Bloom",
+    "glow = join halo unity unity",
+    "start = value 0.2",
+    "lit = step start order",
+    "base = mix focus glow lit",
+    "lines = slider 0.55 0 1 Scanlines",
+    "grille = slider 0 0 1 Phosphor",
+    "fringe = slider 0 0 1 Channel shift",
+    "tube = join lines grille fringe",
+    "end = value 0.9",
+    "last = step end order",
+    "result = mix base tube last"
+  ],
+  "variations": [],
+  "optics": {
+    "version": 2,
+    "passes": [
+      {
+        "Kernel": {
+          "weights": [
+            0,
+            -1,
+            0,
+            -1,
+            5,
+            -1,
+            0,
+            -1,
+            0
+          ],
+          "amount": 1,
+          "gain": 1,
+          "bias": 0
+        }
+      },
+      {
+        "Bloom": {
+          "radius": 8,
+          "threshold": 0.6,
+          "knee": 0.15,
+          "gain": 0.5,
+          "tint": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      {
+        "Crt": {
+          "pitch": 3,
+          "scan": 1,
+          "grille": 1,
+          "split": 4
+        }
+      }
+    ]
+  }
+}
