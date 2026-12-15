@@ -4,6 +4,56 @@ Use the kit and editors from the same local handoff. These are development inter
 The source and package pairs in [examples/recipes](../examples/recipes/) are ready for the
 first editor walk. This pass has no editor or runtime qualification.
 
+## Make a plugin with its own controls
+
+After the CLI build, try a starter in an empty directory.
+
+```text
+craft-ext new portrait --id studio.example.print --controls
+craft-ext pack studio.example.print.json --revision
+```
+
+Choose the printed file in PhotoCraft. Try Shadow lift and Split tone, then Preview.
+Change the paper color in the JSON and pack again. The digest suffix changes with
+the bytes, so both versions stay available. Reimport and enable the new one.
+Use `craft-ext guide` to read this page from the terminal.
+
+| Starter | Example | Author controls |
+|---|---|---|
+| `portrait` | [Prism](../examples/recipes/Prism.json) | Shadow lift and split tone mix ink and paper colors |
+| `beacon` | [Pendulum](../examples/recipes/Pendulum.json) | Swings and swing size drive the animated path |
+| `dialogue` | [Crosstalk](../examples/recipes/Crosstalk.json) | Minimum RMS gap and starting microphone weight affect cut suggestions. Adjust before Enable |
+
+### Write a named program
+
+This is the complete program for a desaturation slider. Replace the starter’s
+`program` array with it and change detail and tone gains to 1 for a neutral base.
+
+```json
+[
+  "pixel = source",
+  "weights = vector 0.2126 0.7152 0.0722",
+  "gray = dot pixel weights",
+  "amount = slider 0.65 0 1 Desaturate",
+  "result = mix pixel gray amount"
+]
+```
+
+Each line has the form `name = operation arguments`. Define a name once, before
+using it. Start with an ASCII letter, then use letters, digits or underscores,
+up to 32 characters. The last line returns the result. Use up to 32 lines of
+256 bytes each. Use `source`, `position`, `value 0.5`, `vector 1 0 0` or
+`slider DEFAULT MIN MAX Label` for inputs. Use the lowercase operation names
+from Vector fields below with earlier names as arguments. `mix a b amount`
+uses three names. Each slider defaults to its variable name when no label is given.
+
+The CLI and Rust author SDK lower names to numbered nodes before packing.
+Editors receive only the bounded field and slider bindings. The Rust equivalents
+are `Recipe::from_source(bytes)` and `Recipe::new(id, version, settings)?.with_program(&lines)`.
+Use `craft-ext fork Prism.craftplugin --id studio.example.silk` to make an editable
+copy of a recipe or reference. A fork starts at version 1.0.0 with a fresh identity
+and numbered nodes. Author variable names and consent never travel with the file.
+
 ## Start with one source file
 
 After building the CLI in the verification phase, choose `beacon`, `dialogue` or `portrait`.
@@ -71,12 +121,18 @@ to developers. The kit admits up to two active preview workers per process so
 closing and reopening a dialog cannot leave an unlimited number of jobs running.
 Cancel drops the right to apply immediately. A native decoder may take longer to stop.
 
-## API 1.2
+## API 1.3
 
 The schema defines the carrier member. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested
 minor must be supported. API 1.0 supports settings. 1.1 adds Portrait fields and brush
-packs. 1.2 adds motion and audio fields plus Sin and Div. A host must offer every used
+packs. 1.2 adds motion and audio fields plus Sin and Div. 1.3 adds up to eight sliders.
+For numbered fields, add a top-level `sliders` array. Each entry has `label`, `node`,
+`min`, `max` and optionally `axis` (0–2). A binding targets a scalar constant
+(all components equal) or a single vector component. The constant supplies the default.
+Each label and target must be distinct. Limits must include the default and fit
+within ±65536. The host rechecks all values before computing the result.
+Use either a named `program` or a numbered `field` with optional `sliders` in the source. A host must offer every used
 capability. Unknown fields, forward references, wrong adapters and unsupported versions
 are refused. No silent fallback. The source is limited to 64 KiB and IDs to 64 ASCII
 characters outside the kit's reserved namespaces.
