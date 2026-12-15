@@ -1,0 +1,13 @@
+[package]
+name = "craft-tile-example"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+craft-tile-author = { path = "../author" }
+craft-plugin-lab = { path = "../../../crates/craft-plugin-lab" }

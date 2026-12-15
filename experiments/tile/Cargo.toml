@@ -1,0 +1,23 @@
+[workspace]
+members = ["author", "example"]
+resolver = "3"
+
+[package]
+name = "craft-tile-preview"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+wasmtime = { version = "=51.0.0", default-features = false, features = ["cranelift", "runtime", "std"] }
+
+[dev-dependencies]
+wat = "=1.263.0"
+
+[profile.dev]
+debug = 0
+
+[dev-dependencies.craft-plugin-lab]
+path = "../../crates/craft-plugin-lab"
