@@ -117,6 +117,7 @@ name = "craft-plugin"
 version = "0.1.0"
 dependencies = [
  "craft-plugin-derive",
+ "craft-plugin-review",
  "sha2",
  "tempfile",
 ]

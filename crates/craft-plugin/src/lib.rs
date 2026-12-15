@@ -1,4 +1,4 @@
-//! Compile-time types for the fixed Glow recipe.
+//! Data-only authoring with the optional `recipes` feature, plus compile-time types for the fixed Glow recipe.
 //!
 //! The image represents a step in a recipe. Authors borrow it to describe operations
 //! without accessing pixel buffers or implementing an editor callback.
@@ -22,5 +22,28 @@ macro_rules! plugin {
     (effect "glow" => $entry:ident;) => {
         const _: (&'static str, f32, f32, f32) = Glow::__STRENGTH;
         const _: fn($crate::prelude::Image, &Glow) -> $crate::prelude::Result<$crate::prelude::Image> = $entry;
+    };
+}
+
+/// Recipe API 1.1. Author programs can construct a package offline. No author code runs in the editor.
+///
+/// ```
+/// use craft_plugin::author::{Field, Node, Recipe, Settings};
+/// # fn package() -> Result<Vec<u8>, String> {
+/// let settings = Settings::Portrait { radius: 3, detail_gain: 1.0, tone_gain: 1.0 };
+/// let mut recipe = Recipe::new("studio.example.cool", [1,0,0], settings)?;
+/// recipe.field = Some(Field {
+///     version: 1,
+///     nodes: vec![Node::Source, Node::Constant([0.9, 0.95, 1.0]), Node::Mul(0,1)],
+/// });
+/// recipe.pack()
+/// # }
+/// ```
+#[cfg(feature = "recipes")]
+pub mod author {
+    pub use craft_plugin_review::{
+        Settings,
+        recipe::{API, Field, Node, PackFile, Recipe, SCHEMA_ID},
+        reference::Reference,
     };
 }

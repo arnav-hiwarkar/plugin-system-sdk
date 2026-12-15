@@ -81,3 +81,33 @@ fn recipe_pairs_negotiate_their_own_adapter_and_old_consent_never_returns() {
         review.enable(&fresh, 7).unwrap().finish(&review, &7).unwrap();
     }
 }
+
+#[test]
+fn a_field_and_pressure_pack_require_both_capabilities_and_cancellation_retires_the_job() {
+    use craft_plugin_review::{Capabilities, recipe::Recipe, reference::Reference::Portrait};
+    let source = include_bytes!("../../../../examples/recipes/Moon.json");
+    let bytes = include_bytes!("../../../../examples/recipes/Moon.craftplugin");
+    assert_eq!(Recipe::parse(source).unwrap().pack().unwrap().as_slice(), bytes);
+    let mut review = Review::default();
+    review.import(bytes).unwrap();
+    for missing in [
+        Capabilities { field_v1: false, ..Capabilities::ALL },
+        Capabilities { pressure: false, ..Capabilities::ALL },
+        Capabilities { mask_paint: false, ..Capabilities::ALL },
+    ] {
+        assert!(review.offer_with(Portrait, missing).is_err());
+    }
+    let offer = review.offer_with(Portrait, Capabilities::ALL).unwrap();
+    let grant = review.enable(&offer, ()).unwrap();
+    let resources = grant.portrait(&review, &()).unwrap();
+    let mut field = resources.field.unwrap().prepare(129, 129).unwrap();
+    let mut row = [[0.0; 3]; 129];
+    field.row(64, &mut row).unwrap();
+    assert_eq!(row[0], row[128]);
+    assert_ne!(row[64], row[0]);
+    assert!(resources.brushes.unwrap().brush("wash").is_ok());
+    let worker = grant.cancellation();
+    review.clear();
+    assert!(worker.is_cancelled());
+    assert!(grant.finish(&review, &()).is_err());
+}

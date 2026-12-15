@@ -9,7 +9,11 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+recipes = ["dep:craft-plugin-review"]
+
 [dependencies]
+craft-plugin-review = { path = "../craft-plugin-review", optional = true }
 craft-plugin-derive = { path = "../craft-plugin-derive" }
 
 [dev-dependencies]
