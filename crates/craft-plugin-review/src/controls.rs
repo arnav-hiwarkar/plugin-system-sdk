@@ -3,7 +3,58 @@
 use crate::recipe::{Field, Node, Recipe};
 use serde::{Deserialize, Serialize};
 
-/// One native slider, bound to an entire scalar constant or one component of a vector.
+/// Numeric registers stay scalar. The host owns the widgets and the package supplies data.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ControlKind {
+    #[default]
+    Continuous,
+    Integer,
+    Toggle,
+    Choice(Vec<String>),
+}
+
+impl ControlKind {
+    pub fn is_continuous(&self) -> bool {
+        matches!(self, Self::Continuous)
+    }
+
+    pub fn accepts(&self, min: f32, max: f32, value: f32) -> bool {
+        value.is_finite() && (min..=max).contains(&value) && (self.is_continuous() || value.fract() == 0.0)
+    }
+
+    fn valid_range(&self, min: f32, max: f32) -> bool {
+        match self {
+            Self::Continuous => true,
+            Self::Integer => min.fract() == 0.0 && max.fract() == 0.0,
+            Self::Toggle => min == 0.0 && max == 1.0,
+            Self::Choice(names) => {
+                (2..=8).contains(&names.len())
+                    && min == 0.0
+                    && max == (names.len() - 1) as f32
+                    && names
+                        .iter()
+                        .enumerate()
+                        .all(|(i, name)| label_ok(name) && !name.contains("  ") && !names[..i].iter().any(|other| other.eq_ignore_ascii_case(name)))
+            }
+        }
+    }
+
+    #[cfg(feature = "author")]
+    pub(crate) fn expression(&self, [value, min, max]: [f32; 3], label: &str) -> Result<String, String> {
+        if !self.valid_range(min, max) || !label_ok(label) || label.contains("  ") {
+            return Err("Check the control range and label. Choices need 2–8 distinct names with single spaces.".into());
+        }
+        Ok(match self {
+            Self::Continuous => format!("slider {value} {min} {max} {label}"),
+            Self::Integer => format!("integer {value} {min} {max} {label}"),
+            Self::Toggle => format!("toggle {value} {label}"),
+            Self::Choice(names) => format!("choice {value} {label} | {}", names.join(" | ")),
+        })
+    }
+}
+
+/// One native numeric control, bound to an entire scalar constant or one component of a vector.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Slider {
@@ -13,6 +64,8 @@ pub struct Slider {
     pub axis: Option<u8>,
     pub min: f32,
     pub max: f32,
+    #[serde(default, skip_serializing_if = "ControlKind::is_continuous")]
+    pub kind: ControlKind,
 }
 
 /// Presentation data only. The immutable import owns the binding and validates each edited value.
@@ -22,6 +75,7 @@ pub struct Control {
     pub min: f32,
     pub max: f32,
     pub default: f32,
+    pub kind: ControlKind,
 }
 
 /// A package-defined color control targeting one entire constant.
@@ -56,8 +110,8 @@ pub(crate) fn label_ok(label: &str) -> bool {
 
 impl Slider {
     fn write(&self, field: &mut Field, value: f32) -> Result<(), String> {
-        if !(self.min..=self.max).contains(&value) {
-            return Err(format!("{} must be between {} and {}.", self.label, self.min, self.max));
+        if !self.kind.accepts(self.min, self.max, value) {
+            return Err(format!("{} needs a valid control value from {} to {}.", self.label, self.min, self.max));
         }
         let Some(Node::Constant(v)) = field.nodes.get_mut(usize::from(self.node)) else {
             return Err("A slider must target a constant.".into());
@@ -82,7 +136,13 @@ impl Recipe {
         let field = self.field.as_ref().ok_or("Sliders require a field.")?;
         let mut controls = Vec::with_capacity(self.sliders.len());
         for (index, slider) in self.sliders.iter().enumerate() {
-            let Slider { label, node, axis, min, max } = slider;
+            let Slider { label, node, axis, min, max, kind } = slider;
+            if !kind.is_continuous() && self.api[1] < 21 {
+                return Err("Integers, toggles and named choices require API 1.21.".into());
+            }
+            if !kind.valid_range(*min, *max) {
+                return Err(format!("Check the bounds for {label}. Use whole numbers and 2–8 distinct names for a choice."));
+            }
             if !label_ok(label) {
                 return Err("Use 1–32 letters, digits, spaces or simple unit symbols for a control label.".into());
             }
@@ -100,10 +160,10 @@ impl Recipe {
                 None => return Err(format!("Choose one axis of the vector for {label}.")),
                 Some(c) => *[x, y, z].get(usize::from(*c)).ok_or("Select component 0, 1 or 2.")?,
             };
-            if !(-65536.0..=65536.0).contains(min) || !(-65536.0..=65536.0).contains(max) || min >= max || !(*min..=*max).contains(&default) {
+            if !(-65536.0..=65536.0).contains(min) || !(-65536.0..=65536.0).contains(max) || min >= max || !kind.accepts(*min, *max, default) {
                 return Err(format!("Give {label} an increasing range within ±65536 that includes its default."));
             }
-            controls.push(Control { label: label.clone(), min: *min, max: *max, default });
+            controls.push(Control { label: label.clone(), min: *min, max: *max, default, kind: kind.clone() });
         }
         Ok(controls)
     }
@@ -156,4 +216,48 @@ impl Recipe {
         }
         Ok(Some(field))
     }
+}
+
+/// Draw one reviewed parameter using the caller's egui version. Returns true on a user edit.
+#[macro_export]
+macro_rules! control_widget {
+    ($ui:expr, $control:expr, $value:expr) => {{
+        let ui = &mut *$ui;
+        let control: &$crate::Control = $control;
+        let value: &mut f32 = $value;
+        let label = control.label.as_str();
+        match &control.kind {
+            $crate::ControlKind::Continuous => ui.add(egui::Slider::new(value, control.min..=control.max).text(label)).changed(),
+            $crate::ControlKind::Integer => {
+                let mut n = *value as i32;
+                let changed = ui.add(egui::Slider::new(&mut n, control.min as i32..=control.max as i32).text(label)).changed();
+                if changed {
+                    *value = n as f32;
+                }
+                changed
+            }
+            $crate::ControlKind::Toggle => {
+                let mut on = *value == 1.0;
+                let changed = ui.checkbox(&mut on, label).changed();
+                if changed {
+                    *value = if on { 1.0 } else { 0.0 };
+                }
+                changed
+            }
+            $crate::ControlKind::Choice(names) => {
+                let mut changed = false;
+                ui.horizontal(|ui| {
+                    ui.label(label);
+                    egui::ComboBox::from_id_salt(("plugin-choice", label))
+                        .selected_text(names.get(*value as usize).map_or("", String::as_str))
+                        .show_ui(ui, |ui| {
+                            for (i, name) in names.iter().enumerate() {
+                                changed |= ui.selectable_value(value, i as f32, name.as_str()).changed();
+                            }
+                        });
+                });
+                changed
+            }
+        }
+    }};
 }

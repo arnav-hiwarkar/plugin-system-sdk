@@ -111,7 +111,7 @@ impl Draft {
 }
 
 pub(super) fn write_slider(lines: &mut [String], slider: &crate::Slider, value: f32) -> Result<(), String> {
-    assign(lines, slider.node, &format!("slider {} {} {} {}", value, slider.min, slider.max, slider.label))
+    assign(lines, slider.node, &slider.kind.expression([value, slider.min, slider.max], &slider.label)?)
 }
 
 pub(super) fn write_color(lines: &mut [String], binding: &crate::ColorBinding, [r, g, b]: [f32; 3]) -> Result<(), String> {

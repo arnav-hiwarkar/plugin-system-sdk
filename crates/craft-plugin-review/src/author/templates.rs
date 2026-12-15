@@ -22,6 +22,7 @@ impl Template {
     /// The first template for each operation supplies its default slider starter.
     pub const ALL: &'static [Self] = templates![
         Grade "Harbor" "Cool shadows and warm highlights.",
+        Grade "Press" "Print a color, black or sepia image in whole steps with an optional negative.",
         Grade "Quay" "Preserve the original shadows as a split tone fades in.",
         Grade "Tritone" "Map shadows, midtones and highlights to three editable colors.",
         Grade "Sunrise" "Map brightness through an adjustable night, horizon and sun gradient.",
@@ -53,6 +54,7 @@ impl Template {
         Formation "Cadence" "Move a wave of color, size and orientation across a row of cubes.",
         Formation "Blossom" "Unfold a ring of cones in staggered order.",
         Dialogue "Crosstalk" "Suppress camera switches while voices overlap.",
+        Dialogue "Chair" "Pick microphone priority and decide whether to hold during overlap.",
         Dialogue "Interview" "Favor the starting microphone and protect the opening and closing.",
         Dialogue "Roundtable" "Hold each camera longer before switching.",
         Dialogue "Panel" "Choose microphone priorities or reduce cuts in a noisy room.",
@@ -157,6 +159,7 @@ impl Template {
             (required.offset_samples, "offset sample"),
             (required.lut, "cube lut"),
             (required.frame_signals, "frame measurements"),
+            (required.discrete, "discrete controls"),
             (required.object_time, "animated motion"),
         ] {
             if present {

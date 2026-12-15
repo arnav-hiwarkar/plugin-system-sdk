@@ -45,7 +45,7 @@ impl Variation {
         let mut values = Vec::with_capacity(controls.len() + colors.len() * 3);
         for c in controls {
             let value = self.sliders.get(&c.label).ok_or_else(|| format!("{} needs a slider named {}.", self.name, c.label))?;
-            if !(c.min..=c.max).contains(value) {
+            if !c.kind.accepts(c.min, c.max, *value) {
                 return Err(format!("{} needs {} between {} and {}.", self.name, c.label, c.min, c.max));
             }
             values.push(*value);

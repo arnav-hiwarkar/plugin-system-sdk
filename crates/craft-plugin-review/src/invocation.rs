@@ -102,6 +102,7 @@ pub struct Capabilities {
     pub object_time: bool,
     pub variations: bool,
     pub sliders: bool,
+    pub discrete: bool,
     pub colors: bool,
     pub lut: bool,
     pub mask_paint: bool,
@@ -120,6 +121,7 @@ impl Capabilities {
         object_time: true,
         variations: true,
         sliders: true,
+        discrete: true,
         colors: true,
         lut: true,
         mask_paint: true,
@@ -145,6 +147,7 @@ impl Capabilities {
             object_time: field.is_some_and(craft_field::Field::uses_time),
             lut: recipe.is_some_and(|r| r.lut.is_some()),
             colors: recipe.is_some_and(|r| !r.colors.is_empty()),
+            discrete: recipe.is_some_and(|r| r.sliders.iter().any(|s| !s.kind.is_continuous())),
             sliders: recipe.is_some_and(|r| !r.sliders.is_empty()),
             mask_paint: repair || recipe.is_some_and(|r| r.brushes.is_some()),
             pressure: recipe.and_then(|r| r.brushes.as_ref()).is_some_and(|b| b.uses_pressure()),
@@ -180,6 +183,9 @@ impl Capabilities {
         }
         if required.outputs && !self.outputs {
             return Err("This adapter cannot apply multiple field outputs.".into());
+        }
+        if required.discrete && !self.discrete {
+            return Err("This editor cannot display discrete controls.".into());
         }
         if required.sliders && !self.sliders {
             return Err("This adapter cannot show package controls.".into());

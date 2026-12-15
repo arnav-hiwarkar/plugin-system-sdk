@@ -469,7 +469,21 @@ keys. Lights add to the layer in linear color and respect existing opacity. Use
 a visible layer at least two frames long. This is a prescribed flow without
 collisions, emission masks or pressure simulation.
 
-## API 1.20
+## Switches and named modes
+
+Use API 1.21 and write one of these in a named program. Each takes one of the eight available control slots. Studio exposes them on a Slider block.
+
+```text
+bands = integer 6 2 16 Intervals
+flip = toggle 0 Negative
+mode = choice 1 Ink | Process | Black | Sepia
+```
+
+A control supplies the same number in all three channels. Choices number their options from zero. Use 2–8 distinct option names and single spaces between words. A toggle accepts 0 or 1. Integer endpoints and defaults must be whole numbers within ±65536. A preset stores the number under the control label. Keep the order stable between versions. A transition between different discrete values switches at the midpoint. Every authoring line still has a 256-byte limit.
+
+Open Press for a three-editor Grade or Chair for a microphone priority menu in FilmCraft. Try `craft-ext templates --find discrete` and inspect the package to see its numbered choices. A host must declare support for discrete controls. The previous profiles reject these packages during review.
+
+## API 1.21
 
 The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. API 1.12 adds an optional embedded 3D table to Grade. API 1.13 adds vector fields v3. API 1.14 adds separate path, tint and shape outputs. API 1.15 extends Pulse with native color tracks. API 1.16 adds selected raster inputs to Portrait. API 1.17 adds named variations. API 1.18 adds selected offset samples. API 1.19 adds Pulse frame measurements. API 1.20 adds Formation time. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested

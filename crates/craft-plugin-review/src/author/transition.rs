@@ -84,6 +84,7 @@ impl Draft {
         let (amount, source) = mode.driver(&mut blocks, self.settings.operation());
         let mut remap = [0u8; Block::LIMIT];
         let mut changed = false;
+        let mut switch = None;
         for (i, mut block) in original.into_iter().enumerate() {
             if active & (1u32 << i) == 0 {
                 continue;
@@ -111,8 +112,19 @@ impl Draft {
                         point.value = ends[side];
                         push(&mut blocks, point)
                     });
+                    let blend = if block.kind.is_continuous() {
+                        amount
+                    } else {
+                        *switch.get_or_insert_with(|| {
+                            let mut half = Block::new("half", Op::Value);
+                            half.value = [0.5; 3];
+                            let mut step = Block::new("switch", Op::Step);
+                            step.inputs = [push(&mut blocks, half), amount, 0];
+                            push(&mut blocks, step)
+                        })
+                    };
                     block = Block::new(block.name, Op::Mix);
-                    block.inputs = [start, end, amount];
+                    block.inputs = [start, end, blend];
                 }
             }
             remap[i] = push(&mut blocks, block);

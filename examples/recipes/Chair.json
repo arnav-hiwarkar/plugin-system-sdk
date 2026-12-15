@@ -1,0 +1,62 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.chair",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    21
+  ],
+  "settings": {
+    "Dialogue": {
+      "hold_windows": 10,
+      "confirm_windows": 3,
+      "margin_db": 2
+    }
+  },
+  "program": [
+    "meter = source",
+    "a = x meter",
+    "b = y meter",
+    "strong = max a b",
+    "weak = min a b",
+    "ratio = slider 0.65 0.1 1 Overlap limit",
+    "limit = mul strong ratio",
+    "clear = step weak limit",
+    "guard = toggle 1 Hold during overlap",
+    "one = value 1",
+    "gate = mix one clear guard",
+    "priority = choice 0 Priority | Equal | Starting mic | Alternate mic",
+    "half = value 0.5",
+    "favor = step half priority",
+    "other = value 1.5",
+    "flip = step other priority",
+    "lead = vector 1 0.55 1",
+    "guest = vector 0.55 1 1",
+    "bias = mix lead guest flip",
+    "votes = mix one bias favor",
+    "mask = join one one gate",
+    "out = mul votes mask"
+  ],
+  "variations": [
+    {
+      "name": "Moderator",
+      "sliders": {
+        "Priority": 1,
+        "Hold during overlap": 1,
+        "Overlap limit": 0.7
+      }
+    },
+    {
+      "name": "Guest",
+      "sliders": {
+        "Priority": 2,
+        "Hold during overlap": 0,
+        "Overlap limit": 0.65
+      }
+    }
+  ]
+}

@@ -132,13 +132,21 @@ pub struct Block {
     pub inputs: [u8; 3],
     pub value: [f32; 3],
     pub label: String,
+    pub kind: crate::ControlKind,
 }
 
 impl Block {
     pub const LIMIT: usize = craft_field::MAX_NODES;
 
     pub fn new(name: impl Into<String>, op: Op) -> Self {
-        Self { name: name.into(), op, inputs: [0; 3], value: if op == Op::Slider { [0.5, 0.0, 1.0] } else { [0.0; 3] }, label: String::new() }
+        Self {
+            name: name.into(),
+            op,
+            inputs: [0; 3],
+            value: if op == Op::Slider { [0.5, 0.0, 1.0] } else { [0.0; 3] },
+            label: String::new(),
+            kind: Default::default(),
+        }
     }
 
     /// Return a mask with bit i set for each required row i, including the chosen output.
@@ -194,7 +202,11 @@ impl Block {
         match self.op {
             Op::Value => line.push_str(&format!(" {a}")),
             Op::Vector => line.push_str(&format!(" {a} {b} {c}")),
-            Op::Slider | Op::Color => {
+            Op::Slider => {
+                let label = if self.label.is_empty() { &self.name } else { &self.label };
+                line = format!("{} = {}", self.name, self.kind.expression(self.value, label)?);
+            }
+            Op::Color => {
                 line.push_str(&format!(" {a} {b} {c}"));
                 if !self.label.is_empty() {
                     if self.label.split_whitespace().collect::<Vec<_>>().join(" ") != self.label {
@@ -234,9 +246,10 @@ impl Draft {
                 .map_or_else(|| format!("n{i}"), |(key, _)| key.trim().to_owned());
             let mut inputs = [0; 3];
             let (op, value) = Op::unpack(node, &mut inputs);
-            let mut block = Block { name, op, inputs, value, label: String::new() };
+            let mut block = Block { name, op, inputs, value, label: String::new(), kind: Default::default() };
             if let Some(s) = recipe.sliders.iter().find(|s| usize::from(s.node) == i) {
                 block.op = Op::Slider;
+                block.kind = s.kind.clone();
                 block.value = [value[0], s.min, s.max];
                 block.label = s.label.clone();
             }

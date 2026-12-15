@@ -370,8 +370,19 @@ fn inspect(path: &Path) -> Result<()> {
             write!(controls, "\n  Variation · {}", choice.name)?;
         }
         for control in &offer.controls {
+            use craft_plugin_review::ControlKind;
             use std::fmt::Write;
-            write!(controls, "\n  {} = {} ({} to {})", control.label, control.default, control.min, control.max)?;
+            write!(controls, "\n  {} = {}", control.label, control.default)?;
+            match &control.kind {
+                ControlKind::Choice(names) => {
+                    for (index, name) in names.iter().enumerate() {
+                        write!(controls, " · {index} {name}")?;
+                    }
+                }
+                ControlKind::Toggle => controls.push_str(" (0 off, 1 on)"),
+                ControlKind::Integer => write!(controls, " (whole numbers {} to {})", control.min, control.max)?,
+                ControlKind::Continuous => write!(controls, " ({} to {})", control.min, control.max)?,
+            }
         }
         for color in &offer.colors {
             use std::fmt::Write;

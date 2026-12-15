@@ -237,18 +237,35 @@ fn assignment<'a>(line: &'a str, names: &[&str], sliders: &mut Vec<Slider>, colo
             colors.push(ColorBinding { label: if label.is_empty() { name.to_string() } else { label.join(" ") }, node: names.len() as u8 });
             Constant([number(r)?, number(g)?, number(b)?])
         }
-        ["slider", initial, lo, hi, label @ ..] => {
+        ["slider" | "integer" | "toggle" | "choice", initial, rest @ ..] => {
+            use crate::ControlKind;
             let value = number(initial)?;
-            let (min, max) = (number(lo)?, number(hi)?);
-            if min >= max || !(min..=max).contains(&value) {
-                return Err("Use slider DEFAULT MIN MAX with an increasing range containing the default.".into());
+            let (kind, min, max, label) = match (args[0], rest) {
+                ("slider" | "integer", [lo, hi, words @ ..]) => {
+                    let kind = if args[0] == "slider" { ControlKind::Continuous } else { ControlKind::Integer };
+                    (kind, number(lo)?, number(hi)?, words.join(" "))
+                }
+                ("toggle", words) => (ControlKind::Toggle, 0.0, 1.0, words.join(" ")),
+                ("choice", words) => {
+                    let text = words.join(" ");
+                    let mut parts = text.split('|').map(str::trim);
+                    let label = parts.next().unwrap_or_default().to_owned();
+                    let options: Vec<_> = parts.map(str::to_owned).collect();
+                    let max = options.len() as f32 - 1.0;
+                    (ControlKind::Choice(options), 0.0, max, label)
+                }
+                _ => return Err("Give a numeric control a default, minimum and maximum.".into()),
+            };
+            if min >= max || !kind.accepts(min, max, value) {
+                return Err("Choose a valid default within the control bounds. Choice indices start at zero.".into());
             }
             sliders.push(Slider {
-                label: if label.is_empty() { name.to_string() } else { label.join(" ") },
+                label: if label.is_empty() { name.to_string() } else { label },
                 node: names.len() as u8,
                 axis: None,
                 min,
                 max,
+                kind,
             });
             Constant([value; 3])
         }
