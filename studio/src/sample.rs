@@ -251,12 +251,26 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
             if let Some(plan) = &recipe.optics {
                 let stack = plan.bind(recipe.field.as_ref(), contrast, saturation, strength)?;
                 let mask = vec![255; input.len()];
-                let out = Selection::from_rgba8(w, input, mask)?.render_optics(&stack, cancelled)?;
+                let selected = Selection::from_rgba8(w, input, mask)?;
+                let mut out = selected.render_optics_using(&stack, None, craft_plugin_lab::optics::Primaries::Rec709, backend, cancelled)?;
+                let mode = if out.accelerated {
+                    let cpu = selected.render_optics(&stack, cancelled)?;
+                    if out.rgb == cpu.rgb {
+                        "GPU · CPU matched"
+                    } else {
+                        out = cpu;
+                        "CPU · GPU differed"
+                    }
+                } else if backend.is_some() {
+                    "CPU fallback"
+                } else {
+                    "CPU"
+                };
                 return Ok(Output::Picture {
                     size: out.size,
                     before: out.before,
                     after: out.thumbnail,
-                    caption: format!("{} optical passes · linear sRGB · CPU", plan.passes.len()),
+                    caption: format!("{} optical passes · linear sRGB · {mode}", plan.passes.len()),
                 });
             }
             let grade = recipe.grade()?;

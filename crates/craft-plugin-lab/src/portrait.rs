@@ -174,6 +174,17 @@ impl PixelWorkspace {
 
 /// A trusted host backend. Return masked straight RGBA8 or None to defer to the CPU.
 pub trait PixelAccelerator {
+    fn optics(
+        &self,
+        _passes: &[craft_field::optics::Pass],
+        _luma: [f32; 3],
+        _width: usize,
+        _linear: &[[f32; 4]],
+        _stop: &dyn Fn() -> bool,
+    ) -> Option<Vec<[f32; 4]>> {
+        None
+    }
+
     fn preview(&self, plan: &craft_field::ComputePlan, pixels: PixelInputs<'_>, cancelled: &dyn Fn() -> bool) -> Option<Vec<u8>>;
 
     fn preview_held(
@@ -293,6 +304,17 @@ impl Selection {
         space: craft_field::optics::Primaries,
         cancelled: impl Fn() -> bool,
     ) -> Result<Output, &'static str> {
+        self.render_optics_using(stack, paint, space, None, cancelled)
+    }
+
+    pub fn render_optics_using(
+        &self,
+        stack: &craft_field::optics::Stack,
+        paint: Option<&craft_brush_pack::Mask>,
+        space: craft_field::optics::Primaries,
+        accelerator: Option<&dyn PixelAccelerator>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Output, &'static str> {
         if !matches!(space, craft_field::optics::Primaries::Rec709 | craft_field::optics::Primaries::DisplayP3) {
             return Err("Use sRGB or Display P3 for RGB8 optics.");
         }
@@ -308,7 +330,7 @@ impl Selection {
             let v = i as f32 / 255.0;
             if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
         });
-        let frame = stack.render(
+        let (frame, accelerated) = stack.render_using(
             width,
             self.pixels.len() / width,
             1.0,
@@ -322,8 +344,9 @@ impl Selection {
                 [decode[r as usize] * a, decode[g as usize] * a, decode[b as usize] * a, a]
             },
             &cancelled,
+            |passes, luma, linear| accelerator?.optics(passes, luma, width, linear, &cancelled),
         )?;
-        Pass { radius: 1, detail_gain: 1.0, tone_gain: 1.0, field: None }.evaluate(
+        let mut output = Pass { radius: 1, detail_gain: 1.0, tone_gain: 1.0, field: None }.evaluate(
             Input {
                 accelerator: None,
                 width,
@@ -336,9 +359,11 @@ impl Selection {
             },
             paint,
             None,
-            Some(&frame),
+            Some((&frame, &decode)),
             cancelled,
-        )
+        )?;
+        output.accelerated = accelerated;
+        Ok(output)
     }
 
     /// Opt into a host backend for this preview only. Apply uses the retained RGB from either path.
@@ -435,7 +460,7 @@ impl Pass {
         input: Input<'_>,
         paint: Option<&craft_brush_pack::Mask>,
         grade: Option<&craft_field::grade::Grade>,
-        optical: Option<&[[f32; 4]]>,
+        optical: Option<(&[[f32; 4]], &[f32; 256])>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Output, &'static str> {
         let Input { accelerator, width, source, mask, reference, second_reference, low: cache, mut workspace } = input;
@@ -582,17 +607,17 @@ impl Pass {
                     if let Some(bytes) = &result {
                         let i = 4 * (start + x);
                         [bytes[i], bytes[i + 1], bytes[i + 2]]
-                    } else if grade.is_some() || optical.is_some() {
-                        let color = if let Some(frame) = optical {
-                            let p = frame[start + x];
-                            std::array::from_fn(|i| {
-                                let v = (p[i] / p[3]).clamp(0.0, 1.0);
-                                let encoded = if v <= 0.0031308 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
-                                (encoded * 255.0).round() as u8
-                            })
-                        } else {
-                            grade.ok_or("Missing color transform.")?.rgb8(original)
-                        };
+                    } else if let Some((frame, decode)) = optical {
+                        let p = frame[start + x];
+                        std::array::from_fn(|i| {
+                            let from = decode[original[i] as usize];
+                            let to = p[i] / p[3];
+                            let v = if m == 255 { to } else { from + (to - from) * (f32::from(m) / 255.0) }.clamp(0.0, 1.0);
+                            let encoded = if v <= 0.0031308 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+                            (encoded * 255.0).round() as u8
+                        })
+                    } else if let Some(grade) = grade {
+                        let color = grade.rgb8(original);
                         if m == 255 {
                             color
                         } else {

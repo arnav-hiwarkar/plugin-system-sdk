@@ -166,6 +166,21 @@ impl Stack {
         read: impl Fn(usize) -> Pixel,
         stop: impl Fn() -> bool,
     ) -> Result<Vec<Pixel>, &'static str> {
+        self.render_using(width, height, scale, primaries, read, stop, |_, _, _| None).map(|(pixels, _)| pixels)
+    }
+
+    /// Hand the admitted, decoded input to a trusted backend at unit scale. The fallback
+    /// keeps the original private plane until a complete result has passed the alpha checks.
+    pub fn render_using(
+        &self,
+        width: usize,
+        height: usize,
+        scale: f32,
+        primaries: Primaries,
+        read: impl Fn(usize) -> Pixel,
+        stop: impl Fn() -> bool,
+        backend: impl FnOnce(&[Pass], [f32; 3], &[Pixel]) -> Option<Vec<Pixel>>,
+    ) -> Result<(Vec<Pixel>, bool), &'static str> {
         self.validate()?;
         Self::admit(width, height)?;
         if !scale.is_finite() || scale <= 0.0 {
@@ -194,17 +209,40 @@ impl Stack {
                 pixels.push(p);
             }
         }
-        let scaled = |n: u8, lo: usize, hi: usize| ((n as f32 * scale).round() as usize).clamp(lo, hi);
-        for &pass in &self.plan.passes {
-            check(&stop)?;
-            match pass {
-                Pass::Bloom { radius, threshold, knee, gain, tint } => {
-                    bloom(&mut pixels, width, scaled(radius, 1, 96), k, threshold, knee, tint.map(|t| t * gain), &stop)?
+        let mut accelerated = false;
+        if scale == 1.0
+            && pixels.len() <= 2_097_152
+            && let Some(result) = backend(&self.plan.passes, k, &pixels)
+            && result.len() == pixels.len()
+        {
+            let mut valid = true;
+            for (values, original) in result.chunks(width).zip(pixels.chunks(width)) {
+                check(&stop)?;
+                if values.iter().zip(original).any(|(a, b)| a[3] != b[3] || !a.iter().all(|v| v.is_finite())) {
+                    valid = false;
+                    break;
                 }
-                Pass::Outline { threshold, softness, gain, tint } => {
-                    outline(&mut pixels, width, k, threshold, softness, tint.map(|t| t * gain), &stop)?
+            }
+            if valid {
+                pixels = result;
+                accelerated = true;
+            }
+        }
+        if !accelerated {
+            let scaled = |n: u8, lo: usize, hi: usize| ((n as f32 * scale).round() as usize).clamp(lo, hi);
+            for &pass in &self.plan.passes {
+                check(&stop)?;
+                match pass {
+                    Pass::Bloom { radius, threshold, knee, gain, tint } => {
+                        bloom(&mut pixels, width, scaled(radius, 1, 96), k, threshold, knee, tint.map(|t| t * gain), &stop)?
+                    }
+                    Pass::Outline { threshold, softness, gain, tint } => {
+                        outline(&mut pixels, width, k, threshold, softness, tint.map(|t| t * gain), &stop)?
+                    }
+                    Pass::Crt { pitch, scan, grille, split } => {
+                        crt(&mut pixels, width, pitch as usize, scan, grille, scaled(split, 0, 32), scale, &stop)?
+                    }
                 }
-                Pass::Crt { pitch, scan, grille, split } => crt(&mut pixels, width, scaled(pitch, 2, 64), scan, grille, scaled(split, 0, 32), &stop)?,
             }
         }
         if self.strength != 1.0 {
@@ -219,7 +257,7 @@ impl Stack {
             }
         }
         check(&stop)?;
-        Ok(pixels)
+        Ok((pixels, accelerated))
     }
 }
 
@@ -341,15 +379,50 @@ fn outline(
     Ok(())
 }
 
-fn crt(pixels: &mut [Pixel], w: usize, pitch: usize, scan: f32, grille: f32, split: usize, stop: &impl Fn() -> bool) -> Result<(), &'static str> {
+fn sample_period(prefix: &[f64], i: usize, scale: f32) -> f32 {
+    let period = (prefix.len() - 1) as f64;
+    let length = 1.0 / f64::from(scale).clamp(1e-6, 1e6);
+    let area = |t: f64| {
+        let cycles = (t / period).floor();
+        let x = (t - cycles * period).clamp(0.0, period);
+        let index = (x as usize).min(prefix.len() - 2);
+        cycles * prefix[prefix.len() - 1] + prefix[index] + (x - index as f64) * (prefix[index + 1] - prefix[index])
+    };
+    ((area((i + 1) as f64 * length) - area(i as f64 * length)) / length).clamp(0.0, 1.0) as f32
+}
+
+fn crt(
+    pixels: &mut [Pixel],
+    w: usize,
+    pitch: usize,
+    scan: f32,
+    grille: f32,
+    split: usize,
+    scale: f32,
+    stop: &impl Fn() -> bool,
+) -> Result<(), &'static str> {
+    let mut vertical = [0.0f64; 65];
+    for y in 0..pitch {
+        let wave = std::f32::consts::TAU * y as f32 / pitch as f32;
+        vertical[y + 1] = vertical[y] + f64::from(1.0 - scan * (0.5 - 0.5 * wave.cos()));
+    }
+    let mut stripes = allocate(w, [1.0; 3])?;
+    for c in 0..3 {
+        let mut prefix = [0.0; 4];
+        for x in 0..3 {
+            prefix[x + 1] = prefix[x] + if x == c { 1.0 } else { f64::from(1.0 - grille) };
+        }
+        for (x, mask) in stripes.iter_mut().enumerate() {
+            mask[c] = sample_period(&prefix, x, scale);
+        }
+    }
     let mut src = allocate(if split > 0 { w } else { 0 }, [0.0; 4])?;
     for (y, row) in pixels.chunks_exact_mut(w).enumerate() {
         check(stop)?;
         if split > 0 {
             src.copy_from_slice(row);
         }
-        let wave = std::f32::consts::TAU * (y % pitch) as f32 / pitch as f32;
-        let gain = 1.0 - scan * (0.5 - 0.5 * wave.cos());
+        let gain = sample_period(&vertical[..=pitch], y, scale);
         for (x, p) in row.iter_mut().enumerate() {
             if split > 0 {
                 for (c, i) in [(0, x.saturating_sub(split)), (2, (x + split).min(w - 1))] {
@@ -357,7 +430,7 @@ fn crt(pixels: &mut [Pixel], w: usize, pitch: usize, scan: f32, grille: f32, spl
                 }
             }
             for c in 0..3 {
-                p[c] *= if x % 3 == c { gain } else { gain * (1.0 - grille) };
+                p[c] *= gain * stripes[x][c];
             }
         }
     }
