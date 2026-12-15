@@ -5,6 +5,7 @@ pub mod blocks;
 pub mod combine;
 pub mod cube;
 pub mod curve;
+pub mod fragment;
 pub mod gradient;
 pub mod templates;
 pub mod transition;
