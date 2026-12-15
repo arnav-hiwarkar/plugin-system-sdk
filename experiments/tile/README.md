@@ -95,3 +95,17 @@ Both parent paths use the same fixed launcher. A missing executable, rejected pr
 * On the Archbox layout, the parent uses the system Bubblewrap executable. It requests private network, user, process, host and IPC namespaces, disables nested user namespaces and exposes only the executable and system library tree read-only. Other Linux layouts may decline. No editor, author directory or home directory is mounted.
 * The Mac development path uses the installed sandbox-exec utility with [a deny-by-default profile](examples/support/worker.sb). The profile names the worker by parameter, limits filesystem reads to that executable and system library trees, and omits network access. This utility is deprecated. Do not depend on it for distribution.
 * The policies and both startup handshakes are unverified. Before any live data work, exercise startup failure, read and network denial, timeout during compile and transfer, memory pressure, cancellation and process-tree teardown on each supported system. Retain the separate import-free module boundary. Host-generated arithmetic and developer-built Iris and Relief are the only proposed inputs.
+
+## Bake a portable path
+
+The separate curve permission sends the same bounded numeric language to a fresh worker for just 17 equally spaced samples. Each sample starts with v0, v1 and v2 set to its fraction along the path. One 17 by 1 tile gets 67,000 fuel. A separate ready message and response tag distinguish this operation. The worker returns 204 bytes of floats after the tag. The parent accepts only a complete normalized result and writes a craft.samples.1 document.
+
+After qualification, from this experiment directory with craft-ext available, an author could use the following sequence in a clean folder.
+
+```sh
+cargo run --locked --release --example bake -- --allow-generated-curve examples/bake/Arc.rgb > Arc.json &&
+craft-ext from-samples Arc.json beacon --id studio.example.arc &&
+craft-ext pack studio.example.arc.json --for effectcraft
+```
+
+[Arc](examples/bake/Arc.rgb) moves a light along a parabola. [Ease](examples/bake/Ease.rgb) supplies eased XY progress and a faster fade for Motion. The [author guide](../../docs/plugin-author-path.md) covers all nine mappings. Intermediate values use piecewise linear interpolation. A narrow peak or abrupt step may need a different program. Keep the numeric source separately. Only ordinary field instructions and constants reach an editor.

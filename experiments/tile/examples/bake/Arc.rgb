@@ -1,0 +1,10 @@
+craft.rgb.1
+# Move horizontally, follow a parabola and brighten on the way.
+repeat 1
+v3 = value 1
+v4 = sub v3 v0
+v5 = mul v4 v0
+v6 = value 3
+v7 = mul v5 v6
+v1 = sub v3 v7
+v2 = sqrt v0

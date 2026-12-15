@@ -17,8 +17,40 @@ use std::{
 };
 type Result<T> = std::result::Result<T, &'static str>;
 const EDGE: usize = 17;
-const BYTES: usize = EDGE * EDGE * EDGE * 12;
-const TAG: &[u8; 8] = b"RGB17v01";
+#[derive(Clone, Copy, PartialEq)]
+enum Domain {
+    Grid,
+    Curve,
+}
+impl Domain {
+    fn side(self) -> usize {
+        if self == Self::Grid { EDGE } else { 1 }
+    }
+    fn count(self) -> usize {
+        EDGE * self.side() * self.side()
+    }
+    fn tag(self) -> &'static [u8; 8] {
+        match self {
+            Self::Grid => b"RGB17v01",
+            Self::Curve => b"XYZ17v01",
+        }
+    }
+    fn ready(self) -> &'static [u8; 8] {
+        match self {
+            Self::Grid => b"RGBready",
+            Self::Curve => b"XYZready",
+        }
+    }
+    fn arg(self) -> &'static str {
+        match self {
+            Self::Grid => "--rgb-worker",
+            Self::Curve => "--curve-worker",
+        }
+    }
+    fn len(self) -> usize {
+        self.count() * 12 + self.tag().len()
+    }
+}
 
 fn source(input: impl Read) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
@@ -29,20 +61,25 @@ fn source(input: impl Read) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn worker() -> Result<()> {
+fn worker(domain: Domain) -> Result<()> {
     limits::limit_worker()?;
     let mut ready = io::stdout().lock();
-    ready.write_all(b"RGBready").and_then(|()| ready.flush()).map_err(|_| "Parent left.")?;
+    ready.write_all(domain.ready()).and_then(|()| ready.flush()).map_err(|_| "Parent left.")?;
     drop(ready);
     let until = Instant::now() + Duration::from_secs(4);
     let program = Program::parse(&source(io::stdin().lock())?)?;
     let kernel = Kernel::compile(&program.encode()?).map_err(|_| "Could not prepare the RGB function.")?;
-    let mut reply = Vec::with_capacity(BYTES + TAG.len());
-    reply.extend(TAG);
-    for z in 0..EDGE {
+    let mut reply = Vec::with_capacity(domain.len());
+    reply.extend(domain.tag());
+    for z in 0..domain.side() {
         let axis = |i: usize| i as f32 / (EDGE - 1) as f32;
-        let plane: Vec<_> = (0..EDGE * EDGE).map(|i| [axis(i % EDGE), axis(i / EDGE), axis(z), 1.0]).collect();
-        let pixels = kernel.preview(EDGE, EDGE, || Instant::now() < until, || &plane).map_err(|_| "RGB plane refused.")?;
+        let plane: Vec<_> = (0..EDGE * domain.side())
+            .map(|i| match domain {
+                Domain::Grid => [axis(i % EDGE), axis(i / EDGE), axis(z), 1.0],
+                Domain::Curve => [axis(i), axis(i), axis(i), 1.0],
+            })
+            .collect();
+        let pixels = kernel.preview(EDGE, domain.side(), || Instant::now() < until, || &plane).map_err(|_| "RGB plane refused.")?;
         for [r, g, b, _] in pixels {
             for v in [r, g, b] {
                 if !(0.0..=1.0).contains(&v) {
@@ -55,37 +92,37 @@ fn worker() -> Result<()> {
     io::stdout().lock().write_all(&reply).map_err(|_| "Parent cancelled.")
 }
 
-fn transfer(mut input: impl Write, mut output: impl Read, source: &[u8]) -> Result<Vec<u8>> {
+fn transfer(domain: Domain, mut input: impl Write, mut output: impl Read, source: &[u8]) -> Result<Vec<u8>> {
     let mut header = [0; 8];
-    if output.read_exact(&mut header).is_err() || &header != b"RGBready" {
+    if output.read_exact(&mut header).is_err() || &header != domain.ready() {
         return Err("RGB worker did not start under its OS sandbox and resource limits.");
     }
     input.write_all(source).map_err(|_| "RGB worker refused input.")?;
     drop(input);
-    let mut reply = Vec::with_capacity(BYTES + TAG.len() + 1);
-    output.take((BYTES + TAG.len() + 1) as u64).read_to_end(&mut reply).map_err(|_| "Lost RGB worker.")?;
-    if reply.len() != BYTES + TAG.len() || !reply.starts_with(TAG) {
+    let mut reply = Vec::with_capacity(domain.len() + 1);
+    output.take((domain.len() + 1) as u64).read_to_end(&mut reply).map_err(|_| "Lost RGB worker.")?;
+    if reply.len() != domain.len() || !reply.starts_with(domain.tag()) {
         return Err("Incomplete RGB table. Check the program, limits and output range.");
     }
     Ok(reply)
 }
 
-fn bake(source: &[u8], current: impl Fn() -> bool) -> Result<String> {
+fn bake(domain: Domain, source: &[u8], current: impl Fn() -> bool) -> Result<String> {
     let program = Program::parse(source)?;
-    eprintln!("{} assignments per color on {} synthetic colors. No document access.", program.assignments(), EDGE.pow(3));
+    eprintln!("{} assignments per color on {} synthetic colors. No document access.", program.assignments(), domain.count());
     if !current() {
         return Err("Cancelled before starting.");
     }
     let until = Instant::now() + Duration::from_secs(5);
     let reply = thread::scope(|scope| -> Result<_> {
-        let mut child = process::start("--rgb-worker")?;
+        let mut child = process::start(domain.arg())?;
         let input = child.0.stdin.take().ok_or("Missing input pipe.")?;
         let output = child.0.stdout.take().ok_or("Missing response pipe.")?;
         let (send, recv) = mpsc::sync_channel(1);
         thread::Builder::new()
             .name("rgb-transfer".into())
             .spawn_scoped(scope, move || {
-                let _ = send.send(transfer(input, output, source));
+                let _ = send.send(transfer(domain, input, output, source));
             })
             .map_err(|_| "Cannot start RGB transfer.")?;
         let mut result = None;
@@ -111,16 +148,32 @@ fn bake(source: &[u8], current: impl Fn() -> bool) -> Result<String> {
             }
         }
     })?;
-    let mut cube = format!("LUT_3D_SIZE {EDGE}\n");
-    for triplet in reply[TAG.len()..].chunks_exact(12) {
+    let curve = domain == Domain::Curve;
+    let mut cube = if curve { String::from(r#"{"schema":"craft.samples.1","values":["#) } else { format!("LUT_3D_SIZE {EDGE}\n") };
+    for (index, triplet) in reply[domain.tag().len()..].chunks_exact(12).enumerate() {
+        if curve {
+            if index > 0 {
+                cube.push(',');
+            }
+            cube.push('[');
+        }
         use std::fmt::Write as _;
         for (i, word) in triplet.chunks_exact(4).enumerate() {
-            let v = f32::from_le_bytes(word.try_into().map_err(|_| "Incomplete color.")?);
+            let v = f32::from_le_bytes(word.try_into().map_err(|_| "Incomplete sample.")?);
             if !(0.0..=1.0).contains(&v) {
-                return Err("Worker returned an invalid color.");
+                return Err("Worker returned an invalid sample.");
             }
-            let _ = write!(cube, "{v:.9}{}", if i == 2 { '\n' } else { ' ' });
+            let end = match (curve, i == 2) {
+                (true, true) => ']',
+                (true, false) => ',',
+                (false, true) => '\n',
+                (false, false) => ' ',
+            };
+            let _ = write!(cube, "{v:?}{end}");
         }
+    }
+    if curve {
+        cube.push_str("]}\n");
     }
     if current() && Instant::now() < until { Ok(cube) } else { Err("Cancelled or expired before adoption.") }
 }
@@ -128,14 +181,19 @@ fn bake(source: &[u8], current: impl Fn() -> bool) -> Result<String> {
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if matches!(args.as_slice(),[arg] if arg=="--rgb-worker") {
-        return worker();
+        return worker(Domain::Grid);
+    }
+    if matches!(args.as_slice(),[arg] if arg=="--curve-worker") {
+        return worker(Domain::Curve);
     }
     let [permission, path] = args.as_slice() else {
-        return Err("Use --allow-generated-grid <source.rgb>");
+        return Err("Use --allow-generated-grid or --allow-generated-curve and one source.rgb");
     };
-    if permission != "--allow-generated-grid" {
-        return Err("Authorize only the generated 17³ color grid.");
-    }
+    let domain = match permission.to_str() {
+        Some("--allow-generated-grid") => Domain::Grid,
+        Some("--allow-generated-curve") => Domain::Curve,
+        _ => return Err("Choose the 17³ color grid or the 17-point curve explicitly."),
+    };
     let meta = fs::symlink_metadata(path).map_err(|_| "Cannot inspect source.")?;
     if !meta.is_file() || meta.len() > SOURCE_LIMIT as u64 {
         return Err("Select one regular RGB source up to 8192 bytes.");
@@ -153,6 +211,6 @@ fn main() -> Result<()> {
             })
             .map_err(|_| "Cannot start cancellation.")?;
     }
-    let table = bake(&bytes, || !interactive || matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)))?;
+    let table = bake(domain, &bytes, || !interactive || matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)))?;
     io::stdout().lock().write_all(table.as_bytes()).map_err(|_| "Could not deliver the RGB table.")
 }
