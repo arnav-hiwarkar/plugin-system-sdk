@@ -114,6 +114,14 @@ With Grade, Portrait, Mend, Beacon or Drift, click **Choose sample image…**. C
 
 Use **Stroke X** and **Stroke Y** for Mend or a masked Portrait. A local image receives no synthetic scratch, dimming or search light. **Cancel load** drops a pending read. **Use generated sample** clears the picture. Opening another draft also clears it. Neither the path nor sample pixels enter the source, package, undo records or cube exports.
 
+## Try a Pulse rule on your own sequence
+
+Open **Pulse → Refrain** and click **Choose frame sequence…**. Select 3–360 individual 8-bit PNG or JPEG frames from one folder. Studio reads only the selected files, in filename order. Use zero-padded names such as `take-001.png`. Frames must have matching dimensions after orientation, at least 8 × 6, at most 8192 per side and 16 Mi pixels each. Each file may be up to 16 MiB. Keep the batch within 96 MiB and 128 Mi pixels. For longer scenes, export smaller proxies.
+
+The graph fits the measured and corrected exposures. Click a frame to keep it selected while adjusting the rule, drag through the shot or hover to compare all grading values at once. **Next shot** and **Previous shot** move between shot starts. Inspect how **Color mix** changes the grade at a boundary. The selected frame and measurements stay outside your draft and package.
+
+Studio reads one frame at a time, interprets numeric channels as sRGB without profile conversion and accounts for alpha. It keeps only measurements. **Cancel load** preserves the previous complete sample. **Use generated sample** clears the sequence. FilmCraft analyzes fresh scaled Rec.709 pictures after consent. Check the actual edit in FilmCraft, particularly near a cut or a tonal threshold.
+
 ## Try a microphone rule on your own recording
 
 Open a Dialogue template. Choose **Choose paired WAV…** and a stereo 48 kHz PCM16 WAV with microphone A on the left and B on the right. Use 0.5–60 seconds and at most 12 MiB. The preview uses whole 100 ms windows. The last partial window is ignored. The recording needs to cover at least one full minimum shot. This is a level analysis with no playback.
@@ -128,7 +136,7 @@ The two traces show unweighted microphone levels. The strip and time list show p
 | Formation | Orbit a faceted 3D layout with depth testing | EffectCraft Advanced 3D |
 | Drift | Scrub a particle simulation on a dim frame | EffectCraft |
 | Beacon | Scrub 65 light samples over a dim linear frame | EffectCraft |
-| Pulse | Inspect measured and corrected exposure over two synthetic shots | FilmCraft |
+| Pulse | Inspect exposure and color over generated shots or a local PNG/JPEG sequence | FilmCraft |
 | Dialogue | Inspect generated or local microphone levels and proposed shots | FilmCraft |
 | Portrait | Toggle a pressure stroke over an RGB8 selection | PhotoCraft |
 | Mend | Adjust pressure and brush to repair a fine scratch | PhotoCraft |

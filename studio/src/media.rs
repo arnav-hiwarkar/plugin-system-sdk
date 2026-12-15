@@ -1,3 +1,5 @@
+mod sequence;
+
 use craft_plugin_review::{PreviewTask, reference::Reference};
 use eframe::egui;
 use image::{ColorType, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
@@ -6,12 +8,13 @@ use std::{
     path::Path,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 
 pub enum Media {
     Photo(Picture),
+    Sequence(sequence::Sequence),
     Mics(craft_plugin_lab::dialogue::Tracks),
 }
 
@@ -20,10 +23,17 @@ pub struct Picture {
     pub pixels: Vec<[u8; 4]>,
 }
 
-fn load(path: &Path, stop: &AtomicBool) -> Result<Picture, String> {
+struct Budget {
+    bytes: usize,
+    pixels: usize,
+}
+
+fn decode(path: &Path, stop: &AtomicBool, budget: &mut Budget) -> Result<(DynamicImage, image::metadata::Orientation), String> {
     let check = || if stop.load(Ordering::Relaxed) { Err("Sample cancelled.") } else { Ok(()) };
     check()?;
-    let bytes = craft_ext::bounded(path, 16 * 1024 * 1024).map_err(|_| "Choose a local PNG or JPEG up to 16 MiB.")?;
+    let bytes = craft_ext::bounded(path, budget.bytes.min(16 * 1024 * 1024))
+        .map_err(|_| "Choose a local image up to 16 MiB within the 96 MiB sequence limit.")?;
+    budget.bytes -= bytes.len();
     let Ok(kind @ (ImageFormat::Png | ImageFormat::Jpeg)) = image::guess_format(&bytes) else {
         return Err("Choose a PNG or JPEG sample.".into());
     };
@@ -38,13 +48,21 @@ fn load(path: &Path, stop: &AtomicBool) -> Result<Picture, String> {
     if w.min(h) == 0 || u64::from(w) * u64::from(h) > 16 * 1024 * 1024 {
         return Err("Choose a sample up to 16 Mi pixels and 8192 pixels per side.".into());
     }
+    budget.pixels = budget.pixels.checked_sub(w as usize * h as usize).ok_or("Keep the sequence within 128 Mi pixels in total.")?;
     if !matches!(decoder.color_type(), ColorType::L8 | ColorType::La8 | ColorType::Rgb8 | ColorType::Rgba8) {
         return Err("Choose an 8-bit grayscale or RGB image.".into());
     }
     let orientation = decoder.orientation().map_err(|e| format!("Cannot read sample orientation. {e}"))?;
     check()?;
-    let mut decoded = DynamicImage::from_decoder(decoder).map_err(|e| format!("Cannot decode this sample. {e}"))?;
+    let decoded = DynamicImage::from_decoder(decoder).map_err(|e| format!("Cannot decode this sample. {e}"))?;
     check()?;
+    Ok((decoded, orientation))
+}
+
+fn load(path: &Path, stop: &AtomicBool) -> Result<Picture, String> {
+    let mut budget = Budget { bytes: 16 * 1024 * 1024, pixels: 16 * 1024 * 1024 };
+    let (mut decoded, orientation) = decode(path, stop, &mut budget)?;
+    let check = || if stop.load(Ordering::Relaxed) { Err("Sample cancelled.") } else { Ok(()) };
     if decoded.color().has_alpha() {
         let mut rgba = decoded.into_rgba8();
         for row in rgba.rows_mut() {
@@ -78,6 +96,7 @@ fn load(path: &Path, stop: &AtomicBool) -> Result<Picture, String> {
 pub struct SampleMedia {
     pub current: Option<Arc<Media>>,
     pending: Option<PreviewTask<Media>>,
+    progress: Option<(Arc<AtomicUsize>, usize)>,
     error: Option<String>,
 }
 
@@ -85,6 +104,7 @@ impl SampleMedia {
     pub fn poll(&mut self) -> bool {
         let Some(result) = self.pending.as_ref().and_then(PreviewTask::poll) else { return false };
         self.pending = None;
+        self.progress = None;
         match result {
             Ok(media) => {
                 self.current = Some(Arc::new(media));
@@ -98,33 +118,64 @@ impl SampleMedia {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, operation: Reference) -> bool {
-        if matches!(operation, Reference::Formation | Reference::Pulse) {
+        if operation == Reference::Formation {
             ui.weak("Generated sample. No project access.");
             return false;
         }
         let audio = operation == Reference::Dialogue;
+        let sequence = operation == Reference::Pulse;
+        let label = if sequence {
+            "Choose frame sequence…"
+        } else if audio {
+            "Choose paired WAV…"
+        } else {
+            "Choose sample image…"
+        };
         let mut changed = false;
         ui.horizontal_wrapped(|ui| {
             if self.pending.is_some() {
                 ui.spinner();
+                if let Some((done, count)) = &self.progress {
+                    ui.label(format!("Measured {} / {count}", done.load(Ordering::Relaxed)));
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(150));
+                }
                 if ui.button("Cancel load").clicked() {
                     self.pending = None;
+                    self.progress = None;
                 }
-            } else if ui.button(if audio { "Choose paired WAV…" } else { "Choose sample image…" }).clicked() {
+            } else if ui.button(label).clicked() {
                 let picker = rfd::FileDialog::new();
                 let picker =
                     if audio { picker.add_filter("Stereo PCM16", &["wav"]) } else { picker.add_filter("PNG or JPEG", &["png", "jpg", "jpeg"]) };
-                let Some(path) = picker.pick_file() else { return };
-                self.error = None;
                 let wake = ui.ctx().clone();
-                match PreviewTask::start_interruptible(
-                    move |stop| {
-                        if audio { crate::wave::load(&path, &stop).map(Media::Mics) } else { load(&path, &stop).map(Media::Photo) }
-                    },
-                    move || wake.request_repaint(),
-                ) {
+                let task = if sequence {
+                    let Some(mut paths) = picker.pick_files() else { return };
+                    if let Err(e) = sequence::prepare(&mut paths) {
+                        self.error = Some(e);
+                        return;
+                    }
+                    let done = Arc::new(AtomicUsize::new(0));
+                    self.progress = Some((done.clone(), paths.len()));
+                    PreviewTask::start_interruptible(
+                        move |stop| sequence::load(paths, &stop, &done).map(Media::Sequence),
+                        move || wake.request_repaint(),
+                    )
+                } else {
+                    let Some(path) = picker.pick_file() else { return };
+                    PreviewTask::start_interruptible(
+                        move |stop| {
+                            if audio { crate::wave::load(&path, &stop).map(Media::Mics) } else { load(&path, &stop).map(Media::Photo) }
+                        },
+                        move || wake.request_repaint(),
+                    )
+                };
+                self.error = None;
+                match task {
                     Ok(task) => self.pending = Some(task),
-                    Err(e) => self.error = Some(e),
+                    Err(e) => {
+                        self.error = Some(e);
+                        self.progress = None;
+                    }
                 }
             }
             if self.current.is_some() && ui.button("Use generated sample").clicked() {
@@ -140,8 +191,18 @@ impl SampleMedia {
                 let [w, h] = photo.size;
                 ui.weak(format!("Local image · {w} × {h} · alpha over gray · no profile conversion. Excluded from exports."));
             }
+            Some(Media::Sequence(frames)) => {
+                let [w, h] = frames.size;
+                ui.weak(format!(
+                    "{} frames · {w} × {h} · filename order · sRGB. Only measurements remain. Excluded from exports.",
+                    frames.readings.len()
+                ));
+            }
             Some(Media::Mics(_)) => {
                 ui.weak("Local microphones · left A, right B · complete 100 ms windows. Only levels remain in memory.");
+            }
+            None if sequence => {
+                ui.weak("Generated shots. Choose 3–360 equal-size PNGs or JPEGs from one folder. Sort by filename with zero-padded numbers. Up to 96 MiB and 128 Mi pixels total.");
             }
             None if audio => {
                 ui.weak("Generated microphones. Choose 0.5–60 seconds of stereo PCM16 at 48 kHz. One microphone per channel.");

@@ -14,7 +14,7 @@ const H: usize = 216;
 const WINDOWS: usize = 200;
 
 pub enum Output {
-    Exposure { values: Vec<f32>, curve: craft_plugin_lab::pulse::Curve },
+    Exposure { values: Vec<f32>, curve: craft_plugin_lab::pulse::Curve, local: bool },
     Scene(Vec<u8>),
     Picture { size: [usize; 2], before: Vec<u8>, after: Vec<u8>, caption: String },
     Shots { levels: Vec<[f32; 2]>, cuts: Vec<dialogue::Cut> },
@@ -22,6 +22,7 @@ pub enum Output {
 
 #[derive(Clone, Copy)]
 pub struct View {
+    pub held: usize,
     pub orbit: f32,
     pub time: usize,
     pub brush: usize,
@@ -32,7 +33,7 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        Self { orbit: 0.0, time: 16, brush: 0, pressure: 1.0, paint: false, focus: [0.5, 0.5] }
+        Self { held: 1, orbit: 0.0, time: 16, brush: 0, pressure: 1.0, paint: false, focus: [0.5, 0.5] }
     }
 }
 
@@ -155,6 +156,13 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
     let cancelled = || stop.load(Ordering::Relaxed);
     if let Settings::Pulse { radius, max_stops, cut, strength } = recipe.settings {
         use craft_plugin_lab::pulse::{Pulse, Reading};
+        let pulse = Pulse { radius, max_stops, cut, strength };
+        if let Some(media) = media {
+            let Media::Sequence(sequence) = media else { return Err("Choose a frame sequence.".into()) };
+            let curve = pulse.correct(&sequence.readings, recipe.field.as_ref())?;
+            let values = sequence.readings.iter().map(Reading::exposure).collect();
+            return Ok(Output::Exposure { values, curve, local: true });
+        }
         let measured = recipe.field.as_ref().is_some_and(|f| f.uses_meter());
         let mut levels = Vec::with_capacity(120);
         let mut values = Vec::with_capacity(120);
@@ -181,8 +189,8 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
             values.push(reading.exposure());
             levels.push(reading);
         }
-        let curve = Pulse { radius, max_stops, cut, strength }.correct(&levels, recipe.field.as_ref())?;
-        return Ok(Output::Exposure { values, curve });
+        let curve = pulse.correct(&levels, recipe.field.as_ref())?;
+        return Ok(Output::Exposure { values, curve, local: false });
     }
     if let Settings::Formation(layout) = recipe.settings {
         let image = craft_plugin_lab::scene::formation::sample(&layout, recipe.field.as_ref(), view.orbit)?;
@@ -192,7 +200,7 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
         static DEMO: std::sync::OnceLock<Result<Tracks, String>> = std::sync::OnceLock::new();
         let tracks = match media {
             Some(Media::Mics(tracks)) => tracks,
-            Some(Media::Photo(_)) => return Err("Choose a microphone sample.".into()),
+            Some(_) => return Err("Choose a microphone sample.".into()),
             None => DEMO.get_or_init(microphones).as_ref().map_err(Clone::clone)?,
         };
         let cuts = tracks.detect(hold_windows, confirm_windows, margin_db, recipe.field.as_ref(), cancelled)?;
@@ -200,7 +208,7 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
     }
     let generated = media.is_none();
     let (size, mut input) = match media {
-        Some(Media::Mics(_)) => return Err("Choose an image sample.".into()),
+        Some(Media::Mics(_) | Media::Sequence(_)) => return Err("Choose an image sample.".into()),
         Some(Media::Photo(p)) => (p.size, p.pixels.clone()),
         None => ([W, H], picture()),
     };

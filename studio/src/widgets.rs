@@ -1,3 +1,5 @@
+mod exposure;
+
 use crate::sample::{Output, View};
 use craft_plugin_lab::dialogue::{Angle, Cut, WINDOW};
 use craft_plugin_review::{
@@ -154,7 +156,7 @@ pub fn guide(ui: &mut Ui, operation: Reference) {
 }
 
 pub enum Display {
-    Exposure { values: Vec<f32>, curve: craft_plugin_lab::pulse::Curve },
+    Exposure(exposure::Graph),
     Scene(TextureHandle),
     Images { before: TextureHandle, after: TextureHandle, caption: String },
     Timeline { levels: Vec<[f32; 2]>, cuts: Vec<Cut> },
@@ -163,7 +165,7 @@ pub enum Display {
 impl Display {
     pub fn load(ctx: &egui::Context, output: Output) -> Self {
         match output {
-            Output::Exposure { values, curve } => Self::Exposure { values, curve },
+            Output::Exposure { values, curve, local } => Self::Exposure(exposure::Graph::new(values, curve, local)),
             Output::Scene(bytes) => {
                 let image = egui::ColorImage::from_rgb([256, 256], &bytes);
                 Self::Scene(ctx.load_texture("Formation", image, egui::TextureOptions::LINEAR))
@@ -178,58 +180,9 @@ impl Display {
         }
     }
 
-    pub fn show(&self, ui: &mut Ui, split: &mut f32) {
+    pub fn show(&self, ui: &mut Ui, split: &mut f32, held: &mut usize) {
         match self {
-            Self::Exposure { values, curve } => {
-                let stops = &curve.stops;
-                let boundaries = &curve.boundaries;
-                let (area, hover) = ui.allocate_exact_size(vec2(ui.available_width().max(1.0), 200.0), egui::Sense::hover());
-                let x = |i: usize| area.left() + area.width() * i as f32 / (values.len() - 1) as f32;
-                let point = |i: usize, delta: f32| pos2(x(i), area.top() + area.height() * ((-values[i] - delta - 1.0) / 6.0).clamp(0.0, 1.0));
-                let ink = ui.visuals().text_color();
-                for i in 1..values.len() {
-                    if boundaries.contains(&i) {
-                        ui.painter().vline(x(i), area.y_range(), (1.0, ink));
-                    } else {
-                        ui.painter().line_segment([point(i - 1, 0.0), point(i, 0.0)], (1.0, ink.gamma_multiply(0.48)));
-                        ui.painter().line_segment([point(i - 1, stops[i - 1]), point(i, stops[i])], (2.5, Color32::from_rgb(25, 165, 164)));
-                    }
-                }
-                if let Some(p) = hover.hover_pos() {
-                    let i = (((p.x - area.left()) / area.width()).clamp(0.0, 1.0) * (values.len() - 1) as f32).round() as usize;
-                    ui.painter().circle_filled(point(i, stops[i]), 3.0, ui.visuals().selection.stroke.color);
-                    let mut note = format!("Frame {} · {:+.3} EV", i + 1, stops[i]);
-                    if let Some(meter) = curve.meter_summary(i) {
-                        note.push('\n');
-                        note.push_str(&meter);
-                    }
-                    hover.on_hover_text(note);
-                }
-                if curve.signals(0).is_some() {
-                    ui.label("120 frames · warm and cool shots · hover for measurements");
-                } else {
-                    ui.label("120 frames · two shots with a fade and flicker");
-                }
-                ui.small("Thin line shows measured light. Teal shows the correction. Vertical lines mark detected cuts.");
-                for (channel, track) in curve.tracks().skip(1) {
-                    ui.horizontal(|ui| {
-                        ui.add_sized([104.0, 32.0], egui::Label::new(channel.label()));
-                        let (rect, hover) = ui.allocate_exact_size(vec2(ui.available_width().max(1.0), 32.0), egui::Sense::hover());
-                        let y = rect.center().y;
-                        let step = rect.width() / track.len() as f32;
-                        ui.painter().hline(rect.x_range(), y, (1.0, ink.gamma_multiply(0.3)));
-                        let point = |i: usize| pos2(rect.left() + (i as f32 + 0.5) * step, y - (track[i] - channel.neutral()) * 0.15);
-                        for i in 1..track.len() {
-                            ui.painter().line_segment([point(i - 1), point(i)], (1.5, ink));
-                        }
-                        if let Some(pos) = hover.hover_pos() {
-                            let i = (((pos.x - rect.left()) / step) as usize).min(track.len() - 1);
-                            ui.painter().circle_filled(point(i), 3.0, ui.visuals().selection.stroke.color);
-                            hover.on_hover_text(format!("Frame {} · {} {:.2}", i + 1, channel.label(), track[i]));
-                        }
-                    });
-                }
-            }
+            Self::Exposure(graph) => graph.show(ui, held),
             Self::Scene(texture) => {
                 let side = ui.available_width().min(384.0);
                 ui.add(egui::Image::from_texture(texture).fit_to_exact_size(vec2(side, side)));

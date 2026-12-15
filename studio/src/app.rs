@@ -132,6 +132,7 @@ impl Studio {
 
     fn update_sample(&mut self, ctx: &egui::Context) {
         if self.media.poll() {
+            self.view.held = 1;
             self.queue(ctx);
         }
         if let Some(done) = self.job.as_ref().and_then(PreviewTask::poll) {
@@ -497,6 +498,7 @@ impl Studio {
         let operation = self.draft.settings.operation();
         ui.heading(format!("Sample · {}", operation.host()));
         if self.media.show(ui, operation) {
+            self.view.held = 1;
             self.queue(ui.ctx());
             return;
         }
@@ -519,7 +521,7 @@ impl Studio {
             None => {
                 ui.spinner();
             }
-            Some(Ok(display)) => display.show(ui, &mut self.split),
+            Some(Ok(display)) => display.show(ui, &mut self.split, &mut self.view.held),
             Some(Err(e)) => {
                 ui.colored_label(ui.visuals().error_fg_color, e.as_str());
                 if ui.button("Retry preview").clicked() {
