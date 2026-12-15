@@ -48,17 +48,45 @@ fn extension(path: &Path, suffix: &str) -> bool {
 }
 
 pub fn open() -> Result<Option<(Draft, bool)>, String> {
-    let Some(path) = FileDialog::new().add_filter("Recipe or package", &["json", "craftplugin"]).pick_file() else { return Ok(None) };
+    let Some(path) = FileDialog::new().add_filter("Recipe, package or 3D look", &["json", "craftplugin", "cube"]).pick_file() else {
+        return Ok(None);
+    };
+    if extension(&path, "cube") {
+        return Draft::from_cube("studio.example.my-look", &cube_bytes(&path)?).map(|draft| Some((draft, false)));
+    }
     let bytes = craft_ext::bounded(&path, MAX_PACKAGE_BYTES).map_err(|e| e.to_string())?;
     if extension(&path, "json") {
         return Draft::read(&bytes).map(|draft| Some((draft, true)));
     }
     if !extension(&path, "craftplugin") {
-        return Err("Choose a JSON source or Craft package.".into());
+        return Err("Choose JSON, a Craft package or a .cube look.".into());
     }
     let status = Review::default().import(&bytes)?;
     let id = if status.id == "studio.example.copy" { "studio.example.variant" } else { "studio.example.copy" };
     Ok(Some((Recipe::fork(&bytes, id)?.into(), false)))
+}
+
+fn cube_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    if !extension(path, "cube") {
+        return Err("Choose a .cube look.".into());
+    }
+    craft_ext::bounded(path, craft_plugin_review::MAX_CUBE_BYTES).map_err(|e| e.to_string())
+}
+
+pub fn attach_cube(draft: &Draft) -> Result<Option<Draft>, String> {
+    let Some(path) = FileDialog::new().add_filter("3D look", &["cube"]).pick_file() else { return Ok(None) };
+    draft.with_cube(&cube_bytes(&path)?).map(Some)
+}
+
+pub fn export_cube(draft: &Draft) -> Result<Option<String>, String> {
+    let recipe = draft.recipe()?;
+    let name = format!("{}.cube", recipe.id.as_str());
+    let Some(path) = FileDialog::new().add_filter("3D look", &["cube"]).set_file_name(name).save_file() else { return Ok(None) };
+    if !extension(&path, "cube") {
+        return Err("Choose a filename ending in .cube.".into());
+    }
+    craft_ext::publish(&path, recipe.grade()?.cube().as_bytes(), false).map_err(|e| e.to_string())?;
+    Ok(Some(format!("Saved the complete grade to {}", path.display())))
 }
 
 pub fn starter(reference: Reference, controls: bool) -> Result<Draft, String> {
@@ -81,14 +109,29 @@ impl Editor {
     pub fn new(draft: &Draft, kind: TextKind) -> Result<Self, String> {
         let text = match kind {
             TextKind::Program => draft.program.as_ref().map(|lines| lines.join("\n")).unwrap_or_default(),
-            TextKind::Source => serde_json::to_string_pretty(draft).map_err(|e| e.to_string())?,
+            TextKind::Source => {
+                let mut editable = draft.clone();
+                editable.lut = None;
+                serde_json::to_string_pretty(&editable).map_err(|e| e.to_string())?
+            }
         };
         Ok(Self { kind, text, error: None })
     }
 
     pub fn read(&self, current: &Draft) -> Result<Draft, String> {
         match self.kind {
-            TextKind::Source => Draft::read(self.text.as_bytes()),
+            TextKind::Source => {
+                let mut next = Draft::read(self.text.as_bytes())?;
+                if let Some(lut) = &current.lut {
+                    if next.lut.is_some() {
+                        return Err("Use Replace .cube or detach the current look first.".into());
+                    }
+                    next.lut = Some(lut.clone());
+                    next.source()?;
+                    next.recipe()?.pack()?;
+                }
+                Ok(next)
+            }
             TextKind::Program => {
                 let mut next = current.clone();
                 next.api = craft_plugin_review::recipe::API;

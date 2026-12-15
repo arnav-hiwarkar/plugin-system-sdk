@@ -6,6 +6,7 @@ mod author;
 pub use author::{
     Draft,
     blocks::{Block, Op},
+    cube::{MAX_CUBE_BYTES, read_cube},
     curve::Cubic,
     templates::Template,
 };

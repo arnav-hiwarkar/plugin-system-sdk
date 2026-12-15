@@ -1,7 +1,7 @@
 use craft_ext::{bounded, publish, sync_dir};
 use craft_plugin_review::glow::{MAX_PACKAGE_BYTES, Package, SCHEMA_ID};
 use craft_plugin_review::{
-    Cubic, Draft, Review, SDK_PIN as SDK, Template,
+    Cubic, Draft, MAX_CUBE_BYTES, Review, SDK_PIN as SDK, Template,
     recipe::{MAX_PACK_BYTES, PackFile, Recipe},
     reference::Reference,
 };
@@ -17,7 +17,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | brushes <recipe.json> [--attach <pack.json>] | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | brushes <recipe.json> [--attach <pack.json>] | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
 
 fn main() -> ExitCode {
     match run() {
@@ -96,6 +96,27 @@ fn run() -> Result<()> {
                 (path.with_extension("brushes.json"), pack.source().map_err(|e| format!("Invalid brush pack. {e:?}"))?)
             };
             publish(&file, &data, false)?;
+            line(display(&file)?)
+        }
+        ["from-cube", path, "--id", id] => {
+            let draft = Draft::from_cube(id, &bounded(Path::new(path), MAX_CUBE_BYTES)?)?;
+            write_recipe(id, &draft.source()?)?;
+            line("Embedded 17³ RGB table with 16-bit channels. Resampling can change the look.")
+        }
+        ["lut", path, "--attach", _] | ["lut", path, "--detach"] => {
+            let path = Path::new(path);
+            let mut draft = Draft::read(&bounded(path, MAX_PACKAGE_BYTES)?)?;
+            let file = if let Some(input) = args.get(3) {
+                draft = draft.with_cube(&bounded(Path::new(input), MAX_CUBE_BYTES)?)?;
+                path.with_extension("with-lut.json")
+            } else {
+                draft.lut.take().ok_or("This recipe has no embedded color table.")?;
+                path.with_extension("without-lut.json")
+            };
+            publish(&file, &draft.source()?, false)?;
+            if draft.lut.is_some() {
+                line("Embedded 17³ RGB table with 16-bit channels. Resampling can change the look.")?;
+            }
             line(display(&file)?)
         }
         ["cube", path] => {

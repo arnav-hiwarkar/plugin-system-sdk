@@ -185,7 +185,7 @@ impl Studio {
                     });
                 }
             });
-            if ui.button("Open or fork…").on_hover_text("Open JSON source or give an existing package a new identity").clicked() {
+            if ui.button("Open or fork…").on_hover_text("Open JSON, make a Grade from a .cube look, or fork a package").clicked() {
                 match document::open() {
                     Ok(Some((draft, saved))) => self.request(ui.ctx(), Replace::Switch(draft, saved)),
                     Ok(None) => {}
@@ -238,6 +238,9 @@ impl Studio {
             TextKind::Source => "Recipe JSON",
         });
         ui.weak("Preview stays on the last applied draft.");
+        if matches!(editor.kind, TextKind::Source) && self.draft.lut.is_some() {
+            ui.weak("The embedded table stays attached. Detach it before changing operations.");
+        }
         egui::ScrollArea::both().id_salt("text").max_height(360.0).show(ui, |ui| {
             ui.add(egui::TextEdit::multiline(&mut editor.text).code_editor().desired_rows(15).desired_width(ui.available_width()).char_limit(65536));
         });
@@ -306,6 +309,37 @@ impl Studio {
         });
         ui.add_space(8.0);
         changed |= widgets::parameters(ui, &mut self.draft.settings);
+        if self.draft.settings.operation() == Reference::Grade {
+            ui.separator();
+            let embedded = self.draft.lut.is_some();
+            if embedded {
+                ui.label("Embedded look · 17³ RGB · 16 bits per channel");
+            }
+            ui.weak("Import resamples to 17³ and can change fine color detail. The look runs before the program.");
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(if embedded { "Replace .cube…" } else { "Attach .cube…" }).clicked() {
+                    match document::attach_cube(&self.draft) {
+                        Ok(Some(next)) => {
+                            self.draft = next;
+                            changed = true;
+                        }
+                        Ok(None) => {}
+                        Err(e) => self.notice = Some(Err(e)),
+                    }
+                }
+                if embedded && ui.button("Detach look").clicked() {
+                    self.draft.lut = None;
+                    changed = true;
+                }
+                if ui.button("Export grade as .cube…").on_hover_text("Bake all defaults, including the program and strength").clicked() {
+                    match document::export_cube(&self.draft) {
+                        Ok(Some(message)) => self.notice = Some(Ok(message)),
+                        Ok(None) => {}
+                        Err(e) => self.notice = Some(Err(e)),
+                    }
+                }
+            });
+        }
         if matches!(self.draft.settings.operation(), Reference::Portrait | Reference::Mend | Reference::Beacon) {
             ui.collapsing("Brush pack", |ui| {
                 changed |= crate::brushes::edit(ui, &mut self.draft, &mut self.view, &mut self.notice);
