@@ -59,14 +59,6 @@ fn normalized(blocks: &mut Vec<Block>, index: u8, bounds: &mut Option<[u8; 2]>) 
     push(blocks, clamp)
 }
 
-fn uses_source(blocks: &[Block]) -> bool {
-    let mut reads = [false; Block::LIMIT];
-    for (i, block) in blocks.iter().enumerate() {
-        reads[i] = block.op == Op::Source || block.inputs[..block.op.ports().len()].iter().any(|&slot| reads[usize::from(slot)]);
-    }
-    !blocks.is_empty() && reads[blocks.len() - 1]
-}
-
 impl Draft {
     /// Import from a canonical Craft recipe package or an editable JSON source. No reference or grant is retained.
     pub fn combine_bytes(&self, data: &[u8], mode: Combine) -> Result<Self, String> {
@@ -95,8 +87,11 @@ impl Draft {
         if mode != Combine::Replace && blocks.is_empty() {
             return Err("Use Replace to import the first program.".into());
         }
-        if mode == Combine::Then && !uses_source(&other) {
-            return Err("The next program must use its source in the final output.".into());
+        if mode == Combine::Then {
+            let live = Block::dependencies(&other, other.len() - 1)?;
+            if !other.iter().enumerate().any(|(i, b)| live & (1u32 << i) != 0 && b.op == Op::Source) {
+                return Err("The next program must use its source in the final output.".into());
+            }
         }
         let mut bounds = None;
         let first = blocks.len().saturating_sub(1) as u8;

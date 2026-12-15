@@ -319,7 +319,7 @@ impl Studio {
     fn properties(&mut self, ui: &mut Ui) -> bool {
         if let Some(workspace) = self.blocks.as_mut() {
             use crate::blocks::Action;
-            match workspace.show(ui, self.view.time as f32 / 64.0) {
+            match workspace.show(ui, self.view.time as f32 / 64.0, self.artifact.is_ok()) {
                 Action::Stay => {}
                 Action::Preview(draft) => {
                     self.draft = draft;
@@ -501,9 +501,14 @@ impl Studio {
             }
         }
         ui.separator();
-        ui.strong("Review · Off");
-        ui.label(artifact.permission);
-        ui.small(format!("SHA-256  {}", artifact.status.digest));
+        if let Some(name) = self.blocks.as_ref().and_then(crate::blocks::Workspace::inspecting) {
+            ui.strong(format!("Selected output · {name}"));
+            ui.weak("This sample follows a branch. Return to the full program before keeping changes or exporting.");
+        } else {
+            ui.strong("Review · Off");
+            ui.label(artifact.permission);
+            ui.small(format!("SHA-256  {}", artifact.status.digest));
+        }
         if self.editing() {
             ui.separator();
             widgets::guide(ui, operation);

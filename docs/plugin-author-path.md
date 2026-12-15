@@ -57,6 +57,17 @@ Grade, Mend and Portrait share RGB. Beacon, Formation and Drift share normalized
 
 In the SDK use `base.combine(&donor, Combine::Blend)?` or `base.combine_bytes(data, Combine::Then)?`. Choose `Combine::Replace` to replace the field. The CLI starts the new ID at version 1.0.0. The SDK and Studio keep the base identity until you edit it. Choose an ID you own. Duplicate names and control labels gain numbered suffixes. A numbered field with per-channel sliders needs manual JSON editing. The same limits of 32 blocks, 8 controls including at most 4 color pickers, and 64 KiB still apply. The extra normalization and blend blocks count toward those limits.
 
+### Extract part of a program
+
+In [Estuary](../examples/recipes/Estuary.json), the `tinted` block mixes two colors by brightness. Preview it in **Edit blocks** by selecting that row and checking **Preview selected block**. This evaluates the branch in the base operation, including its native settings. Select **Extract selected branch** to remove the unrelated blocks and controls, or uncheck the preview box to return to the full program. **Remove unused blocks** keeps only the path to the final result. Keep or cancel the edit as a unit.
+
+```text
+craft-ext extract Estuary.json --output tinted --id studio.example.tint
+craft-ext pack studio.example.tint.json
+```
+
+In Rust, `draft.branch("tinted")?` returns a new draft under the original ID. For a block editor, `Block::dependencies(&blocks, index)?` gives a 32-bit mask including the output itself. `Block::branch(&blocks, index)?` returns only those rows with reconnected inputs. The new output is last. The existing package resources and native settings remain attached.
+
 ### Draw a path or palette
 
 Use **Draw curve** in Studio or `craft-ext new formation --id studio.example.arch --curve` in the CLI. The SDK offers `Cubic { points: [[f32; 3]; 4] }`. Use `curve.apply(&draft)?` for a new draft, `curve.blocks(operation)?` for editable instructions and `curve.sample(t)` for a point. Supply finite unit coordinates. The four control points define a cubic Bézier. Six ordinary Mix instructions evaluate the curve. `Cubic::from_blocks` recognizes that structure when reopening a source or a package fork.

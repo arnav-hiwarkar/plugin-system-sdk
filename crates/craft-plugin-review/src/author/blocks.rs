@@ -106,6 +106,46 @@ impl Block {
         Self { name: name.into(), op, inputs: [0; 3], value: if op == Op::Slider { [0.5, 0.0, 1.0] } else { [0.0; 3] }, label: String::new() }
     }
 
+    /// Return a mask with bit i set for each required row i, including the chosen output.
+    pub fn dependencies(blocks: &[Self], output: usize) -> Result<u32, String> {
+        if output >= blocks.len() || blocks.len() > Self::LIMIT {
+            return Err("Choose an output in a program of 1 to 32 blocks.".into());
+        }
+        let mut active = 1u32 << output;
+        for i in (0..=output).rev() {
+            if active & (1u32 << i) == 0 {
+                continue;
+            }
+            let block = &blocks[i];
+            for &slot in &block.inputs[..block.op.ports().len()] {
+                if usize::from(slot) >= i {
+                    return Err(format!("Block {} needs an earlier input.", i + 1));
+                }
+                active |= 1u32 << slot;
+            }
+        }
+        Ok(active)
+    }
+
+    /// Copy a single branch, preserving order and reconnecting each port to its new index.
+    pub fn branch(blocks: &[Self], output: usize) -> Result<Vec<Self>, String> {
+        let active = Self::dependencies(blocks, output)?;
+        let mut result = Vec::with_capacity(active.count_ones() as usize);
+        let mut remap = [0u8; Self::LIMIT];
+        for (i, block) in blocks.iter().enumerate() {
+            if active & (1u32 << i) == 0 {
+                continue;
+            }
+            let mut copy = block.clone();
+            for slot in &mut copy.inputs[..copy.op.ports().len()] {
+                *slot = remap[usize::from(*slot)];
+            }
+            remap[i] = result.len() as u8;
+            result.push(copy);
+        }
+        Ok(result)
+    }
+
     fn line(&self, prior: &[Self]) -> Result<String, String> {
         if self.name.contains('=') || self.name.trim() != self.name {
             return Err("Choose a variable name without spaces or punctuation.".into());
@@ -168,6 +208,13 @@ impl Draft {
             blocks.push(block);
         }
         Ok(blocks)
+    }
+
+    /// Promote a named intermediate result to the final output and drop unrelated blocks and controls.
+    pub fn branch(&self, name: &str) -> Result<Self, String> {
+        let blocks = self.blocks()?;
+        let output = blocks.iter().position(|b| b.name == name).ok_or("Choose a block name from the source program.")?;
+        self.with_blocks(&Block::branch(&blocks, output)?)
     }
 
     /// Build an editable copy. A rejected change cannot mutate the current source.

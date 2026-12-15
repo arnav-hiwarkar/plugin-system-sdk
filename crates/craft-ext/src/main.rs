@@ -17,7 +17,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | brushes <recipe.json> [--attach <pack.json>] | combine <base.json> <--then|--blend|--replace> <source.json|package.craftplugin> --id <new-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | brushes <recipe.json> [--attach <pack.json>] | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace> <source.json|package.craftplugin> --id <new-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
 
 fn main() -> ExitCode {
     match run() {
@@ -97,6 +97,16 @@ fn run() -> Result<()> {
             };
             publish(&file, &data, false)?;
             line(display(&file)?)
+        }
+        ["extract", path, "--output", name, "--id", id] => {
+            let mut draft = Draft::read(&bounded(Path::new(path), MAX_PACKAGE_BYTES)?)?;
+            if draft.id == *id {
+                return Err("Choose a new ID for the extracted branch.".into());
+            }
+            draft.id = id.to_string();
+            draft.version = [1, 0, 0];
+            let next = draft.branch(name)?;
+            write_recipe(id, &next.source()?)
         }
         ["combine", base, flag, donor, "--id", id] => {
             let mode = match *flag {

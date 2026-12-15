@@ -15,6 +15,7 @@ pub struct Workspace {
     pad: Option<crate::curve::Pad>,
     selected: usize,
     dirty: bool,
+    solo: bool,
     error: Option<String>,
     import_error: Option<String>,
     programs: Option<Vec<Template>>,
@@ -30,6 +31,7 @@ impl Workspace {
             selected: blocks.len().saturating_sub(1),
             blocks,
             dirty: false,
+            solo: false,
             error: None,
             import_error: None,
             programs: None,
@@ -98,12 +100,49 @@ impl Workspace {
         self.selected = next;
     }
 
+    fn inspected(&self) -> Option<usize> {
+        (self.solo && self.selected < self.blocks.len()).then_some(self.selected)
+    }
+
+    pub fn inspecting(&self) -> Option<&str> {
+        self.inspected().map(|index| self.blocks[index].name.as_str())
+    }
+
+    fn branch_tools(&mut self, ui: &mut Ui) -> bool {
+        if self.blocks.is_empty() {
+            self.solo = false;
+            return false;
+        }
+        ui.checkbox(&mut self.solo, "Preview selected block").on_hover_text("Follow the selected output without changing the final program.");
+        let index = self.inspected().unwrap_or(self.blocks.len() - 1);
+        let Ok(active) = Block::dependencies(&self.blocks, index) else { return false };
+        let unused = self.blocks.len() - active.count_ones() as usize;
+        if unused == 0 {
+            return false;
+        }
+        let action = if self.solo { "Extract selected branch" } else { "Remove unused blocks" };
+        if ui
+            .button(format!("{action} · remove {unused}"))
+            .on_hover_text("Also removes controls outside the branch. Cancel restores all original blocks.")
+            .clicked()
+            && let Ok(branch) = Block::branch(&self.blocks, index)
+        {
+            self.blocks = branch;
+            self.selected = self.blocks.len() - 1;
+            self.solo = false;
+            return true;
+        }
+        false
+    }
+
     fn list(&mut self, ui: &mut Ui) {
         ui.label(format!("{} of {} blocks · last block is the output", self.blocks.len(), Block::LIMIT));
         if self.blocks.is_empty() {
             ui.weak("There is no custom program. Add the adapter input to start.");
             return;
         }
+        let output = self.inspected().unwrap_or(self.blocks.len() - 1);
+        let active = Block::dependencies(&self.blocks, output).unwrap_or(u32::MAX);
         egui::ScrollArea::vertical().id_salt("block-list").max_height(225.0).show(ui, |ui| {
             for (index, b) in self.blocks.iter().enumerate() {
                 let mut row = format!("{:02}   {}   ·   {}", index + 1, b.name, b.op.name());
@@ -111,8 +150,10 @@ impl Workspace {
                     row.push_str(if i == 0 { "  " } else { ", " });
                     row.push_str(&self.blocks[usize::from(r)].name);
                 }
-                if index + 1 == self.blocks.len() {
-                    row.push_str("  → output");
+                if index == output {
+                    row.push_str(if self.solo { "  → sample" } else { "  → output" });
+                } else if active & (1u32 << index) == 0 {
+                    row.push_str(if self.solo { "  · outside branch" } else { "  · unused" });
                 }
                 if ui.selectable_label(self.selected == index, row).clicked() {
                     self.selected = index;
@@ -238,6 +279,7 @@ impl Workspace {
         }
         self.list(ui);
         changed |= self.tools(ui);
+        changed |= self.branch_tools(ui);
         if !self.blocks.is_empty() {
             let (prior, tail) = self.blocks.split_at_mut(self.selected);
             let position = self.original.settings.operation() == Reference::Portrait;
@@ -247,7 +289,8 @@ impl Workspace {
         changed
     }
 
-    pub fn show(&mut self, ui: &mut Ui, time: f32) -> Action {
+    pub fn show(&mut self, ui: &mut Ui, time: f32, valid: bool) -> Action {
+        let inspected = self.inspected();
         let changed = if let Some(pad) = &mut self.pad {
             let changed = pad.show(ui, time);
             let to_blocks = ui.button("Continue in blocks").clicked();
@@ -270,10 +313,15 @@ impl Workspace {
         } else {
             self.edit_list(ui)
         };
-        if changed {
+        if changed || inspected != self.inspected() {
             self.import_error = None;
-            self.dirty = true;
-            match self.original.with_blocks(&self.blocks) {
+            self.dirty |= changed;
+            let preview = match self.inspected() {
+                Some(index) => Block::branch(&self.blocks, index).and_then(|branch| self.original.with_blocks(&branch)),
+                None if !self.dirty => Ok(self.original.clone()),
+                None => self.original.with_blocks(&self.blocks),
+            };
+            match preview {
                 Ok(draft) => {
                     self.error = None;
                     ui.ctx().request_repaint();
@@ -287,7 +335,11 @@ impl Workspace {
             ui.weak("Showing the last valid program.");
         }
         ui.horizontal(|ui| {
-            if ui.add_enabled(self.dirty && self.error.is_none(), egui::Button::new("Keep program")).clicked() {
+            if ui
+                .add_enabled(valid && self.dirty && self.error.is_none() && !self.solo, egui::Button::new("Keep program"))
+                .on_disabled_hover_text("Return to the full program and resolve any errors before keeping edits.")
+                .clicked()
+            {
                 Action::Accept
             } else if ui.button("Cancel").clicked() {
                 Action::Cancel
