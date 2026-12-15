@@ -14,6 +14,7 @@ pub enum Settings {
     Beacon { search: usize, threshold: f32, radius: f32, intensity: f32, color: [f32; 3], streak: f32, angle_degrees: f32, ring: f32 },
     Dialogue { hold_windows: usize, confirm_windows: usize, margin_db: f32 },
     Grade { contrast: f32, saturation: f32, strength: f32 },
+    Mend { reach: usize, texture: f32, strength: f32 },
     Portrait { radius: usize, detail_gain: f32, tone_gain: f32 },
 }
 
@@ -23,6 +24,7 @@ impl Settings {
             Self::Beacon { .. } => Reference::Beacon,
             Self::Dialogue { .. } => Reference::Dialogue,
             Self::Grade { .. } => Reference::Grade,
+            Self::Mend { .. } => Reference::Mend,
             Self::Portrait { .. } => Reference::Portrait,
         }
     }
@@ -35,6 +37,7 @@ impl Reference {
             Self::Beacon => include_bytes!("../../../examples/reference/Beacon.craftplugin"),
             Self::Dialogue => include_bytes!("../../../examples/reference/Dialogue.craftplugin"),
             Self::Grade => include_bytes!("../../../examples/reference/Grade.craftplugin"),
+            Self::Mend => include_bytes!("../../../examples/reference/Mend.craftplugin"),
             Self::Portrait => include_bytes!("../../../examples/reference/Portrait.craftplugin"),
         }
     }
@@ -53,6 +56,7 @@ impl Reference {
             },
             Self::Dialogue => Settings::Dialogue { hold_windows: 5, confirm_windows: 3, margin_db: 1.7609125 },
             Self::Grade => Settings::Grade { contrast: 1.12, saturation: 0.8, strength: 1.0 },
+            Self::Mend => Settings::Mend { reach: 32, texture: 0.25, strength: 1.0 },
             Self::Portrait => Settings::Portrait { radius: 3, detail_gain: 0.4, tone_gain: 1.0 },
         }
     }
@@ -62,6 +66,7 @@ impl Reference {
             Self::Beacon => "Read the selected layer to preview a light. Apply adds one editable effect.",
             Self::Dialogue => "Analyze two camera microphones. Apply changes video cuts only. Master audio stays unchanged.",
             Self::Grade => "Preview an RGB color transform. Apply changes color on this target only.",
+            Self::Mend => "Read the selected layer and mask. Use only selected, unpainted donors. Apply adds a separate repair layer.",
             Self::Portrait => "Read the selected layer pixels and mask. Apply changes color inside the mask and preserves opacity.",
         }
     }
@@ -80,12 +85,16 @@ impl Capabilities {
     pub const ALL: Self = Self { field_v1: true, sliders: true, mask_paint: true, pressure: true };
 
     fn negotiate(self, package: &crate::ReviewedPackage) -> Result<Self, String> {
-        let crate::ReviewedPackage::Recipe { recipe, .. } = package else { return Ok(Self::default()) };
+        let repair = matches!(package.settings(), Some(Settings::Mend { .. }));
+        let recipe = match package {
+            crate::ReviewedPackage::Recipe { recipe, .. } => Some(recipe),
+            _ => None,
+        };
         let required = Self {
-            field_v1: recipe.field.is_some(),
-            sliders: !recipe.sliders.is_empty(),
-            mask_paint: recipe.brushes.is_some(),
-            pressure: recipe.brushes.as_ref().is_some_and(|b| b.uses_pressure()),
+            field_v1: recipe.is_some_and(|r| r.field.is_some()),
+            sliders: recipe.is_some_and(|r| !r.sliders.is_empty()),
+            mask_paint: repair || recipe.is_some_and(|r| r.brushes.is_some()),
+            pressure: recipe.and_then(|r| r.brushes.as_ref()).is_some_and(|b| b.uses_pressure()),
         };
         if required.field_v1 && !self.field_v1 {
             return Err("This adapter lacks vector fields v1.".into());
@@ -146,7 +155,7 @@ impl<T> Drop for Grant<T> {
     }
 }
 
-/// The only optional resources a Portrait recipe can provide.
+/// The only optional resources a masked pixel recipe can provide.
 pub struct PortraitResources<'a> {
     pub field: Option<&'a craft_field::Field>,
     pub brushes: Option<craft_brush_pack::Pack>,
@@ -265,8 +274,8 @@ impl<T: PartialEq> Grant<T> {
     }
 
     pub fn portrait<'a>(&self, review: &'a Review, current: &T) -> Result<PortraitResources<'a>, String> {
-        if !matches!(self.check(review, current)?, Settings::Portrait { .. }) {
-            return Err("Choose a Portrait package.".into());
+        if !matches!(self.check(review, current)?, Settings::Portrait { .. } | Settings::Mend { .. }) {
+            return Err("Choose a Portrait or Mend package.".into());
         }
         let mut resources = PortraitResources { field: None, brushes: None };
         if let Some(crate::ReviewedPackage::Recipe { recipe, .. }) = review.0.as_ref().map(|i| &i.package) {

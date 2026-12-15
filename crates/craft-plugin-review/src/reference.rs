@@ -11,6 +11,7 @@ pub enum Reference {
     Beacon,
     Dialogue,
     Portrait,
+    Mend,
     Grade,
 }
 
@@ -69,6 +70,7 @@ impl Reference {
             Self::Beacon => "Beacon",
             Self::Dialogue => "Dialogue",
             Self::Portrait => "Portrait",
+            Self::Mend => "Mend",
             Self::Grade => "Grade",
         }
     }
@@ -78,6 +80,7 @@ impl Reference {
             Self::Beacon => "com.artcraft.beacon",
             Self::Dialogue => "com.artcraft.dialogue",
             Self::Portrait => "com.artcraft.portrait",
+            Self::Mend => "com.artcraft.mend",
             Self::Grade => "com.artcraft.grade",
         }
     }
@@ -86,7 +89,7 @@ impl Reference {
         match self {
             Self::Beacon => "effectcraft",
             Self::Dialogue => "filmcraft",
-            Self::Portrait => "photocraft",
+            Self::Portrait | Self::Mend => "photocraft",
             Self::Grade => "RGB grade adapter",
         }
     }

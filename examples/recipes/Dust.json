@@ -1,0 +1,53 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.dust",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    5
+  ],
+  "settings": {
+    "Mend": {
+      "reach": 16,
+      "texture": 0.15,
+      "strength": 1
+    }
+  },
+  "brushes": {
+    "format": 1,
+    "name": "Scan repair",
+    "requires": [
+      "mask.paint",
+      "input.pressure"
+    ],
+    "brushes": [
+      {
+        "name": "dust-speck",
+        "radius": 4,
+        "hardness": 0.85,
+        "spacing": 0.15,
+        "flow": 1,
+        "pressure_size": 0.6,
+        "pressure_flow": 0
+      },
+      {
+        "name": "hairline",
+        "radius": 1.5,
+        "hardness": 0.9,
+        "spacing": 0.2,
+        "flow": 1,
+        "pressure_size": 0.1,
+        "pressure_flow": 0
+      }
+    ]
+  },
+  "program": [
+    "donor = source",
+    "lift = slider 0 -0.1 0.1 Donor lift",
+    "output = add donor lift"
+  ]
+}

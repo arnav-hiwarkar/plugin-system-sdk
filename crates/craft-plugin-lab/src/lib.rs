@@ -4,7 +4,7 @@ pub mod beacon;
 pub mod dialogue;
 #[cfg(feature = "lab")]
 pub mod grade;
-#[cfg(feature = "lab")]
+#[cfg(feature = "portrait")]
 pub mod mend;
 #[cfg(feature = "portrait")]
 pub mod portrait;

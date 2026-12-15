@@ -14,7 +14,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext new <beacon|portrait|dialogue|grade> --id <owned-id> [--controls] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <beacon|dialogue|portrait|grade> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext new <beacon|portrait|dialogue|grade|mend> --id <owned-id> [--controls] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <beacon|dialogue|portrait|grade> | inspect <artifact>";
 
 fn main() -> ExitCode {
     match run() {
@@ -43,6 +43,7 @@ fn run() -> Result<()> {
         ["new", name, "--id", id, "--controls"] => {
             let (entry, _) = operation(name)?;
             let template = match entry {
+                Reference::Mend => include_str!("../../../examples/recipes/Dust.json"),
                 Reference::Grade => include_str!("../../../examples/recipes/Harbor.json"),
                 Reference::Beacon => include_str!("../../../examples/recipes/Pendulum.json"),
                 Reference::Dialogue => include_str!("../../../examples/recipes/Crosstalk.json"),
@@ -151,6 +152,7 @@ fn sync_dir(dir: &Path) -> Result<()> {
 
 fn operation(name: &str) -> Result<(Reference, &'static str)> {
     Ok(match name {
+        "mend" => (Reference::Mend, "Mend.craftplugin"),
         "grade" => (Reference::Grade, "Grade.craftplugin"),
         "beacon" => (Reference::Beacon, "Beacon.craftplugin"),
         "dialogue" => (Reference::Dialogue, "Dialogue.craftplugin"),

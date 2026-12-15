@@ -5,7 +5,7 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 4];
+pub const API: [u16; 2] = [1, 5];
 pub use craft_brush_pack::PackFile;
 pub use craft_field::{Field, Node, grade::Grade};
 
@@ -73,6 +73,9 @@ impl Recipe {
         if major != API[0] || minor > API[1] {
             return Err(format!("Recipe requires API {major}.{minor}. This kit supports {}.{}.", API[0], API[1]));
         }
+        if minor < 5 && matches!(self.settings, Settings::Mend { .. }) {
+            return Err("Selected donor repair requires recipe API 1.5.".into());
+        }
         if minor < 4 && matches!(self.settings, Settings::Grade { .. }) {
             return Err("Color grades require recipe API 1.4.".into());
         }
@@ -87,8 +90,8 @@ impl Recipe {
             field.validate()?;
         }
         if let Some(brushes) = &self.brushes {
-            if minor < 1 || !matches!(self.settings, Settings::Portrait { .. }) {
-                return Err("Brush packs require the Portrait adapter and recipe API 1.1 or newer.".into());
+            if minor < 1 || !matches!(self.settings, Settings::Portrait { .. } | Settings::Mend { .. }) {
+                return Err("Brush packs require Portrait or Mend.".into());
             }
             brushes.bind(&craft_brush_pack::KNOWN_CAPABILITIES).map_err(|e| format!("Invalid brush pack. {e:?}"))?;
         }
@@ -115,6 +118,7 @@ impl Settings {
             Settings::Dialogue { hold_windows, confirm_windows, margin_db } => {
                 (5..=100).contains(&hold_windows) && (1..=hold_windows).contains(&confirm_windows) && (0.0..=24.0).contains(&margin_db)
             }
+            Settings::Mend { reach, texture, strength } => (1..=128).contains(&reach) && unit(texture) && unit(strength),
             Settings::Grade { contrast, saturation, strength } => unit(strength) && [contrast, saturation].iter().all(|v| (0.0..=2.0).contains(v)),
             Settings::Portrait { radius, detail_gain, tone_gain } => {
                 (1..=8).contains(&radius) && (0.0..=2.0).contains(&detail_gain) && (0.0..=2.0).contains(&tone_gain)
