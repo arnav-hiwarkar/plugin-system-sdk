@@ -158,6 +158,7 @@ pub struct Offer {
     pub permission: &'static str,
     pub required: Capabilities,
     pub field: Option<crate::recipe::FieldInfo>,
+    summary: Option<String>,
     pub settings: Settings,
     pub controls: Vec<crate::Control>,
     pub colors: Vec<crate::ColorControl>,
@@ -166,10 +167,13 @@ pub struct Offer {
 
 impl Offer {
     /// Describe the actual field workload before Enable. A Grade samples a fixed lattice, independently of the target size.
-    pub fn field_summary(&self) -> Option<String> {
-        let info = self.field?;
+    pub fn field_summary(&self) -> Option<&str> {
+        self.summary.as_deref()
+    }
+
+    fn describe(settings: Settings, info: crate::recipe::FieldInfo) -> String {
         let mut message = format!("Field v{} · {} blocks · {} work units per sample", info.version, info.nodes, info.work_per_sample);
-        match self.settings {
+        match settings {
             Settings::Portrait { .. } => {
                 let limit = info.max_samples.min(craft_brush_pack::MAX_MASK_PIXELS);
                 message.push_str(&format!(" · selection bounds up to {limit} pixels"));
@@ -177,7 +181,7 @@ impl Offer {
             Settings::Grade { .. } => message.push_str(" · 4913 RGB samples"),
             _ => {}
         }
-        Some(message)
+        message
     }
 
     /// Invocation values always contain scalars first, then complete RGB triples.
@@ -284,7 +288,18 @@ impl Review {
             }
             _ => (Vec::new(), Vec::new(), None),
         };
-        Ok(Offer { field, controls, colors, required, status: import.status(), permission, settings, import: Arc::downgrade(&import.identity) })
+        let summary = field.map(|info| Offer::describe(settings, info));
+        Ok(Offer {
+            field,
+            summary,
+            controls,
+            colors,
+            required,
+            status: import.status(),
+            permission,
+            settings,
+            import: Arc::downgrade(&import.identity),
+        })
     }
 
     /// Call from explicit consent only. A receipt comparison alone never takes this step.

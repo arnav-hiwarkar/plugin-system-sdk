@@ -221,7 +221,7 @@ fn inspect(path: &Path) -> Result<()> {
         let mut controls = String::new();
         if let Some(summary) = offer.field_summary() {
             controls.push('\n');
-            controls.push_str(&summary);
+            controls.push_str(summary);
         }
         for control in &offer.controls {
             use std::fmt::Write;

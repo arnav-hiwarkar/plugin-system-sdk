@@ -31,7 +31,7 @@ impl Artifact {
             source,
             package,
             status,
-            field: offer.field_summary(),
+            field: offer.field_summary().map(str::to_owned),
             controls: offer.controls,
             colors: offer.colors,
             permission: offer.permission,
