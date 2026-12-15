@@ -1,0 +1,282 @@
+//! Data-only brush packs: a versioned JSON file of procedural round brushes that any app can load,
+//! check against the capabilities it offers, and paint into an 8-bit mask as ordered dabs.
+
+use serde::Deserialize;
+
+/// The only pack format this crate reads.
+pub const FORMAT: u32 = 1;
+/// Largest pack file accepted, in bytes.
+pub const MAX_PACK_BYTES: usize = 16 * 1024;
+/// Most brushes in one pack.
+pub const MAX_BRUSHES: usize = 16;
+/// Most points in one stroke.
+pub const MAX_POINTS: usize = 256;
+/// Most dabs one stroke may produce.
+pub const MAX_DABS: usize = 4096;
+/// Largest mask side, in pixels.
+pub const MAX_MASK_SIDE: usize = 512;
+/// Capabilities a pack may name in `requires`.
+pub const KNOWN_CAPABILITIES: [&str; 2] = ["mask.paint", "input.pressure"];
+
+/// Why a pack, mask or stroke was refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    TooLarge,
+    Malformed(String),
+    Format(u32),
+    Bounds(&'static str),
+    DuplicateBrush(String),
+    UnknownCapability(String),
+    UnsupportedCapability(String),
+    UndeclaredPressure(String),
+    NoSuchBrush(String),
+    Stroke(&'static str),
+    TooManyDabs,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PackFile {
+    format: u32,
+    name: String,
+    requires: Vec<String>,
+    brushes: Vec<Brush>,
+}
+
+/// One procedural round brush. Pressure scales size and flow towards zero by the given amounts.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Brush {
+    pub name: String,
+    pub radius: f32,
+    pub hardness: f32,
+    pub spacing: f32,
+    pub flow: f32,
+    pub pressure_size: f32,
+    pub pressure_flow: f32,
+}
+
+/// A validated pack.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pack {
+    pub name: String,
+    pub requires: Vec<String>,
+    pub brushes: Vec<Brush>,
+}
+
+/// One input sample: position in mask pixels and pressure in `0..=1`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StrokePoint {
+    pub x: f32,
+    pub y: f32,
+    pub pressure: f32,
+}
+
+/// One stamp of a brush, in stroke order.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Dab {
+    pub x: f32,
+    pub y: f32,
+    pub radius: f32,
+    pub flow: f32,
+}
+
+/// An 8-bit coverage mask, row-major.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mask {
+    width: usize,
+    height: usize,
+    data: Vec<u8>,
+}
+
+fn in_range(v: f32, lo: f32, hi: f32) -> bool {
+    v.is_finite() && (lo..=hi).contains(&v)
+}
+
+fn name_ok(name: &str) -> bool {
+    (1..=48).contains(&name.chars().count()) && !name.chars().any(char::is_control)
+}
+
+impl Pack {
+    /// Parses and validates a pack, refusing any capability the host does not offer.
+    pub fn load(json: &str, host: &[&str]) -> Result<Pack, Refusal> {
+        if json.len() > MAX_PACK_BYTES {
+            return Err(Refusal::TooLarge);
+        }
+        let file: PackFile = serde_json::from_str(json).map_err(|e| Refusal::Malformed(e.to_string()))?;
+        if file.format != FORMAT {
+            return Err(Refusal::Format(file.format));
+        }
+        if !name_ok(&file.name) {
+            return Err(Refusal::Bounds("pack name"));
+        }
+        for cap in &file.requires {
+            if !KNOWN_CAPABILITIES.contains(&cap.as_str()) {
+                return Err(Refusal::UnknownCapability(cap.clone()));
+            }
+            if !host.contains(&cap.as_str()) {
+                return Err(Refusal::UnsupportedCapability(cap.clone()));
+            }
+        }
+        if !file.requires.iter().any(|c| c == "mask.paint") {
+            return Err(Refusal::Bounds("requires mask.paint"));
+        }
+        if !(1..=MAX_BRUSHES).contains(&file.brushes.len()) {
+            return Err(Refusal::Bounds("brush count"));
+        }
+        let pressure = file.requires.iter().any(|c| c == "input.pressure");
+        for (i, b) in file.brushes.iter().enumerate() {
+            if !name_ok(&b.name) {
+                return Err(Refusal::Bounds("brush name"));
+            }
+            if file.brushes[..i].iter().any(|o| o.name == b.name) {
+                return Err(Refusal::DuplicateBrush(b.name.clone()));
+            }
+            if !in_range(b.radius, 0.5, 64.0) {
+                return Err(Refusal::Bounds("radius"));
+            }
+            if !in_range(b.hardness, 0.0, 1.0) || !in_range(b.flow, 0.0, 1.0) {
+                return Err(Refusal::Bounds("hardness or flow"));
+            }
+            if !in_range(b.spacing, 0.05, 2.0) {
+                return Err(Refusal::Bounds("spacing"));
+            }
+            if !in_range(b.pressure_size, 0.0, 1.0) || !in_range(b.pressure_flow, 0.0, 1.0) {
+                return Err(Refusal::Bounds("pressure"));
+            }
+            if !pressure && (b.pressure_size > 0.0 || b.pressure_flow > 0.0) {
+                return Err(Refusal::UndeclaredPressure(b.name.clone()));
+            }
+        }
+        Ok(Pack { name: file.name, requires: file.requires, brushes: file.brushes })
+    }
+
+    /// Finds a brush by name.
+    pub fn brush(&self, name: &str) -> Result<&Brush, Refusal> {
+        self.brushes.iter().find(|b| b.name == name).ok_or_else(|| Refusal::NoSuchBrush(name.to_owned()))
+    }
+}
+
+impl Brush {
+    fn dab_at(&self, x: f32, y: f32, pressure: f32) -> Dab {
+        let lack = 1.0 - pressure;
+        Dab { x, y, radius: (self.radius * (1.0 - self.pressure_size * lack)).max(0.5), flow: self.flow * (1.0 - self.pressure_flow * lack) }
+    }
+
+    /// Places dabs along a stroke in order, spaced by `spacing` times the current radius.
+    pub fn dabs(&self, stroke: &[StrokePoint]) -> Result<Vec<Dab>, Refusal> {
+        if !(1..=MAX_POINTS).contains(&stroke.len()) {
+            return Err(Refusal::Stroke("point count"));
+        }
+        let limit = MAX_MASK_SIDE as f32 * 2.0;
+        if stroke.iter().any(|p| !in_range(p.x, -limit, limit) || !in_range(p.y, -limit, limit)) {
+            return Err(Refusal::Stroke("position"));
+        }
+        if stroke.iter().any(|p| !in_range(p.pressure, 0.0, 1.0)) {
+            return Err(Refusal::Stroke("pressure"));
+        }
+        let first = stroke[0];
+        let mut out = vec![self.dab_at(first.x, first.y, first.pressure)];
+        let mut next = self.step(&out[0]);
+        for pair in stroke.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let length = (b.x - a.x).hypot(b.y - a.y);
+            if length <= 0.0 {
+                continue;
+            }
+            while next <= length {
+                let t = next / length;
+                let dab = self.dab_at(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.pressure + (b.pressure - a.pressure) * t);
+                if out.len() == MAX_DABS {
+                    return Err(Refusal::TooManyDabs);
+                }
+                next += self.step(&dab);
+                out.push(dab);
+            }
+            next -= length;
+        }
+        Ok(out)
+    }
+
+    fn step(&self, dab: &Dab) -> f32 {
+        (self.spacing * dab.radius).max(0.25)
+    }
+
+    /// Paints a stroke into the mask and returns how many dabs were stamped.
+    pub fn paint(&self, mask: &mut Mask, stroke: &[StrokePoint]) -> Result<usize, Refusal> {
+        let dabs = self.dabs(stroke)?;
+        for dab in &dabs {
+            mask.stamp(dab, self.hardness);
+        }
+        Ok(dabs.len())
+    }
+}
+
+impl Mask {
+    /// A clear mask; each side must be `1..=MAX_MASK_SIDE`.
+    pub fn new(width: usize, height: usize) -> Result<Mask, Refusal> {
+        if !(1..=MAX_MASK_SIDE).contains(&width) || !(1..=MAX_MASK_SIDE).contains(&height) {
+            return Err(Refusal::Bounds("mask size"));
+        }
+        Ok(Mask { width, height, data: vec![0; width * height] })
+    }
+
+    pub fn width(&self) -> usize {
+        self.width
+    }
+
+    pub fn height(&self) -> usize {
+        self.height
+    }
+
+    pub fn data(&self) -> &[u8] {
+        &self.data
+    }
+
+    fn stamp(&mut self, dab: &Dab, hardness: f32) {
+        let x0 = (dab.x - dab.radius).floor().max(0.0) as usize;
+        let y0 = (dab.y - dab.radius).floor().max(0.0) as usize;
+        let x1 = ((dab.x + dab.radius).ceil().max(0.0) as usize).min(self.width);
+        let y1 = ((dab.y + dab.radius).ceil().max(0.0) as usize).min(self.height);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let d = (x as f32 + 0.5 - dab.x).hypot(y as f32 + 0.5 - dab.y) / dab.radius;
+                let cover = if d >= 1.0 {
+                    0.0
+                } else if d <= hardness {
+                    1.0
+                } else {
+                    (1.0 - d) / (1.0 - hardness)
+                };
+                let cell = &mut self.data[y * self.width + x];
+                let add = (f32::from(255 - *cell) * cover * dab.flow).round() as u8;
+                *cell = cell.saturating_add(add);
+            }
+        }
+    }
+}
+
+/// The example pack shipped with this crate.
+pub const EXAMPLE_PACK: &str = include_str!("../examples/retouch-brushes.json");
+
+/// Loads the example pack, paints a pressure ramp with each brush, and reports the result.
+pub fn demo() -> String {
+    let pack = match Pack::load(EXAMPLE_PACK, &KNOWN_CAPABILITIES) {
+        Ok(pack) => pack,
+        Err(e) => return format!("brush pack refused: {e:?}"),
+    };
+    let stroke: Vec<StrokePoint> = (0..=8).map(|i| StrokePoint { x: 4.0 + i as f32 * 3.0, y: 16.0, pressure: i as f32 / 8.0 }).collect();
+    let mut lines = vec![format!("pack '{}' with {} brushes", pack.name, pack.brushes.len())];
+    for brush in &pack.brushes {
+        let result = Mask::new(32, 32).and_then(|mut mask| {
+            let dabs = brush.paint(&mut mask, &stroke)?;
+            let covered = mask.data().iter().filter(|&&v| v > 0).count();
+            let peak = mask.data().iter().copied().max().unwrap_or(0);
+            Ok(format!("{}: {dabs} dabs, {covered} px covered, peak {peak}", brush.name))
+        });
+        lines.push(result.unwrap_or_else(|e| format!("{}: refused {e:?}", brush.name)));
+    }
+    let refused = Pack::load(EXAMPLE_PACK, &["mask.paint"]);
+    lines.push(format!("host without pressure: {refused:?}"));
+    lines.join("\n")
+}

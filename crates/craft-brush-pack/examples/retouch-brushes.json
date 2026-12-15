@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "name": "Retouch basics",
+  "requires": ["mask.paint", "input.pressure"],
+  "brushes": [
+    {
+      "name": "soft-airbrush",
+      "radius": 6.0,
+      "hardness": 0.1,
+      "spacing": 0.25,
+      "flow": 0.35,
+      "pressure_size": 0.2,
+      "pressure_flow": 1.0
+    },
+    {
+      "name": "hard-liner",
+      "radius": 2.5,
+      "hardness": 0.85,
+      "spacing": 0.15,
+      "flow": 1.0,
+      "pressure_size": 0.8,
+      "pressure_flow": 0.0
+    }
+  ]
+}
