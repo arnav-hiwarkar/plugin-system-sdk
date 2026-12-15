@@ -7,6 +7,7 @@
 //! from particles to the field. Results are bit-identical for one build on one platform; `sin` and
 //! `cos` come from the platform maths library, so other platforms may differ in the last bits.
 
+pub mod player;
 use std::f32::consts::TAU;
 
 const MAX_PARTICLES: usize = 4096;
@@ -78,7 +79,8 @@ impl Swarm {
 
     fn reset(&mut self) {
         let mut rng = self.seed ^ 0xA5A5_A5A5_A5A5_A5A5;
-        self.particles = (0..self.count).map(|_| Particle { position: [unit(&mut rng), unit(&mut rng)], velocity: [0.0; 2] }).collect();
+        self.particles.clear();
+        self.particles.extend((0..self.count).map(|_| Particle { position: [unit(&mut rng), unit(&mut rng)], velocity: [0.0; 2] }));
         self.step = 0;
     }
 

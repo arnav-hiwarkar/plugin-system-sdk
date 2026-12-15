@@ -17,7 +17,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext new <beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | brushes <recipe.json> [--attach <pack.json>] | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | brushes <recipe.json> [--attach <pack.json>] | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
 
 fn main() -> ExitCode {
     match run() {
@@ -124,6 +124,7 @@ fn operation(name: &str) -> Result<(Reference, &'static str)> {
         "mend" => (Reference::Mend, "Mend.craftplugin"),
         "formation" => (Reference::Formation, "Formation.craftplugin"),
         "pulse" => (Reference::Pulse, "Pulse.craftplugin"),
+        "drift" => (Reference::Drift, "Drift.craftplugin"),
         "grade" => (Reference::Grade, "Grade.craftplugin"),
         "beacon" => (Reference::Beacon, "Beacon.craftplugin"),
         "dialogue" => (Reference::Dialogue, "Dialogue.craftplugin"),

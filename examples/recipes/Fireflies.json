@@ -1,0 +1,46 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.fireflies",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    8
+  ],
+  "settings": {
+    "Drift": {
+      "seed": 917,
+      "count": 512,
+      "speed": 0.18,
+      "drag": 7,
+      "seconds": 5,
+      "size": 4.5,
+      "intensity": 2.4,
+      "color": [
+        1,
+        0.68,
+        0.22
+      ]
+    }
+  },
+  "program": [
+    "t = source",
+    "cycles = slider 3 0.5 8 Pulse cycles",
+    "tau = value 6.2831855",
+    "phase = mul t cycles",
+    "angle = mul phase tau",
+    "wave = sin angle",
+    "amount = slider 0.8 0 1 Pulse depth",
+    "change = mul wave amount",
+    "depth = vector 0 0.3 0.4",
+    "offset = mul depth change",
+    "base = vector 0 0.7 0.6",
+    "light = add base offset",
+    "first = vector 1 0 0",
+    "time = mul first t",
+    "result = add light time"
+  ]
+}

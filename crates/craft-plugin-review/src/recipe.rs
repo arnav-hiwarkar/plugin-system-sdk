@@ -5,10 +5,11 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 7];
+pub const API: [u16; 2] = [1, 8];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, PackFile};
 pub use craft_field::{
     Field, Node,
+    drift::Drift,
     formation::{Formation, Instance, Solid},
     grade::Grade,
 };
@@ -77,6 +78,9 @@ impl Recipe {
         if major != API[0] || minor > API[1] {
             return Err(format!("Recipe requires API {major}.{minor}. This kit supports {}.{}.", API[0], API[1]));
         }
+        if minor < 8 && matches!(self.settings, Settings::Drift(_)) {
+            return Err("Drift requires recipe API 1.8.".into());
+        }
         if minor < 7 && matches!(self.settings, Settings::Pulse { .. }) {
             return Err("Exposure correction requires recipe API 1.7.".into());
         }
@@ -133,6 +137,7 @@ impl Settings {
             Settings::Pulse { radius, max_stops, cut, strength } => {
                 (1..=12).contains(&radius) && (0.01..=1.5).contains(&max_stops) && (0.05..=2.0).contains(&cut) && unit(strength)
             }
+            Settings::Drift(drift) => return drift.validate().map_err(str::to_owned),
             Settings::Grade { contrast, saturation, strength } => unit(strength) && [contrast, saturation].iter().all(|v| (0.0..=2.0).contains(v)),
             Settings::Portrait { radius, detail_gain, tone_gain } => {
                 (1..=8).contains(&radius) && (0.0..=2.0).contains(&detail_gain) && (0.0..=2.0).contains(&tone_gain)

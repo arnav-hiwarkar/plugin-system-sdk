@@ -7,8 +7,16 @@ use craft_plugin_review::{
 };
 use eframe::egui::{self, Color32, Rect, TextureHandle, Ui, pos2, vec2};
 
-pub const OPERATIONS: [Reference; 7] =
-    [Reference::Pulse, Reference::Formation, Reference::Grade, Reference::Portrait, Reference::Beacon, Reference::Dialogue, Reference::Mend];
+pub const OPERATIONS: [Reference; 8] = [
+    Reference::Drift,
+    Reference::Pulse,
+    Reference::Formation,
+    Reference::Grade,
+    Reference::Portrait,
+    Reference::Beacon,
+    Reference::Dialogue,
+    Reference::Mend,
+];
 
 pub fn parameters(ui: &mut Ui, settings: &mut Settings) -> bool {
     let mut changed = false;
@@ -23,6 +31,19 @@ pub fn parameters(ui: &mut Ui, settings: &mut Settings) -> bool {
             slider!("Limit in stops", max_stops, 0.01..=1.5);
             slider!("Cut threshold", cut, 0.05..=2.0);
             slider!("Strength", strength, 0.0..=1.0);
+        }
+        Settings::Drift(p) => {
+            slider!("Seed", &mut p.seed, 0..=65535);
+            slider!("Particles", &mut p.count, 1..=2048);
+            slider!("Flow speed", &mut p.speed, 0.0..=1.0);
+            slider!("Drag", &mut p.drag, 0.0..=20.0);
+            slider!("Seconds", &mut p.seconds, 0.0..=8.0);
+            slider!("Radius px", &mut p.size, 0.0..=24.0);
+            slider!("Intensity", &mut p.intensity, 0.0..=8.0);
+            ui.horizontal(|ui| {
+                changed |= ui.color_edit_button_rgb(&mut p.color).changed();
+                ui.label("Particle tint");
+            });
         }
         Settings::Formation(layout) => {
             egui::ComboBox::from_label("Shape").selected_text(format!("{:?}", layout.shape)).show_ui(ui, |ui| {
@@ -88,7 +109,7 @@ pub fn sample_settings(ui: &mut Ui, view: &mut View, operation: Reference, brush
     if operation == Reference::Formation {
         changed |= ui.add(egui::Slider::new(&mut view.orbit, -180.0..=180.0).text("Orbit view °")).changed();
     }
-    if operation == Reference::Beacon {
+    if matches!(operation, Reference::Beacon | Reference::Drift) {
         changed |= ui.add(egui::Slider::new(&mut view.time, 0..=64).text("Motion sample")).changed();
     }
     if operation == Reference::Portrait {
@@ -110,6 +131,7 @@ pub fn sample_settings(ui: &mut Ui, view: &mut View, operation: Reference, brush
 pub fn guide(ui: &mut Ui, operation: Reference) {
     ui.label(match operation {
         Reference::Pulse => "Source is brightness, relative correction size and time. Return lift weight, lowering weight and a gate.",
+        Reference::Drift => "Source repeats time. Return age, size and intensity multipliers.",
         Reference::Formation => "Source repeats the instance fraction. Return normalized x, y and depth.",
         Reference::Grade => "Source is RGB after contrast and saturation. Output supplies table RGB.",
         Reference::Portrait => "Source is RGB after retouch. Position gives centered x and y coordinates and zero depth.",

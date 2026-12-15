@@ -42,6 +42,7 @@ impl Draft {
             Reference::Mend => include_bytes!("../../../examples/recipes/Dust.json").as_slice(),
             Reference::Formation => include_bytes!("../../../examples/recipes/Helix.json").as_slice(),
             Reference::Pulse => include_bytes!("../../../examples/recipes/Lantern.json").as_slice(),
+            Reference::Drift => include_bytes!("../../../examples/recipes/Fireflies.json").as_slice(),
             Reference::Grade => include_bytes!("../../../examples/recipes/Harbor.json").as_slice(),
             Reference::Beacon => include_bytes!("../../../examples/recipes/Pendulum.json").as_slice(),
             Reference::Dialogue => include_bytes!("../../../examples/recipes/Crosstalk.json").as_slice(),

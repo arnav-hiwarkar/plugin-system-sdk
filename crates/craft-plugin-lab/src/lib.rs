@@ -12,7 +12,7 @@ pub mod portrait;
 pub mod pulse;
 #[cfg(feature = "scene")]
 pub mod scene;
-#[cfg(feature = "lab")]
+#[cfg(feature = "swarm")]
 pub mod swarm;
 #[cfg(feature = "lab")]
 pub mod temporal;

@@ -11,9 +11,10 @@ workspace = true
 
 [features]
 default = ["lab"]
+swarm = []
 scene = []
 pulse = []
-lab = ["pulse","scene", "beacon", "dialogue", "portrait", "dep:craft-glow-host"]
+lab = ["swarm", "pulse", "scene", "beacon", "dialogue", "portrait", "dep:craft-glow-host"]
 beacon = []
 dialogue = []
 portrait = ["dep:craft-brush-pack"]

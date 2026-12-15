@@ -2,6 +2,7 @@
 //! Each instruction writes one register. Only earlier registers can be read.
 //! There are no calls, jumps, external resources or access to neighboring pixels.
 
+pub mod drift;
 pub mod formation;
 pub mod grade;
 

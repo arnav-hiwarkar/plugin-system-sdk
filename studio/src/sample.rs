@@ -37,6 +37,19 @@ impl Default for View {
     }
 }
 
+fn dim(input: &mut [[u8; 4]]) -> Vec<[f32; 4]> {
+    input
+        .iter_mut()
+        .map(|p| {
+            for v in &mut p[..3] {
+                *v /= 3;
+            }
+            let [r, g, b, _] = *p;
+            [f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0, 1.0]
+        })
+        .collect()
+}
+
 fn picture() -> Vec<[u8; 4]> {
     let mut out = Vec::with_capacity(W * H);
     for y in 0..H {
@@ -197,6 +210,18 @@ pub fn render(recipe: Recipe, view: View, stop: &AtomicBool) -> Result<Output, S
             let out = pass.render(W, &input, &vec![255; input.len()], Some(&paint), cancelled)?;
             (out.thumbnail, format!("{} painted pixels · opaque scan", out.samples.len()))
         }
+        Settings::Drift(mut drift) => {
+            use craft_plugin_lab::swarm::player::{Player, Region};
+            let [time, size, intensity] = *drift.motion(recipe.field.as_ref())?.get(view.time).ok_or("Choose a sample from 0 to 64.")?;
+            drift.seconds = time;
+            drift.size = size;
+            drift.intensity = intensity;
+            let mut frame = dim(&mut input);
+            let region = Region { width: W, origin: [0.0; 2], extent: [W as f32, H as f32], scale: 1.0 };
+            Player::default().draw(drift, region, &mut frame, std::convert::identity, std::convert::identity)?;
+            let after = frame.into_iter().flat_map(|p| p.map(|v| (v * 255.0).round() as u8)).collect();
+            (after, format!("{} particles · {time:.2} s · linear channels clipped for display", drift.count))
+        }
         Settings::Beacon { search, threshold, radius, intensity, color, streak, angle_degrees, ring } => {
             let at = if let Some(field) = recipe.field.as_ref() {
                 *beacon::motion(field)?.get(view.time).ok_or("Choose a motion sample from 0 to 64.")?
@@ -204,16 +229,7 @@ pub fn render(recipe: Recipe, view: View, stop: &AtomicBool) -> Result<Output, S
                 [0.3, 0.3, 1.0]
             };
             let anchor = ((at[0] * (W - 1) as f32).round() as usize, (at[1] * (H - 1) as f32).round() as usize);
-            let mut frame: Vec<_> = input
-                .iter_mut()
-                .map(|p| {
-                    for v in &mut p[..3] {
-                        *v /= 3;
-                    }
-                    let [r, g, b, _] = *p;
-                    [f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0, 1.0]
-                })
-                .collect();
+            let mut frame = dim(&mut input);
             if search > 0 {
                 frame[anchor.1 * W + anchor.0] = [1.0; 4];
                 input[anchor.1 * W + anchor.0] = [255; 4];

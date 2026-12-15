@@ -24,6 +24,7 @@ Use `craft-ext guide` to read this page from the terminal.
 |---|---|---|
 | `formation` | [Helix](../examples/recipes/Helix.json) | Turns controls the 3D path through 18 native spheres |
 | `pulse` | [Lantern](../examples/recipes/Lantern.json) | Shadow protection and a separate brightening weight for exposure correction |
+| `drift` | [Fireflies](../examples/recipes/Fireflies.json) | Pulse frequency and depth over a deterministic particle flow |
 | `grade` | [Harbor](../examples/recipes/Harbor.json) | Cool shadows and warm highlights in a shared RGB transform |
 | `mend` | [Dust](../examples/recipes/Dust.json) | Donor lift, dust-speck and hairline brushes |
 | `portrait` | [Prism](../examples/recipes/Prism.json) | Shadow lift and split tone mix ink and paper colors |
@@ -205,9 +206,23 @@ the shot. Within each shot, a local linear fit yields a bounded stop correction.
 Only native exposure keyframes are applied. No media file is rewritten. Moving
 subjects and flashes can still affect metering. Check the curve before applying.
 
-## API 1.7
+## Animate particles
 
-The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. `version` is the author's release triple.
+Start with `craft-ext new drift --id studio.example.spark --controls`. In Studio
+scrub **Motion sample** from 0 to 64. The first output remaps simulation time, so
+a decreasing segment runs the flow backwards. The next two components multiply
+size and brightness. The kit advances a seeded wrapping flow in fixed steps of
+1/48 s with a maximum of eight seconds. It retains at most eight whole-second
+snapshots per player. Changing seed, count, speed or drag invalidates them.
+
+EffectCraft writes editable effect controls and native time, size and brightness
+keys. Lights add to the layer in linear color and respect existing opacity. Use
+a visible layer at least two frames long. This is a prescribed flow without
+collisions, emission masks or pressure simulation.
+
+## API 1.8
+
+The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested
 minor must be supported. API 1.0 supports settings. 1.1 adds Portrait fields and brush
 packs. 1.2 adds motion and audio fields plus Sin and Div. 1.3 adds up to eight sliders.
@@ -225,6 +240,7 @@ characters outside the kit's reserved namespaces.
 |---|---|
 | Formation | `shape` Cube, Sphere, Cylinder or Cone. `count` 1–24. `size` 0.005–0.5, `spread` and `depth` 0–1 in fractions of the shorter side. `twist` ±720 degrees. `start` and `end` RGB triples, `metallic` and `roughness` in [0, 1] |
 | Pulse | `radius` 1–12 frames, `max_stops` 0.01–1.5, `cut` 0.05–2 stops of structural difference, `strength` 0–1 |
+| Drift | `seed` 0–65535, `count` 1–2048, `speed` 0–1, `drag` 0–20, `seconds` 0–8, `size` 0–24 px, `intensity` 0–8, `color` RGB in [0, 1] |
 | Mend | `reach` 1–128 pixels, `texture` and `strength` 0–1 |
 | Grade | `contrast` and `saturation` 0–2, `strength` 0–1 |
 | Beacon | `search` 0–512 px (0 is manual), `threshold` and `intensity` 0–16, `radius` 0.5–512 px, `color` three unit channels, `streak` and `ring` 0–1, `angle_degrees` −360 to 360 |
@@ -253,6 +269,7 @@ earlier nodes. The last register supplies the result. Intermediate components cl
 |---|---|---|
 | Formation | [t, t, t] where t is instance index / (count − 1), or 0.5 for a single solid | Normalized xyz, centered at (0.5, 0.5, 0.5) and scaled by spread and depth |
 | Pulse | Geometric mean brightness, unsigned correction divided by the limit, normalized frame index | Brightening weight, darkening weight and a gate. A gate under 0.5 suppresses correction |
+| Drift | [t, t, t] for 65 samples across the layer | Fractions of the configured time, size and intensity |
 | Mend | Estimated donor RGB in normalized layer encoding | RGB for the sparse repair layer before brush alpha |
 | Grade | A normalized RGB lattice point after saturation and contrast | Corrected RGB for the table, before the strength mix |
 | Beacon | [t, t, t] for 65 samples across the layer, t from 0 to 1 | [x, y, intensity multiplier]. Light Position offsets the normalized path. At least two frames are needed |
