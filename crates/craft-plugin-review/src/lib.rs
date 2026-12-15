@@ -6,6 +6,7 @@ mod author;
 pub use author::{
     Draft,
     blocks::{Block, Op},
+    templates::Template,
 };
 mod carrier;
 mod controls;

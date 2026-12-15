@@ -1,7 +1,7 @@
 use craft_ext::{bounded, publish, sync_dir};
 use craft_plugin_review::glow::{MAX_PACKAGE_BYTES, Package, SCHEMA_ID};
 use craft_plugin_review::{
-    Draft, Review, SDK_PIN as SDK,
+    Draft, Review, SDK_PIN as SDK, Template,
     recipe::{MAX_PACK_BYTES, PackFile, Recipe},
     reference::Reference,
 };
@@ -17,7 +17,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | brushes <recipe.json> [--attach <pack.json>] | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | brushes <recipe.json> [--attach <pack.json>] | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
 
 fn main() -> ExitCode {
     match run() {
@@ -38,19 +38,29 @@ fn run() -> Result<()> {
     match args.as_slice() {
         ["--help" | "-h"] => line(USAGE),
         ["guide"] => line(include_str!("../../../docs/plugin-author-path.md")),
+        ["templates"] => {
+            for template in Template::ALL {
+                line(&format!("{} · {} · {} · {}", template.name, template.operation.name(), template.operation.host(), template.description))?;
+            }
+            Ok(())
+        }
+        ["from", name, "--id", id] => {
+            let source = Template::named(name)?.create(id)?;
+            write_recipe(id, &source.source()?)
+        }
         ["fork", path, "--id", id] => {
             let bytes = bounded(Path::new(path), MAX_PACKAGE_BYTES)?;
             let copy = Recipe::fork(&bytes, id)?;
             write_recipe(id, &serde_json::to_vec_pretty(&copy)?)
         }
         ["new", name, "--id", id, "--controls"] => {
-            let (entry, _) = operation(name)?;
+            let entry = operation(name)?;
             let source = Draft::starter(entry, id)?;
             write_recipe(id, &source.source()?)
         }
         ["new", "glow", "--id", id] => project::new(id),
         ["new", name, "--id", id] => {
-            let (entry, _) = operation(name)?;
+            let entry = operation(name)?;
             let recipe = Recipe::new(id, [1, 0, 0], entry.defaults())?;
             write_recipe(id, &serde_json::to_vec_pretty(&recipe)?)
         }
@@ -119,26 +129,17 @@ fn display(path: &Path) -> Result<&str> {
     path.to_str().filter(|p| !p.contains(['\n', '\r'])).ok_or_else(|| "Path cannot be printed on one line. Choose a different directory.".into())
 }
 
-fn operation(name: &str) -> Result<(Reference, &'static str)> {
-    Ok(match name {
-        "mend" => (Reference::Mend, "Mend.craftplugin"),
-        "formation" => (Reference::Formation, "Formation.craftplugin"),
-        "pulse" => (Reference::Pulse, "Pulse.craftplugin"),
-        "drift" => (Reference::Drift, "Drift.craftplugin"),
-        "grade" => (Reference::Grade, "Grade.craftplugin"),
-        "beacon" => (Reference::Beacon, "Beacon.craftplugin"),
-        "dialogue" => (Reference::Dialogue, "Dialogue.craftplugin"),
-        "portrait" => (Reference::Portrait, "Portrait.craftplugin"),
-        _ => return Err(USAGE.into()),
-    })
+fn operation(name: &str) -> Result<Reference> {
+    Reference::ALL.iter().find(|op| op.name().eq_ignore_ascii_case(name)).copied().ok_or_else(|| USAGE.into())
 }
 
 fn reference(name: &str) -> Result<()> {
-    let (entry, file) = operation(name)?;
+    let entry = operation(name)?;
+    let file = format!("{}.craftplugin", entry.name());
     let bytes = entry.bytes();
     let mut review = Review::default();
     let status = review.import(&bytes)?;
-    publish(Path::new(file), &bytes, false)?;
+    publish(Path::new(&file), &bytes, false)?;
     line(&format!("{file} · {} · digest {} · Off", status.id, status.digest))
 }
 

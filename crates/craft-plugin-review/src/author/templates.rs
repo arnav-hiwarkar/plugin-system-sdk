@@ -1,0 +1,60 @@
+use super::{Draft, Reference};
+
+/// Author-only sources. These are ordinary editable declarations, with no host registrations.
+#[derive(Clone, Copy, Debug)]
+pub struct Template {
+    pub name: &'static str,
+    pub operation: Reference,
+    pub description: &'static str,
+    source: &'static [u8],
+}
+
+macro_rules! templates {
+    ($($op:ident $name:literal $description:literal),+ $(,)?) => {
+        &[$(Template {
+            name:$name, operation:Reference::$op, description:$description,
+            source:include_bytes!(concat!("../../../../examples/recipes/",$name,".json")),
+        }),+]
+    };
+}
+
+impl Template {
+    /// The first template for each operation supplies its default slider starter.
+    pub const ALL: &'static [Self] = templates![
+        Grade "Harbor" "Cool shadows and warm highlights.",
+        Grade "Copper" "Shift reds toward copper with a feathered color key.",
+        Beacon "Pendulum" "Swing a light along an adjustable path.",
+        Beacon "Arctic" "Follow bright pixels with an icy streak.",
+        Beacon "Orbit" "Move a warm light along a projected orbit.",
+        Drift "Fireflies" "Pulse a swarm of moving lights.",
+        Formation "Helix" "Arrange editable solids along a helix.",
+        Formation "Scatter" "Scatter spheres through a seeded volume.",
+        Dialogue "Crosstalk" "Suppress camera switches while voices overlap.",
+        Dialogue "Interview" "Favor the starting microphone and protect the opening and closing.",
+        Dialogue "Roundtable" "Hold each camera longer before switching.",
+        Pulse "Lantern" "Stabilize exposure with shadow protection.",
+        Portrait "Prism" "Split tones between ink and paper colors.",
+        Portrait "Texture" "Boost local texture and lift tone.",
+        Portrait "Moon" "Paint a shaded sphere with pressure-sensitive brushes.",
+        Portrait "Newsprint" "Screen an image with adjustable ink dots.",
+        Mend "Dust" "Repair dust specks and hairlines with donor pixels.",
+    ];
+
+    pub fn named(name: &str) -> Result<Self, String> {
+        Self::ALL
+            .iter()
+            .find(|t| t.name.eq_ignore_ascii_case(name))
+            .copied()
+            .ok_or_else(|| format!("Unknown template {name:?}. Use craft-ext templates."))
+    }
+
+    pub fn create(self, id: &str) -> Result<Draft, String> {
+        let mut draft = Draft::read(self.source)?;
+        if draft.settings.operation() != self.operation {
+            return Err("This template does not match its adapter.".into());
+        }
+        draft.id = id.into();
+        draft.recipe()?;
+        Ok(draft)
+    }
+}

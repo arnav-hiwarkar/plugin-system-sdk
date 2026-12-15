@@ -7,17 +7,6 @@ use craft_plugin_review::{
 };
 use eframe::egui::{self, Color32, Rect, TextureHandle, Ui, pos2, vec2};
 
-pub const OPERATIONS: [Reference; 8] = [
-    Reference::Drift,
-    Reference::Pulse,
-    Reference::Formation,
-    Reference::Grade,
-    Reference::Portrait,
-    Reference::Beacon,
-    Reference::Dialogue,
-    Reference::Mend,
-];
-
 pub fn parameters(ui: &mut Ui, settings: &mut Settings) -> bool {
     let mut changed = false;
     macro_rules! slider {

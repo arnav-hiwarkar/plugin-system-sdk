@@ -39,6 +39,9 @@ struct Profile<'a> {
 }
 
 impl Reference {
+    pub const ALL: &'static [Self] =
+        &[Self::Grade, Self::Beacon, Self::Drift, Self::Formation, Self::Dialogue, Self::Pulse, Self::Portrait, Self::Mend];
+
     pub fn read(bytes: &[u8]) -> Result<Self, Error> {
         let data = carrier::read(bytes, MAX_DECLARATION).ok_or(Error("Invalid reference package framing."))?;
         Self::read_member(data)

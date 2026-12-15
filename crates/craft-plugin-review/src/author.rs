@@ -2,6 +2,7 @@
 //! Editors never link this module or parse source text.
 
 pub mod blocks;
+pub mod templates;
 use crate::reference::Reference;
 use crate::{
     Settings, Slider,
@@ -39,20 +40,7 @@ impl From<Recipe> for Draft {
 
 impl Draft {
     pub fn starter(operation: Reference, id: &str) -> Result<Self, String> {
-        let source = match operation {
-            Reference::Mend => include_bytes!("../../../examples/recipes/Dust.json").as_slice(),
-            Reference::Formation => include_bytes!("../../../examples/recipes/Helix.json").as_slice(),
-            Reference::Pulse => include_bytes!("../../../examples/recipes/Lantern.json").as_slice(),
-            Reference::Drift => include_bytes!("../../../examples/recipes/Fireflies.json").as_slice(),
-            Reference::Grade => include_bytes!("../../../examples/recipes/Harbor.json").as_slice(),
-            Reference::Beacon => include_bytes!("../../../examples/recipes/Pendulum.json").as_slice(),
-            Reference::Dialogue => include_bytes!("../../../examples/recipes/Crosstalk.json").as_slice(),
-            Reference::Portrait => include_bytes!("../../../examples/recipes/Prism.json").as_slice(),
-        };
-        let mut draft = Self::read(source)?;
-        draft.id = id.into();
-        draft.recipe()?;
-        Ok(draft)
+        templates::Template::ALL.iter().find(|t| t.operation == operation).ok_or("No starter for this operation.")?.create(id)
     }
 
     pub fn read(bytes: &[u8]) -> Result<Self, String> {

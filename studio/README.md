@@ -7,6 +7,8 @@ editor adapters. This is unbuilt source. Runtime checks are deferred.
 When builds are authorized, build the package in this directory using its lockfile
 and open the resulting `craft-plugin-studio` executable.
 
+Use **Templates…** to start with a shipped example. Choose **Grade → Copper** for selective color, **Portrait → Newsprint** for an adjustable screen or **Formation → Scatter** for a seeded 3D pattern. Hover over a template to see what it changes. Choose your own ID before exporting.
+
 ## Make an adjustable grade without typing a program
 
 1. Choose **Grade**, select **With controls** and click **New**. Choose **Edit blocks**.

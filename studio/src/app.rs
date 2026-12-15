@@ -3,7 +3,7 @@ use crate::{
     sample::{self, View},
     widgets::{self, Display},
 };
-use craft_plugin_review::{Draft, PreviewTask, reference::Reference};
+use craft_plugin_review::{Draft, PreviewTask, Template, reference::Reference};
 use eframe::egui::{self, Ui};
 use std::{
     collections::VecDeque,
@@ -158,7 +158,7 @@ impl Studio {
                 return;
             }
             egui::ComboBox::from_id_salt("operation").selected_text(self.selected.name()).show_ui(ui, |ui| {
-                for op in widgets::OPERATIONS {
+                for &op in Reference::ALL {
                     ui.selectable_value(&mut self.selected, op, op.name());
                 }
             });
@@ -169,6 +169,22 @@ impl Studio {
                     Err(e) => self.notice = Some(Err(e)),
                 }
             }
+            ui.menu_button("Templates…", |ui| {
+                for &op in Reference::ALL {
+                    ui.menu_button(op.name(), |ui| {
+                        for example in Template::ALL.iter().filter(|t| t.operation == op) {
+                            if ui.button(example.name).on_hover_text(example.description).clicked() {
+                                ui.close();
+                                let id = format!("studio.example.my-{}", example.name.to_ascii_lowercase());
+                                match example.create(&id) {
+                                    Ok(draft) => self.request(ui.ctx(), Replace::Switch(draft, true)),
+                                    Err(e) => self.notice = Some(Err(e)),
+                                }
+                            }
+                        }
+                    });
+                }
+            });
             if ui.button("Open or fork…").on_hover_text("Open JSON source or give an existing package a new identity").clicked() {
                 match document::open() {
                     Ok(Some((draft, saved))) => self.request(ui.ctx(), Replace::Switch(draft, saved)),

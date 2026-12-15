@@ -6,6 +6,10 @@ Use the kit and editors from the same local handoff. These are development inter
 The source and package pairs in [examples/recipes](../examples/recipes/) are ready for the
 first editor walk. This pass has no editor or runtime qualification.
 
+## Choose a template
+
+In Studio, choose **Templates…** and a host operation. In a terminal, use `craft-ext templates` to see the same sources. For example, `craft-ext from Copper --id studio.example.copperlook` writes an editable selective grade. The SDK equivalent is `Template::named("Copper")?.create("studio.example.copperlook")?`. Templates are compiled into author tools only. The editor receives the same one-member package as for a recipe you wrote yourself.
+
 ## Make a plugin with its own controls
 
 After the CLI build, try a starter in an empty directory.
