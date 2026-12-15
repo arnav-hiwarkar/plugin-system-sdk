@@ -5,6 +5,7 @@ mod invocation;
 pub use invocation::{Grant, Offer, Settings};
 use std::{fs, io::Read, path::Path, sync::Arc};
 pub mod glow;
+pub mod recipe;
 pub mod reference;
 
 use craft_ext_core::glow::GlowValidationError;
@@ -37,6 +38,7 @@ struct Import {
 #[derive(Debug)]
 enum ReviewedPackage {
     Glow(Package),
+    Recipe { recipe: recipe::Recipe, digest: String },
     Reference { operation: Reference, digest: String },
 }
 
@@ -76,6 +78,11 @@ impl Review {
         Ok(import.status())
     }
 
+    /// Identify the requested native capability for inspection. No invocation is authorized.
+    pub fn operation(&self) -> Option<Reference> {
+        self.0.as_ref()?.package.settings().map(Settings::operation)
+    }
+
     pub fn status(&self) -> Option<Status> {
         self.0.as_ref().map(Import::status)
     }
@@ -88,6 +95,7 @@ impl Review {
 impl Import {
     fn status(&self) -> Status {
         let (id, version, finishes) = match &self.package {
+            ReviewedPackage::Recipe { recipe, .. } => (recipe.id.as_str(), recipe.version, Vec::new()),
             ReviewedPackage::Glow(package) => (package.id(), package.version(), package.finishes().to_vec()),
             ReviewedPackage::Reference { operation, .. } => (operation.id(), reference::VERSION, Vec::new()),
         };
@@ -99,6 +107,9 @@ impl Import {
 impl ReviewedPackage {
     fn read(bytes: &[u8]) -> Result<Self, String> {
         let data = carrier::read(bytes, glow::MAX_DECLARATION).ok_or_else(|| GlowValidationError::Framing.to_string())?;
+        if data.starts_with(br#"{"schema":"craft.recipe."#) {
+            return Ok(Self::Recipe { recipe: recipe::Recipe::read_member(data)?, digest: package_digest(bytes) });
+        }
         if data.starts_with(b"{") {
             let operation = Reference::read_member(data).map_err(|e| e.to_string())?;
             return Ok(Self::Reference { operation, digest: package_digest(bytes) });
@@ -109,6 +120,7 @@ impl ReviewedPackage {
     fn settings(&self) -> Option<Settings> {
         match self {
             Self::Reference { operation, .. } => Some(operation.defaults()),
+            Self::Recipe { recipe, .. } => Some(recipe.settings),
             Self::Glow(_) => None,
         }
     }
@@ -116,6 +128,7 @@ impl ReviewedPackage {
     fn receipt_identity(&self) -> (&str, &'static str) {
         match self {
             Self::Glow(package) => (package.digest(), glow::SCHEMA_ID),
+            Self::Recipe { digest, .. } => (digest, recipe::SCHEMA_ID),
             Self::Reference { digest, .. } => (digest, reference::SCHEMA_ID),
         }
     }

@@ -1,0 +1,92 @@
+//! Data-only authoring. A release number identifies the author's build. The API selects its semantics.
+
+use crate::{Settings, carrier, glow::MAX_DECLARATION};
+use craft_ext_core::id::ExtensionId;
+use serde::{Deserialize, Serialize};
+
+pub const SCHEMA_ID: &str = "craft.recipe.1";
+pub const API: [u16; 2] = [1, 0];
+
+/// A declaration can be edited in JSON or built from the typed SDK. Only validated bytes cross into review.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Recipe {
+    pub schema: String,
+    pub id: ExtensionId,
+    pub version: [u32; 3],
+    pub api: [u16; 2],
+    pub settings: Settings,
+}
+
+impl Recipe {
+    pub fn new(id: &str, version: [u32; 3], settings: Settings) -> Result<Self, String> {
+        let id = ExtensionId::new(id).map_err(|e| e.to_string())?;
+        let recipe = Self { schema: SCHEMA_ID.into(), id, version, api: API, settings };
+        recipe.validate()?;
+        Ok(recipe)
+    }
+
+    /// Parse author source without running a compiler, build script or guest.
+    pub fn parse(source: &[u8]) -> Result<Self, String> {
+        if source.len() > MAX_DECLARATION {
+            return Err("Recipe exceeds 64 KiB.".into());
+        }
+        let recipe: Self = serde_json::from_slice(source).map_err(|e| format!("Invalid recipe. {e}"))?;
+        recipe.validate()?;
+        Ok(recipe)
+    }
+
+    /// Encode one deterministic stored member. Always validate again after author edits.
+    pub fn pack(&self) -> Result<Vec<u8>, String> {
+        self.validate()?;
+        let data = serde_json::to_vec(self).map_err(|e| e.to_string())?;
+        if data.len() > MAX_DECLARATION {
+            return Err("Recipe exceeds 64 KiB.".into());
+        }
+        Ok(carrier::wrap(&data))
+    }
+
+    pub(crate) fn read_member(data: &[u8]) -> Result<Self, String> {
+        let recipe = Self::parse(data)?;
+        if serde_json::to_vec(&recipe).map_err(|e| e.to_string())? != data {
+            return Err("Repack this recipe with craft-ext to produce canonical bytes.".into());
+        }
+        Ok(recipe)
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if self.schema != SCHEMA_ID {
+            return Err("Unsupported recipe schema. Expected craft.recipe.1.".into());
+        }
+        if self.id.in_first_party_namespace() {
+            return Err("Use your own package ID outside the reserved Craft namespaces.".into());
+        }
+        let [major, minor] = self.api;
+        if major != API[0] || minor > API[1] {
+            return Err(format!("Recipe requires API {major}.{minor}. This kit supports {}.{}.", API[0], API[1]));
+        }
+        let unit = |v: f32| (0.0..=1.0).contains(&v);
+        let valid = match self.settings {
+            Settings::Beacon { search, threshold, radius, intensity, color, streak, angle_degrees, ring } => {
+                search <= 512
+                    && (0.0..=16.0).contains(&threshold)
+                    && (0.5..=512.0).contains(&radius)
+                    && (0.0..=16.0).contains(&intensity)
+                    && color.into_iter().all(unit)
+                    && unit(streak)
+                    && (-360.0..=360.0).contains(&angle_degrees)
+                    && unit(ring)
+            }
+            Settings::Dialogue { hold_windows, confirm_windows, margin_db } => {
+                (5..=100).contains(&hold_windows) && (1..=hold_windows).contains(&confirm_windows) && (0.0..=24.0).contains(&margin_db)
+            }
+            Settings::Portrait { radius, detail_gain, tone_gain } => {
+                (1..=8).contains(&radius) && (0.0..=2.0).contains(&detail_gain) && (0.0..=2.0).contains(&tone_gain)
+            }
+        };
+        if !valid {
+            return Err(format!("{} settings exceed the supported range.", self.settings.operation().name()));
+        }
+        Ok(())
+    }
+}
