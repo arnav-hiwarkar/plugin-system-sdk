@@ -257,6 +257,8 @@ impl Draft {
         let get = |blocks: &mut Vec<Block>, op: Op, name: &str| {
             if let Some(i) = blocks.iter().position(|b| b.op == op) { i as u8 } else { push(blocks, Block::new(name, op)) }
         };
+        let mut bounds = None;
+        let adjusted = normalized(&mut blocks, adjusted, &mut bounds);
         let original = get(&mut blocks, Op::Original, "original");
         let uv = get(&mut blocks, Op::Uv, "uv");
         let mut slider = |name: &str, label: String, range: [f32; 3]| {
@@ -269,7 +271,7 @@ impl Draft {
         let y = slider("focusY", format!("{center} Y"), [0.5, 0.0, 1.0]);
         let radius = slider("focusRadius", "Focus radius".into(), [0.25, 0.0, 1.0]);
         let feather = slider("feather", "Feather".into(), [0.1, 0.001, 0.5]);
-        let zero = push(&mut blocks, Block::new("zero", Op::Value));
+        let zero = bounds.map_or_else(|| push(&mut blocks, Block::new("zero", Op::Value)), |b| b[0]);
         let mut connect = |name: &str, op: Op, inputs: [u8; 3]| {
             let mut b = Block::new(name, op);
             b.inputs = inputs;
