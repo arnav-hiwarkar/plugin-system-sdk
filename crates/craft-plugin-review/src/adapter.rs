@@ -7,6 +7,7 @@ use crate::{Capabilities, Offer, Review, reference::Reference};
 pub enum Adapter {
     EffectLayerV1,
     FilmClipV1,
+    FilmClipV2,
     FilmDialogueV1,
     PhotoSelectionV1,
     PhotoSelectionV2,
@@ -17,7 +18,7 @@ impl Adapter {
         use Reference::*;
         match self {
             Self::EffectLayerV1 => &[Beacon, Grade, Formation, Drift],
-            Self::FilmClipV1 => &[Grade, Pulse],
+            Self::FilmClipV1 | Self::FilmClipV2 => &[Grade, Pulse],
             Self::FilmDialogueV1 => &[Dialogue],
             Self::PhotoSelectionV1 | Self::PhotoSelectionV2 => &[Portrait, Grade, Mend],
         }
@@ -32,11 +33,12 @@ impl Adapter {
             field_v3: true,
             variations: true,
             sliders: true,
-            colors: photo || matches!(self, EffectLayerV1 | FilmClipV1),
-            lut: photo || matches!(self, EffectLayerV1 | FilmClipV1),
-            outputs: matches!(self, EffectLayerV1 | FilmClipV1),
+            colors: photo || matches!(self, EffectLayerV1 | FilmClipV1 | FilmClipV2),
+            lut: photo || matches!(self, EffectLayerV1 | FilmClipV1 | FilmClipV2),
+            outputs: matches!(self, EffectLayerV1 | FilmClipV1 | FilmClipV2),
             raster: photo,
             offset_samples: self == PhotoSelectionV2,
+            frame_signals: self == FilmClipV2,
             mask_paint: photo || self == EffectLayerV1,
             pressure: photo,
         }
@@ -67,13 +69,13 @@ impl Offer {
         use Adapter::*;
         use Reference::*;
         let op = self.settings.operation();
-        [EffectLayerV1, FilmClipV1, FilmDialogueV1, PhotoSelectionV2]
+        [EffectLayerV1, FilmClipV2, FilmDialogueV1, PhotoSelectionV2]
             .into_iter()
             .filter(|adapter| adapter.operations().contains(&op))
             .map(|adapter| {
                 let (editor, menu) = match adapter {
                     EffectLayerV1 => ("EffectCraft", "Effect → Plugin Package…"),
-                    FilmClipV1 => ("FilmCraft", "Clip → Color Grade Plugin…"),
+                    FilmClipV1 | FilmClipV2 => ("FilmCraft", "Clip → Color Grade Plugin…"),
                     FilmDialogueV1 => ("FilmCraft", "Clip → Multi-Camera → Dialogue…"),
                     PhotoSelectionV1 | PhotoSelectionV2 => ("PhotoCraft", "Filter → Plugins → Plugin Package…"),
                 };
@@ -83,8 +85,8 @@ impl Offer {
                     (EffectLayerV1, Drift) => "Select one visible unlocked layer at least two frames long.",
                     (EffectLayerV1, Beacon) if self.required.field_v1 => "Select one visible unlocked layer at least two frames long.",
                     (EffectLayerV1, _) => "Select one visible unlocked layer.",
-                    (FilmClipV1, Pulse) => "Select a 3–360 frame Rec.709 clip at the playhead.",
-                    (FilmClipV1, _) => "Select a Rec.709 clip at the playhead.",
+                    (FilmClipV1 | FilmClipV2, Pulse) => "Select a 3–360 frame Rec.709 clip at the playhead.",
+                    (FilmClipV1 | FilmClipV2, _) => "Select a Rec.709 clip at the playhead.",
                     (FilmDialogueV1, _) => "Select a two-camera clip with aligned microphones in a 48 kHz sequence.",
                     (PhotoSelectionV1 | PhotoSelectionV2, Mend) => "Select the repair and opaque surroundings on a plain RGB8 root layer.",
                     (PhotoSelectionV1 | PhotoSelectionV2, _) => "Select pixels on an unlocked RGB8 layer.",

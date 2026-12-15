@@ -25,7 +25,7 @@ macro_rules! plugin {
     };
 }
 
-/// Recipe API 1.18. Author programs can construct a package offline. No author code runs in the editor.
+/// Recipe API 1.19. Author programs can construct a package offline. No author code runs in the editor.
 ///
 /// ```
 /// use craft_plugin::author::{Field, Node, Recipe, Settings};
@@ -45,7 +45,8 @@ pub mod author {
         Adapter, Block, ColorBinding, ColorControl, Combine, Control, Cubic, Destination, Draft, Gradient, GradientInput, Interpolation,
         MAX_CUBE_BYTES, Op, Settings, Slider, Stop, Template, Transition, Variation, VariationChoice, read_cube,
         recipe::{
-            API, Appearance, BrushSpec, Drift, Field, FieldInfo, Formation, Grade, Instance, Lut, Node, PackFile, RasterRow, Recipe, SCHEMA_ID, Solid,
+            API, Appearance, BrushSpec, Drift, Field, FieldInfo, Formation, FrameSignals, Grade, Instance, Lut, Node, PackFile, RasterRow, Recipe,
+            SCHEMA_ID, Solid,
         },
         reference::Reference,
     };

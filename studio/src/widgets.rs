@@ -146,6 +146,7 @@ pub fn guide(ui: &mut Ui, operation: Reference) {
         ui.label("API 1.16 · original · mean · detail · slope · coverage");
         ui.label("API 1.18 · offset delta · sample selected RGB at a signed displacement in pixels, right and up, limited to 64 on each axis.");
     } else if operation == Reference::Pulse {
+        ui.label("API 1.19 · meter reads average linear RGB. Tones reads dark share, bright share and normalized range. Shot reads shot progress and first and last frame flags.");
         ui.label("API 1.15 · outputs weights color tone · color sets temperature, tint and saturation. Tone sets contrast, highlights and shadows. Neutral is 0.5.");
     } else if matches!(operation, Reference::Beacon | Reference::Formation) {
         ui.label("API 1.14 · outputs path tint shape · add appearance in Edit blocks.");
@@ -182,7 +183,7 @@ impl Display {
             Self::Exposure { values, curve } => {
                 let stops = &curve.stops;
                 let boundaries = &curve.boundaries;
-                let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 200.0), egui::Sense::hover());
+                let (area, hover) = ui.allocate_exact_size(vec2(ui.available_width().max(1.0), 200.0), egui::Sense::hover());
                 let x = |i: usize| area.left() + area.width() * i as f32 / (values.len() - 1) as f32;
                 let point = |i: usize, delta: f32| pos2(x(i), area.top() + area.height() * ((-values[i] - delta - 1.0) / 6.0).clamp(0.0, 1.0));
                 let ink = ui.visuals().text_color();
@@ -194,7 +195,21 @@ impl Display {
                         ui.painter().line_segment([point(i - 1, stops[i - 1]), point(i, stops[i])], (2.5, Color32::from_rgb(25, 165, 164)));
                     }
                 }
-                ui.label("120 frames · two shots with a fade and flicker");
+                if let Some(p) = hover.hover_pos() {
+                    let i = (((p.x - area.left()) / area.width()).clamp(0.0, 1.0) * (values.len() - 1) as f32).round() as usize;
+                    ui.painter().circle_filled(point(i, stops[i]), 3.0, ui.visuals().selection.stroke.color);
+                    let mut note = format!("Frame {} · {:+.3} EV", i + 1, stops[i]);
+                    if let Some(meter) = curve.meter_summary(i) {
+                        note.push('\n');
+                        note.push_str(&meter);
+                    }
+                    hover.on_hover_text(note);
+                }
+                if curve.signals(0).is_some() {
+                    ui.label("120 frames · warm and cool shots · hover for measurements");
+                } else {
+                    ui.label("120 frames · two shots with a fade and flicker");
+                }
                 ui.small("Thin line shows measured light. Teal shows the correction. Vertical lines mark detected cuts.");
                 for (channel, track) in curve.tracks().skip(1) {
                     ui.horizontal(|ui| {

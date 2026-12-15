@@ -98,6 +98,7 @@ pub struct Capabilities {
     pub outputs: bool,
     pub raster: bool,
     pub offset_samples: bool,
+    pub frame_signals: bool,
     pub variations: bool,
     pub sliders: bool,
     pub colors: bool,
@@ -114,6 +115,7 @@ impl Capabilities {
         outputs: true,
         raster: true,
         offset_samples: true,
+        frame_signals: true,
         variations: true,
         sliders: true,
         colors: true,
@@ -137,6 +139,7 @@ impl Capabilities {
             variations: recipe.is_some_and(|r| !r.variations.is_empty()),
             raster: field.is_some_and(craft_field::Field::uses_raster),
             offset_samples: field.is_some_and(|f| f.version == 6),
+            frame_signals: field.is_some_and(craft_field::Field::uses_meter),
             lut: recipe.is_some_and(|r| r.lut.is_some()),
             colors: recipe.is_some_and(|r| !r.colors.is_empty()),
             sliders: recipe.is_some_and(|r| !r.sliders.is_empty()),
@@ -165,6 +168,9 @@ impl Capabilities {
         }
         if required.offset_samples && !self.offset_samples {
             return Err("This adapter cannot sample offset colors from the selection.".into());
+        }
+        if required.frame_signals && !self.frame_signals {
+            return Err("This adapter cannot supply Pulse color, tone and shot measurements.".into());
         }
         if required.outputs && !self.outputs {
             return Err("This adapter cannot apply multiple field outputs.".into());
@@ -209,18 +215,18 @@ impl Offer {
         self.summary.as_deref()
     }
 
-    fn describe(settings: Settings, info: crate::recipe::FieldInfo) -> String {
+    fn describe(settings: Settings, info: crate::recipe::FieldInfo, required: Capabilities) -> String {
         let mut message = format!("Field v{} · {} blocks · {} work units per sample", info.version, info.nodes, info.work_per_sample);
         match settings {
             Settings::Portrait { .. } => {
                 let limit = info.max_samples.min(craft_brush_pack::MAX_MASK_PIXELS);
                 message.push_str(&format!(" · selection bounds up to {limit} pixels"));
             }
-            Settings::Pulse { .. } if info.version == 4 => {
+            Settings::Pulse { .. } if required.outputs => {
                 message.push_str(" · exposure, temperature, tint, saturation, contrast, highlights and shadows")
             }
-            Settings::Formation(_) if info.version == 4 => message.push_str(" · position, tint, size, pitch and roll"),
-            Settings::Beacon { .. } if info.version == 4 => message.push_str(" · 65 samples of position, intensity, tint, size, streak and ring"),
+            Settings::Formation(_) if required.outputs => message.push_str(" · position, tint, size, pitch and roll"),
+            Settings::Beacon { .. } if required.outputs => message.push_str(" · 65 samples of position, intensity, tint, size, streak and ring"),
             Settings::Grade { .. } => message.push_str(" · 4913 RGB samples"),
             _ => {}
         }
@@ -319,6 +325,12 @@ impl Review {
             (Reference::Portrait, _) if required.raster => {
                 "Preview selected RGB, local pixel differences and coverage. Apply changes color inside the selection and brush mask. Opacity stays unchanged."
             }
+            (Reference::Pulse, _) if required.frame_signals && required.outputs => {
+                "Measure mean color, tonal range and shot boundaries on up to 360 frames. Apply writes one editable color and exposure effect. Audio stays unchanged."
+            }
+            (Reference::Pulse, _) if required.frame_signals => {
+                "Measure mean color, tonal range and shot boundaries on up to 360 frames. Apply writes exposure keys on this clip. Audio stays unchanged."
+            }
             (Reference::Pulse, _) if required.outputs => {
                 "Measure up to 360 frames. Apply writes editable exposure, color and tone controls to one Color Grading effect on this clip. Audio stays unchanged."
             }
@@ -349,7 +361,7 @@ impl Review {
             }
             _ => (Vec::new(), Vec::new(), None, Vec::new()),
         };
-        let summary = field.map(|info| Offer::describe(settings, info));
+        let summary = field.map(|info| Offer::describe(settings, info, required));
         Ok(Offer {
             field,
             summary,

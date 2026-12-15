@@ -155,6 +155,7 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
     let cancelled = || stop.load(Ordering::Relaxed);
     if let Settings::Pulse { radius, max_stops, cut, strength } = recipe.settings {
         use craft_plugin_lab::pulse::{Pulse, Reading};
+        let measured = recipe.field.as_ref().is_some_and(|f| f.uses_meter());
         let mut levels = Vec::with_capacity(120);
         let mut values = Vec::with_capacity(120);
         let mut pixels = [0.0; 8 * 6 * 4];
@@ -167,10 +168,18 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
             for (j, p) in pixels.chunks_exact_mut(4).enumerate() {
                 let bright = (j % 8 < 4) == (i < 60);
                 let v = ev.exp2() * if bright { 2.0 } else { 0.5 };
-                p.copy_from_slice(&[v, v, v, 1.0]);
+                if !measured {
+                    p.copy_from_slice(&[v, v, v, 1.0]);
+                } else if j < 4 && i < 60 {
+                    p.copy_from_slice(&[1.0, 0.92, 0.78, 1.0]);
+                } else {
+                    let gain = if i < 60 { [1.6, 0.89, 0.48] } else { [0.45, 1.03, 2.2] };
+                    p.copy_from_slice(&[v * gain[0], v * gain[1], v * gain[2], 1.0]);
+                }
             }
-            values.push(ev);
-            levels.push(Reading::measure(8, 6, &pixels)?);
+            let reading = if measured { Reading::measure_signals(8, 6, &pixels)? } else { Reading::measure(8, 6, &pixels)? };
+            values.push(reading.exposure());
+            levels.push(reading);
         }
         let curve = Pulse { radius, max_stops, cut, strength }.correct(&levels, recipe.field.as_ref())?;
         return Ok(Output::Exposure { values, curve });

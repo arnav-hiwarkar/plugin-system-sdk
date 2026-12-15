@@ -5,10 +5,10 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 18];
+pub const API: [u16; 2] = [1, 19];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
-    Appearance, Field, FieldInfo, Node, RasterRow,
+    Appearance, Field, FieldInfo, FrameSignals, Node, RasterRow,
     drift::Drift,
     formation::{Formation, Instance, Solid},
     grade::{Grade, Lut},
@@ -111,6 +111,9 @@ impl Recipe {
             return Err("Color grades require recipe API 1.4.".into());
         }
         if let Some(field) = &self.field {
+            if field.uses_meter() && (minor < 19 || !matches!(self.settings, Settings::Pulse { .. })) {
+                return Err("Frame measurements require Pulse with recipe API 1.19.".into());
+            }
             if field.version == 6 && minor < 18 {
                 return Err("Selected offset samples require recipe API 1.18.".into());
             }

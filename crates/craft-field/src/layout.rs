@@ -19,7 +19,11 @@ impl Layout {
                 continue;
             }
             let (args, len) = node.inputs();
-            if matches!(node, Node::Source | Node::Position) || node.reads_raster() || args[..len].iter().any(|&r| plan.varying & (1 << r) != 0) {
+            if matches!(node, Node::Source | Node::Position)
+                || node.reads_raster()
+                || node.reads_meter()
+                || args[..len].iter().any(|&r| plan.varying & (1 << r) != 0)
+            {
                 plan.varying |= 1 << i;
             }
             let mut values = [0_u32; 3];

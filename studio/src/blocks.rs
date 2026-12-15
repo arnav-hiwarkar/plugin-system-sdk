@@ -484,6 +484,7 @@ fn properties(ui: &mut Ui, prior: &[Block], b: &mut Block, target: Reference, la
             for &op in Op::ALL {
                 if (op == Op::Outputs && (!last || !matches!(target, Reference::Beacon | Reference::Formation | Reference::Pulse)))
                     || (op.portrait_only() && target != Reference::Portrait)
+                    || (op.pulse_only() && target != Reference::Pulse)
                     || (prior.is_empty() && !op.ports().is_empty())
                 {
                     continue;

@@ -2,7 +2,7 @@ use super::{Draft, Node};
 use crate::recipe::API;
 
 macro_rules! operators {
-    (raster { $($reader:ident $keyword:literal $info:literal),+ $(,)? } $($op:ident $word:literal ($($arg:ident),+) $help:literal),+ $(,)?) => {
+    (readers { $($reader:ident $keyword:literal $info:literal),+ $(,)? } $($op:ident $word:literal ($($arg:ident),+) $help:literal),+ $(,)?) => {
         /// The author palette. Each operator has a fixed number of input ports.
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum Op { Source, Position, Value, Vector, Slider, Color, $($reader),+, $($op),+ }
@@ -11,7 +11,11 @@ macro_rules! operators {
             pub const ALL: &'static [Self] = &[Self::Source,Self::Position,Self::Value,Self::Vector,Self::Slider,Self::Color,$(Self::$reader),+,$(Self::$op),+];
 
             pub fn portrait_only(self)->bool {
-                matches!(self,Self::Position | Self::Offset $(| Self::$reader)+)
+                matches!(self, Self::Position | Self::Offset | Self::Original | Self::Mean | Self::Detail | Self::Slope | Self::Coverage)
+            }
+
+            pub fn pulse_only(self) -> bool {
+                matches!(self, Self::Meter | Self::Tones | Self::Shot)
             }
 
             pub fn name(self) -> &'static str {
@@ -68,7 +72,10 @@ macro_rules! operators {
 }
 
 operators! {
-    raster {
+    readers {
+        Meter "meter" "Frame mean RGB in linear Rec.709, weighted by opacity.",
+        Tones "tones" "Share of dark cells, share of bright cells and exposure range divided by 12 stops.",
+        Shot "shot" "Local shot progress, first-frame flag and last-frame flag.",
         Original "original" "Straight RGB from the selected layer before detail or tone adjustment.",
         Mean "mean" "Local average RGB weighted by selection and opacity at the current radius.",
         Detail "detail" "Signed difference between original RGB and the local average.",
