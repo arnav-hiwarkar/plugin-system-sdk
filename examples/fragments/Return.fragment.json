@@ -1,0 +1,17 @@
+{
+  "schema": "craft.fragment.1",
+  "name": "Return",
+  "inputs": [
+    "progress"
+  ],
+  "program": [
+    "depth = slider 1 0 1 Return mix",
+    "turn = value 6.2831855",
+    "phase = mul progress turn",
+    "wave = cos phase",
+    "mid = value 0.5",
+    "halfWave = mul wave mid",
+    "back = sub mid halfWave",
+    "travel = mix progress back depth"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "schema": "craft.fragment.1",
+  "name": "Shelter",
+  "inputs": [
+    "clean",
+    "styled"
+  ],
+  "program": [
+    "coeff = vector 0.2126 0.7152 0.0722",
+    "level = dot clean coeff",
+    "toe = slider 0.04 0 0.18 Shadow floor",
+    "knee = slider 0.36 0.2 0.8 Full effect",
+    "mask = smooth toe knee level",
+    "protected = mix clean styled mask"
+  ]
+}

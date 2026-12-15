@@ -28,6 +28,19 @@ impl Fragment {
     pub const MAX_INPUTS: usize = 8;
     const SCHEMA: &'static str = "craft.fragment.1";
 
+    /// Portable examples bundled only with author tools.
+    pub const EXAMPLES: &'static [(&'static str, &'static [u8])] = &[
+        ("Return", include_bytes!("../../../../examples/fragments/Return.fragment.json")),
+        ("Shelter", include_bytes!("../../../../examples/fragments/Shelter.fragment.json")),
+        ("Ceiling", include_bytes!("../../../../examples/fragments/Ceiling.fragment.json")),
+        ("Terrace", include_bytes!("../../../../examples/fragments/Terrace.fragment.json")),
+    ];
+
+    pub fn example(name: &str) -> Result<Self, String> {
+        let (_, bytes) = Self::EXAMPLES.iter().find(|(id, _)| id.eq_ignore_ascii_case(name)).ok_or("Unknown fragment. Use craft-ext fragments.")?;
+        Self::read(bytes)
+    }
+
     fn external(op: Op) -> bool {
         op == Op::Source || op.portrait_only() || op.pulse_only() || op.formation_only() || op == Op::Outputs
     }

@@ -1,0 +1,18 @@
+{
+  "schema": "craft.fragment.1",
+  "name": "Terrace",
+  "inputs": [
+    "value"
+  ],
+  "program": [
+    "bands = slider 6 2 32 Levels",
+    "levels = floor bands",
+    "one = value 1",
+    "intervals = sub levels one",
+    "scaled = mul value intervals",
+    "half = value 0.5",
+    "rounded = add scaled half",
+    "bin = floor rounded",
+    "terraced = div bin intervals"
+  ]
+}

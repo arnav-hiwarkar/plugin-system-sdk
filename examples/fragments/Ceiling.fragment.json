@@ -1,0 +1,15 @@
+{
+  "schema": "craft.fragment.1",
+  "name": "Ceiling",
+  "inputs": [
+    "signal",
+    "weight"
+  ],
+  "program": [
+    "top = slider 0.65 0.05 1 Peak limit",
+    "over = step top signal",
+    "unity = value 1",
+    "allow = sub unity over",
+    "guarded = mul weight allow"
+  ]
+}
