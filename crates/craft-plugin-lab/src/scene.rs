@@ -14,6 +14,8 @@ const MAX_TRIANGLES: usize = 1024;
 pub enum Refusal {
     Layout,
     TooManyTriangles,
+    RasterBudget,
+    Cancelled,
     NonFinite,
     OutOfDepth(usize),
     Degenerate(usize),
@@ -64,10 +66,22 @@ fn finite(v: &[f32]) -> bool {
 }
 
 pub fn render(width: usize, height: usize, triangles: &[Triangle], light: Light, background: [u8; 3]) -> Result<Image, Refusal> {
+    raster([width, height], triangles, light, background, MAX_TRIANGLES, || false)
+}
+
+fn raster(
+    size: [usize; 2],
+    triangles: &[Triangle],
+    light: Light,
+    background: [u8; 3],
+    limit: usize,
+    stopped: impl Fn() -> bool,
+) -> Result<Image, Refusal> {
+    let [width, height] = size;
     if !(1..=MAX_SIDE).contains(&width) || !(1..=MAX_SIDE).contains(&height) {
         return Err(Refusal::Layout);
     }
-    if triangles.len() > MAX_TRIANGLES {
+    if triangles.len() > limit {
         return Err(Refusal::TooManyTriangles);
     }
     if !finite(&light.direction) || !finite(&light.color) || !light.ambient.is_finite() {
@@ -83,7 +97,11 @@ pub fn render(width: usize, height: usize, triangles: &[Triangle], light: Light,
     // Stores 1/z; larger is nearer, 0 is empty.
     let mut inv_depth = vec![0.0f32; width * height];
     let (w, h) = (width as f32, height as f32);
+    let mut remaining = MAX_TRIANGLES * MAX_SIDE * MAX_SIDE;
     for (index, tri) in triangles.iter().enumerate() {
+        if stopped() {
+            return Err(Refusal::Cancelled);
+        }
         if !finite(tri.vertices.as_flattened()) || !finite(&tri.albedo) {
             return Err(Refusal::NonFinite);
         }
@@ -115,6 +133,8 @@ pub fn render(width: usize, height: usize, triangles: &[Triangle], light: Light,
         let max_x = (screen.iter().map(|s| s[0]).fold(f32::NEG_INFINITY, f32::max).ceil().max(0.0) as usize).min(width);
         let min_y = screen.iter().map(|s| s[1]).fold(f32::INFINITY, f32::min).floor().max(0.0) as usize;
         let max_y = (screen.iter().map(|s| s[1]).fold(f32::NEG_INFINITY, f32::max).ceil().max(0.0) as usize).min(height);
+        let visits = max_x.saturating_sub(min_x) * max_y.saturating_sub(min_y);
+        remaining = remaining.checked_sub(visits).ok_or(Refusal::RasterBudget)?;
         for py in min_y..max_y {
             for px in min_x..max_x {
                 let (x, y) = (px as f32 + 0.5, py as f32 + 0.5);

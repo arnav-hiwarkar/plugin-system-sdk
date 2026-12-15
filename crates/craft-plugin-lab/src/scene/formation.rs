@@ -1,4 +1,4 @@
-use super::{Image, Light, Triangle, render};
+use super::{Image, Light, Triangle, raster};
 use craft_field::{
     Field,
     formation::{Formation, Solid},
@@ -55,11 +55,16 @@ pub fn sample(layout: &Formation, field: Option<&Field>, orbit: f32) -> Result<I
 
 /// Draw one pose of a timed Formation using the same evaluator as the native keys.
 pub fn sample_at(layout: &Formation, field: Option<&Field>, orbit: f32, time: f32) -> Result<Image, String> {
+    sample_until(layout, field, orbit, time, || false)
+}
+
+/// Draw an admitted layout with a request-scoped stop signal.
+pub fn sample_until(layout: &Formation, field: Option<&Field>, orbit: f32, time: f32, stopped: impl Fn() -> bool) -> Result<Image, String> {
     if !(-180.0..=180.0).contains(&orbit) {
         return Err("Choose a view angle within ±180 degrees.".into());
     }
     let points = layout.at(field, time)?;
-    draw(layout, orbit, &points)
+    draw(layout, orbit, &points, stopped)
 }
 
 pub fn sample_simulation(
@@ -78,15 +83,22 @@ pub fn sample_simulation(
         return Err("Simulation cancelled.".into());
     }
     let n = layout.count as usize;
-    draw(layout, orbit, &poses[sample * n..(sample + 1) * n])
+    draw(layout, orbit, &poses[sample * n..(sample + 1) * n], stopped)
 }
 
-fn draw(layout: &Formation, orbit: f32, points: &[craft_field::formation::Instance]) -> Result<Image, String> {
-    let mut triangles = Vec::with_capacity(points.len() * 32);
+fn draw(layout: &Formation, orbit: f32, points: &[craft_field::formation::Instance], stopped: impl Fn() -> bool) -> Result<Image, String> {
+    const TRIANGLES: usize = Formation::LIMIT as usize * 32;
+    if points.len() > usize::from(Formation::LIMIT) {
+        return Err("Too many Formation objects for a preview.".into());
+    }
     let (sin, cos) = orbit.to_radians().sin_cos();
     let mut mesh = Vec::with_capacity(32);
     unit_mesh(layout.shape, |triangle| mesh.push(triangle));
+    let mut triangles = Vec::with_capacity(points.len() * mesh.len());
     for instance in points {
+        if stopped() {
+            return Err("Preview cancelled.".into());
+        }
         let [(sx, cx), (sy, cy), (sz, cz)] = instance.angles.map(|a| a.to_radians().sin_cos());
         let vertex = |v: [f32; 3]| {
             let [x, y, z] = v.map(|c| c * instance.size);
@@ -101,5 +113,5 @@ fn draw(layout: &Formation, orbit: f32, points: &[craft_field::formation::Instan
         }
     }
     let light = Light { direction: [0.5, -0.8, 0.6], color: [0.8; 3], ambient: 0.28 };
-    render(256, 256, &triangles, light, [21, 25, 37]).map_err(|e| format!("Could not draw this sample. {e:?}"))
+    raster([256, 256], &triangles, light, [21, 25, 37], TRIANGLES, stopped).map_err(|e| format!("Could not draw this sample. {e:?}"))
 }

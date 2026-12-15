@@ -168,6 +168,30 @@ fn paint(recipe: &Recipe, view: View, size: [usize; 2], generated: bool, cancell
     brush.coverage_until(size[0], size[1], &stroke(view, size, generated), [0.0, 0.0], cancelled).map_err(describe)
 }
 
+fn checked_picture(
+    gpu: Option<&dyn craft_plugin_lab::portrait::PixelAccelerator>,
+    cancelled: impl Fn() -> bool,
+    mut render: impl FnMut(Option<&dyn craft_plugin_lab::portrait::PixelAccelerator>) -> Result<craft_plugin_lab::portrait::Output, &'static str>,
+) -> Result<(craft_plugin_lab::portrait::Output, &'static str), &'static str> {
+    let candidate = render(gpu)?;
+    if !candidate.accelerated {
+        return Ok((candidate, if gpu.is_some() { "CPU fallback" } else { "CPU" }));
+    }
+    let reference = render(None)?;
+    if candidate.rgb.len() != reference.rgb.len() {
+        return Ok((reference, "CPU · incomplete GPU output"));
+    }
+    for (a, b) in candidate.rgb.chunks(4096).zip(reference.rgb.chunks(4096)) {
+        if cancelled() {
+            return Err("Preview cancelled.");
+        }
+        if a != b {
+            return Ok((reference, "CPU · GPU differed"));
+        }
+    }
+    Ok((candidate, "GPU · CPU matched"))
+}
+
 pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBool) -> Result<Output, String> {
     let cancelled = || stop.load(Ordering::Relaxed);
     if let Settings::Pulse { radius, max_stops, cut, strength } = recipe.settings {
@@ -213,7 +237,13 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
         let image = if let Some(sim) = recipe.simulation {
             craft_plugin_lab::scene::formation::sample_simulation(&layout, recipe.field.as_ref(), sim, view.orbit, view.time.min(end), cancelled)?
         } else {
-            craft_plugin_lab::scene::formation::sample_at(&layout, recipe.field.as_ref(), view.orbit, view.time.min(end) as f32 / end as f32)?
+            craft_plugin_lab::scene::formation::sample_until(
+                &layout,
+                recipe.field.as_ref(),
+                view.orbit,
+                view.time.min(end) as f32 / end as f32,
+                cancelled,
+            )?
         };
         return Ok(Output::Scene(image.rgb.into_flattened()));
     }
@@ -252,20 +282,9 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
                 let stack = plan.bind(recipe.field.as_ref(), contrast, saturation, strength)?;
                 let mask = vec![255; input.len()];
                 let selected = Selection::from_rgba8(w, input, mask)?;
-                let mut out = selected.render_optics_using(&stack, None, craft_plugin_lab::optics::Primaries::Rec709, backend, cancelled)?;
-                let mode = if out.accelerated {
-                    let cpu = selected.render_optics(&stack, cancelled)?;
-                    if out.rgb == cpu.rgb {
-                        "GPU · CPU matched"
-                    } else {
-                        out = cpu;
-                        "CPU · GPU differed"
-                    }
-                } else if backend.is_some() {
-                    "CPU fallback"
-                } else {
-                    "CPU"
-                };
+                let (out, mode) = checked_picture(backend, cancelled, |device| {
+                    selected.render_optics_using(&stack, None, craft_plugin_lab::optics::Primaries::Rec709, device, cancelled)
+                })?;
                 return Ok(Output::Picture {
                     size: out.size,
                     before: out.before,
@@ -277,14 +296,7 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
             let pass = Pass { radius: 1, detail_gain: 1.0, tone_gain: 1.0, field: None };
             let mask = vec![255; input.len()];
             let mut selection = Selection::from_rgba8(w, input, mask)?;
-            let out = selection.render_using(&pass, None, Some(&grade), backend, cancelled)?;
-            let mode = if out.accelerated {
-                "GPU · experimental"
-            } else if backend.is_some() {
-                "CPU fallback"
-            } else {
-                "CPU"
-            };
+            let (out, mode) = checked_picture(backend, cancelled, |device| selection.render_using(&pass, None, Some(&grade), device, cancelled))?;
             return Ok(Output::Picture {
                 size: out.size,
                 before: out.before,
@@ -332,20 +344,13 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
                 };
                 selection = selection.with_second_reference(extra)?;
             }
-            let out = selection.render_using(&pass, paint.as_ref(), None, backend, cancelled)?;
+            let (out, mode) = checked_picture(backend, cancelled, |device| selection.render_using(&pass, paint.as_ref(), None, device, cancelled))?;
             let layers = if triple {
                 "three layers"
             } else if paired {
                 "two layers"
             } else {
                 "RGB8"
-            };
-            let mode = if out.accelerated {
-                "GPU · experimental"
-            } else if backend.is_some() {
-                "CPU fallback"
-            } else {
-                "CPU"
             };
             let caption = format!("{} of {} covered pixels changed · {layers} · {mode}", out.changed, out.touched);
             return Ok(Output::Picture { size: out.size, before: out.before, after: out.thumbnail, caption });
@@ -442,4 +447,48 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
         return Err("Unexpected preview dimensions.".into());
     }
     Ok(Output::Picture { size, before: input.into_flattened(), after, caption })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use craft_plugin_review::Template;
+
+    #[test]
+    fn every_template_renders_from_its_defaults() {
+        let stop = AtomicBool::new(false);
+        for template in Template::ALL {
+            let draft = template.create("org.example.preview").unwrap();
+            let output = render(draft.recipe().unwrap(), View::default(), None, &stop).unwrap_or_else(|e| panic!("{}: {e}", template.name));
+            match output {
+                Output::Picture { size, before, after, .. } => {
+                    assert_eq!(before.len(), after.len(), "{}", template.name);
+                    assert_eq!(after.len(), size[0] * size[1] * 4, "{}", template.name);
+                }
+                Output::Scene(rgb) => assert!(!rgb.is_empty()),
+                Output::Shots { levels, .. } => assert!(!levels.is_empty()),
+                Output::Exposure { values, .. } => assert!(!values.is_empty()),
+            }
+        }
+    }
+
+    #[cfg(feature = "gpu-preview")]
+    #[test]
+    fn gpu_requests_preserve_the_cpu_sample() {
+        let stop = AtomicBool::new(false);
+        for name in ["Afterlight", "Etch", "Scanline", "Chisel", "Nightwire", "Harbor", "Prism", "Portal", "Trio"] {
+            let draft = Template::named(name).unwrap().create("org.example.compare").unwrap();
+            let preview = |gpu| {
+                let view = View { gpu, ..View::default() };
+                let Output::Picture { after, caption, .. } = render(draft.recipe().unwrap(), view, None, &stop).unwrap() else {
+                    panic!("{name} needs a picture");
+                };
+                if gpu {
+                    eprintln!("{name} {caption}");
+                }
+                after
+            };
+            assert!(preview(false) == preview(true), "{name}");
+        }
+    }
 }
