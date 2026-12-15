@@ -44,6 +44,8 @@ impl Template {
         Dialogue "Interview" "Favor the starting microphone and protect the opening and closing.",
         Dialogue "Roundtable" "Hold each camera longer before switching.",
         Pulse "Lantern" "Stabilize exposure with shadow protection.",
+        Pulse "Daybreak" "Shift a clip from cool dawn to warm daylight over an adjustable interval.",
+        Pulse "Footlights" "Adapt shadow lift, highlight protection and color to each measured frame.",
         Portrait "Prism" "Split tones between ink and paper colors.",
         Portrait "Texture" "Boost local texture and lift tone.",
         Portrait "Moon" "Paint a shaded sphere with pressure-sensitive brushes.",

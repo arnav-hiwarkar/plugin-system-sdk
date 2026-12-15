@@ -1,0 +1,43 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.daybreak",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    15
+  ],
+  "settings": {
+    "Pulse": {
+      "radius": 6,
+      "max_stops": 0.42,
+      "cut": 0.4,
+      "strength": 0.85
+    }
+  },
+  "program": [
+    "meter = source",
+    "time = z meter",
+    "start = slider 0.12 0 0.45 Start",
+    "finish = slider 0.88 0.55 1 Finish",
+    "ramp = smooth start finish time",
+    "cold = slider 0.32 0.1 0.5 Dawn temperature",
+    "warm = slider 0.65 0.5 0.9 Noon temperature",
+    "temperature = mix cold warm ramp",
+    "neutral = value 0.5",
+    "early = slider 0.29 0 0.5 Dawn saturation",
+    "late = value 0.6",
+    "saturation = mix early late ramp",
+    "balance = join temperature neutral saturation",
+    "soft = vector 0.45 0.43 0.61",
+    "bright = vector 0.58 0.48 0.5",
+    "tone = mix soft bright ramp",
+    "steady = slider 0.65 0 1 Deflicker",
+    "one = value 1",
+    "weights = join steady steady one",
+    "result = outputs weights balance tone"
+  ]
+}

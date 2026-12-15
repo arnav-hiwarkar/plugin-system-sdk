@@ -309,9 +309,9 @@ keys. Lights add to the layer in linear color and respect existing opacity. Use
 a visible layer at least two frames long. This is a prescribed flow without
 collisions, emission masks or pressure simulation.
 
-## API 1.14
+## API 1.15
 
-The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. API 1.12 adds an optional embedded 3D table to Grade. API 1.13 adds vector fields v3. API 1.14 adds separate path, tint and shape outputs. `version` is the author's release triple.
+The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. API 1.12 adds an optional embedded 3D table to Grade. API 1.13 adds vector fields v3. API 1.14 adds separate path, tint and shape outputs. API 1.15 extends Pulse with native color tracks. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested
 minor must be supported. API 1.0 supports settings. 1.1 adds Portrait fields and brush
 packs. 1.2 adds motion and audio fields plus Sin and Div. 1.3 adds up to eight sliders.
@@ -406,12 +406,28 @@ Set native color to white to use the authored tint directly. [Spindle](../exampl
 
 Use `draft.with_appearance()?` to add three blocks to an existing path. The initial multiplier is white and the shape leaves every native setting unchanged. A tint picker is added when control slots are available. For the evaluator, `Field::series` takes equal-sized path and `Appearance` buffers. It replaces the input time fractions with positions and writes the additional channels. The host must support all earlier field capabilities plus `outputs`. A single-output kernel refuses this program. Extract the path before blending or transferring between operations.
 
+### Animate color on a clip
+
+Use Pulse at API 1.15 with a version 4 field. The final assignment is `result = outputs weights balance tone`. All registers use [0, 1].
+
+| Input to outputs | First | Second | Third |
+|---|---|---|---|
+| weights | Deflicker lift weight | Deflicker lowering weight | Gate. Below 0.5 disables all seven corrections on this frame |
+| balance | Temperature | Tint | Saturation |
+| tone | Contrast | Highlights | Shadows |
+
+**0.5 is neutral** for the six color and tone channels. Each value contributes `(value − 0.5) × 200 × strength` to its native setting. Saturation starts at 100%, the others at zero. Exposure retains its configured stop limit. Set both deflicker weights to zero and the gate to one for color animation alone.
+
+[Daybreak](../examples/recipes/Daybreak.json) uses the third component of Source, clip time, to warm a scene and restore its saturation. The transition spans the entire selected clip, even across detected cuts. [Footlights](../examples/recipes/Footlights.json) instead reads the first component, measured brightness. It protects bright areas and gives dark frames more shadow detail. Rapid changes can move these tracks abruptly. Inspect them in FilmCraft before applying.
+
+Select **Add appearance** on an existing Pulse program for neutral balance and tone, or use **Copy appearance** to transfer the six channels from another Pulse program. The destination retains its exposure weights and gate. Keep the total within eight controls. The kit reads the same brightness and time inputs as exposure-only Pulse and keeps no extra pictures.
+
 ### Inputs and results
 
 | Adapter | Source | Result |
 |---|---|---|
 | Formation | [t, t, t] where t is instance index / (count − 1), or 0.5 for a single solid | Normalized xyz, centered at (0.5, 0.5, 0.5) and scaled by spread and depth |
-| Pulse | Geometric mean brightness, unsigned correction divided by the limit, normalized frame index | Brightening weight, darkening weight and a gate. A gate under 0.5 suppresses correction |
+| Pulse | Geometric mean brightness, unsigned correction divided by the limit, normalized frame index | Brightening weight, darkening weight and a gate. A gate under 0.5 suppresses correction. Optional [color and tone outputs](#animate-color-on-a-clip) |
 | Drift | [t, t, t] for 65 samples across the layer | Fractions of the configured time, size and intensity |
 | Mend | Estimated donor RGB in normalized layer encoding | RGB for the sparse repair layer before brush alpha |
 | Grade | A normalized RGB lattice point after saturation, contrast and the optional embedded look | Corrected RGB for the table, before the strength mix |

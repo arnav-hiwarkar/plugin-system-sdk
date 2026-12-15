@@ -25,6 +25,10 @@ Choose **Formation → Bridge**, then **Edit blocks → Add appearance**. The la
 
 To vary every cube, try **Reuse program… → Copy appearance → Formation · Spindle** on Bridge. Look for colored cubes of changing size along the bridge. The two sliders that define the donor coil are left out. To try a moving light, open **Beacon → Solstice** and scrub through the sample. Change the two colors or the pulse speed. See [path, tint and shape](../docs/plugin-author-path.md#path-tint-and-shape).
 
+## Animate a clip grade
+
+Open **Pulse → Daybreak**. Move **Start** and **Finish** and hover the Temperature and Saturation tracks to read native values at each frame. **Footlights** reacts to brightness changes in the two sample shots. In **Edit blocks**, choose the last row to follow the weights, color and tone inputs. **Lantern → Edit blocks → Add appearance** keeps the original shadow gate. Change a neutral value into a vector to control its channels independently. Check the result in FilmCraft on the actual clip. [Pulse channel mapping](../docs/plugin-author-path.md#animate-color-on-a-clip).
+
 ## Follow a calculation
 
 Open **Grade → Estuary**, choose **Edit blocks**, select `luma` and check **Preview selected block**. Try the `tinted` and `graded` rows in turn. Each selection feeds the chosen output through the same native operation. Uncheck the box to restore the whole program. To turn the selection into the new output, choose **Extract selected branch**. The editor removes all rows and controls outside its dependencies. **Remove unused blocks** does the same for the final output. Review the result, then keep the program or cancel.
