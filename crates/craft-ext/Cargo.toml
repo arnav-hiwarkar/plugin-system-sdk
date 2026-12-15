@@ -10,8 +10,8 @@ publish = false
 workspace = true
 
 [dependencies]
+craft-plugin-review = { path = "../craft-plugin-review" }
 craft-ext-core.workspace = true
-craft-ext-store = { path = "../ext-store" }
 craft-glow-host = { path = "../craft-glow-host" }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 serde.workspace = true

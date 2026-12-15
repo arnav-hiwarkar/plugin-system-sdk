@@ -1,5 +1,5 @@
 mod golden;
-use craft_ext_store::glow::{Package, ReceiptComparison};
+use craft_plugin_review::{Review, glow::ReceiptComparison};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -49,10 +49,15 @@ fn first_walk_freezes_input_and_inspects_outside_project() {
     let bytes = fs::read(path).unwrap();
     let hash = Sha256::digest(&bytes).iter().map(|x| format!("{x:02x}")).collect::<String>();
     assert_eq!(receipt, format!("{hash} craft.glow.strength.1\n"));
-    let retained = Package::read(&bytes, "963e59c9cb9e372cb74e9b81fb441e9a686d5294").unwrap();
-    assert_eq!(retained.compare_test_line(&receipt), ReceiptComparison::Match);
+    let mut retained = Review::default();
+    let imported = retained.import(&bytes).unwrap();
+    assert_eq!(imported.digest, hash);
+    assert!(!imported.enabled);
+    let checked = retained.compare(&receipt).unwrap();
+    assert_eq!(checked.comparison, Some(ReceiptComparison::Match));
+    assert!(!checked.enabled);
     let text = run(root.path(), &["inspect", path], true);
-    assert_eq!(retained.compare_test_line(&text), ReceiptComparison::Invalid);
+    assert_eq!(retained.compare(&text).unwrap().comparison, Some(ReceiptComparison::Invalid));
     assert_eq!(text.lines().count(), 4);
     assert!(text.starts_with("UNBOUND"));
     assert!(text.contains(&format!("ID org.example.glow · version 0.1.0 · entry glow · digest {hash}")));

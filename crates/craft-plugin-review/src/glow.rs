@@ -8,7 +8,7 @@ use std::fmt;
 pub const SCHEMA_ID: &str = "craft.glow.strength.1";
 
 /// Result of comparing a test receipt. All three outcomes leave the import Off.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[must_use]
 pub enum ReceiptComparison {
     Invalid,
@@ -208,7 +208,7 @@ impl Package {
     pub fn sdk_pin(&self) -> &str {
         &self.sdk_pin
     }
-    pub fn finishes(&self) -> &[&str] {
+    pub fn finishes(&self) -> &[&'static str] {
         &self.finishes
     }
 }

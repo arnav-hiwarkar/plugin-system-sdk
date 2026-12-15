@@ -1,6 +1,6 @@
 use crate::{Result, SDK};
 use craft_ext_core::id::ExtensionId;
-use craft_ext_store::glow::Package;
+use craft_plugin_review::glow::Package;
 use proc_macro2::{Spacing, Span, TokenStream, TokenTree};
 use serde::{Deserialize, Serialize};
 use std::{path::Path, str::FromStr};

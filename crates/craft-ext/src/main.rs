@@ -1,4 +1,5 @@
-use craft_ext_store::glow::{MAX_PACKAGE_BYTES, Package, SCHEMA_ID};
+use craft_plugin_review::SDK_PIN as SDK;
+use craft_plugin_review::glow::{MAX_PACKAGE_BYTES, Package, SCHEMA_ID};
 use std::{
     env,
     fs::{self, File},
@@ -14,7 +15,6 @@ mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const USAGE: &str = "Usage: craft-ext new glow --id <owned-id> | build | test --expect glow-a | pack | inspect <artifact>";
-const SDK: &str = "963e59c9cb9e372cb74e9b81fb441e9a686d5294";
 
 fn main() -> ExitCode {
     match run() {
