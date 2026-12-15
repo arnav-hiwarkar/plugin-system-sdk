@@ -1,6 +1,16 @@
-//! Outward-only barrel sampling allows in-place rendering with one scratch row.
+//! Outward-only sampling needs one row or a bounded band instead of a second image.
 //! Fixed-point positions keep the CPU and host shader on the same texel grid.
 use super::{Pixel, allocate, check};
+
+#[cfg(feature = "parallel-optics")]
+use rayon::prelude::*;
+
+// Keep cancellation on the invoking thread. Even for panoramas, finish or
+// discard each band before letting any worker observe the next source band.
+#[cfg(feature = "parallel-optics")]
+fn rows_per_band(len: usize, w: usize) -> usize {
+    if len >= 262_144 && w >= 256 && rayon::current_num_threads() > 1 { (65_536 / w).max(1) } else { 1 }
+}
 
 fn sample(src: &[Pixel], w: i32, h: i32, at: [i32; 2], c: usize, alpha: f32) -> f32 {
     let [x, y] = at.map(|v| v >> 13);
@@ -63,6 +73,17 @@ impl Lens {
             return Ok(());
         }
         let h = pixels.len() / w;
+        #[cfg(feature = "parallel-optics")]
+        {
+            let rows = rows_per_band(pixels.len(), w);
+            if rows > 1 {
+                check(stop)?;
+                // Fall back to one row if the extra band does not fit.
+                if let Ok(mut band) = allocate(rows * w, [0.; 4]) {
+                    return self.bands(pixels, w, &mut band, stop);
+                }
+            }
+        }
         let mut row = allocate(w, [0.; 4])?;
         // Each displaced y is either unchanged or further from the center.
         // Taps of weight zero can touch a completed row but never contribute.
@@ -70,6 +91,31 @@ impl Lens {
             check(stop)?;
             self.row(pixels, &mut row, y as i32);
             pixels[y * w..][..w].copy_from_slice(&row);
+        }
+        check(stop)
+    }
+
+    #[cfg(feature = "parallel-optics")]
+    fn bands(self, pixels: &mut [Pixel], w: usize, band: &mut [Pixel], stop: &impl Fn() -> bool) -> Result<(), &'static str> {
+        let h = pixels.len() / w;
+        let n = band.len() / w;
+        // Finish all reads against an immutable source, then commit this
+        // band. Displacement never points back toward an earlier band.
+        let mut render = |first: usize, end: usize| {
+            check(stop)?;
+            let rows = &mut band[..(end - first) * w];
+            rows.par_chunks_exact_mut(w).enumerate().for_each(|(i, dst)| {
+                self.row(pixels, dst, (first + i) as i32);
+            });
+            pixels[first * w..end * w].copy_from_slice(rows);
+            Ok::<(), &'static str>(())
+        };
+        let center = h / 2;
+        for end in (1..=center).rev().step_by(n) {
+            render(end.saturating_sub(n), end)?;
+        }
+        for first in (center..h).step_by(n) {
+            render(first, (first + n).min(h))?;
         }
         check(stop)
     }
@@ -96,10 +142,10 @@ pub(super) fn grain(
     if amount == 0. {
         return Ok(());
     }
-    for (y, row) in pixels.chunks_exact_mut(w).enumerate() {
-        check(stop)?;
+    let render = |y: usize, row: &mut [Pixel]| {
+        let row_seed = seed ^ ((y / cell) as u32).wrapping_mul(0x85ebca6b);
         for (x, block) in row.chunks_mut(cell).enumerate() {
-            let key = seed ^ (x as u32).wrapping_mul(0x9e3779b9) ^ ((y / cell) as u32).wrapping_mul(0x85ebca6b);
+            let key = row_seed ^ (x as u32).wrapping_mul(0x9e3779b9);
             let mono = noise(key);
             let delta = [1u32, 2, 3].map(|i| {
                 let color = noise(key ^ i.wrapping_mul(0xc2b2ae35));
@@ -111,6 +157,21 @@ pub(super) fn grain(
                 }
             }
         }
+    };
+    #[cfg(feature = "parallel-optics")]
+    {
+        let n = rows_per_band(pixels.len(), w);
+        if n > 1 {
+            for (b, band) in pixels.chunks_mut(n * w).enumerate() {
+                check(stop)?;
+                band.par_chunks_exact_mut(w).enumerate().for_each(|(i, row)| render(b * n + i, row));
+            }
+            return check(stop);
+        }
+    }
+    for (y, row) in pixels.chunks_exact_mut(w).enumerate() {
+        check(stop)?;
+        render(y, row);
     }
     check(stop)
 }
@@ -144,6 +205,46 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[cfg(feature = "parallel-optics")]
+    #[test]
+    fn optical_bands_match_scalar_bits_and_stop_on_the_caller() {
+        use std::cell::Cell;
+        let (w, h) = (1019, 301);
+        let source: Vec<_> = (0..w * h)
+            .map(|i| {
+                let a = (i % 9) as f32 * 0.125;
+                [a * (i % 17) as f32, -a, 0.4 * a, a]
+            })
+            .collect();
+        let exercise = |threads| {
+            rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap().install(|| {
+                let mut frame = source.clone();
+                let lens = Lens { bend: 0.72, fringe: 0.43, shade: 0.85 };
+                lens.apply(&mut frame, w, &|| false).unwrap();
+                grain(&mut frame, w, 0.1, 0.3, 7, 123, &|| false).unwrap();
+                if threads > 1 {
+                    let calls = Cell::new(0);
+                    let cancel = || {
+                        calls.set(calls.get() + 1);
+                        calls.get() >= 3
+                    };
+                    let mut copy = source.clone();
+                    assert!(lens.apply(&mut copy, w, &cancel).is_err());
+                    assert_eq!(calls.get(), 3);
+                    calls.set(0);
+                    assert!(grain(&mut copy, w, 0.1, 0.3, 7, 123, &cancel).is_err());
+                    assert_eq!(calls.get(), 3);
+                }
+                frame
+            })
+        };
+        let serial = exercise(1);
+        let parallel = exercise(3);
+        for (a, b) in serial.iter().zip(parallel) {
+            assert_eq!(a.map(f32::to_bits), b.map(f32::to_bits));
         }
     }
 
