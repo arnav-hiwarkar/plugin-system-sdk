@@ -452,6 +452,11 @@ impl Review {
 
     /// Call from explicit consent only. A receipt comparison alone never takes this step.
     pub fn enable<T: PartialEq>(&self, offer: &Offer, target: T) -> Result<Grant<T>, String> {
+        self.enable_with(offer, || Ok(target))
+    }
+
+    /// Validate consent, import identity and the receipt before resolving native data for this target.
+    pub fn enable_with<T: PartialEq>(&self, offer: &Offer, resolve: impl FnOnce() -> Result<T, String>) -> Result<Grant<T>, String> {
         let current = self.offer_with(offer.settings.operation(), offer.required)?;
         if !current.import.ptr_eq(&offer.import)
             || current.field != offer.field
@@ -469,6 +474,7 @@ impl Review {
         if matches!(current.status.comparison, Some(ReceiptComparison::Invalid | ReceiptComparison::Mismatch)) {
             return Err("Receipt did not match. Review the file again.".into());
         }
+        let target = resolve()?;
         let cancellation = Cancellation { import: current.import.clone(), cancelled: Arc::new(AtomicBool::new(false)) };
         Ok(Grant { import: current.import, target, settings: current.settings, cancellation })
     }
