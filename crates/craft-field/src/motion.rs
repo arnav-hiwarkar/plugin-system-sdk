@@ -131,6 +131,18 @@ impl Simulation {
         if self.pin_first {
             velocity[0] = [0.0; 3];
         }
+        for (i, body) in bodies.iter_mut().enumerate() {
+            let limit = self.floor - body.size * 0.5;
+            if body.center[1] > limit {
+                if i < fixed {
+                    return Err("The anchored body intersects the floor. Raise the first body or move the floor down.");
+                }
+                body.center[1] = limit;
+                if velocity[i][1] > 0.0 {
+                    velocity[i][1] *= -self.bounce;
+                }
+            }
+        }
         let rest: Vec<_> = bodies
             .windows(2)
             .map(|pair| {
@@ -195,7 +207,9 @@ impl Simulation {
                     let limit = self.floor - bodies[i].size * 0.5;
                     if bodies[i].center[1] > limit {
                         bodies[i].center[1] = limit;
-                        velocity[i][1] = -velocity[i][1].abs() * self.bounce;
+                        if velocity[i][1] > 0.0 {
+                            velocity[i][1] *= -self.bounce;
+                        }
                     }
                     if !bodies[i].center.into_iter().all(|v| (-8.0..=8.0).contains(&v)) {
                         return Err("Motion leaves the eight-span limit. Reduce the launch speed, gravity or duration.");
