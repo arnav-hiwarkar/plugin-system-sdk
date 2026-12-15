@@ -1,8 +1,16 @@
+#[cfg(feature = "beacon")]
 pub mod beacon;
+#[cfg(feature = "dialogue")]
 pub mod dialogue;
+#[cfg(feature = "lab")]
 pub mod grade;
+#[cfg(feature = "lab")]
 pub mod mend;
+#[cfg(feature = "portrait")]
 pub mod portrait;
+#[cfg(feature = "lab")]
 pub mod scene;
+#[cfg(feature = "lab")]
 pub mod swarm;
+#[cfg(feature = "lab")]
 pub mod temporal;

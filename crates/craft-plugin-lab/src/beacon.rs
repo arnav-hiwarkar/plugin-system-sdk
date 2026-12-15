@@ -1,3 +1,4 @@
+#[cfg(feature = "lab")]
 use craft_glow_host::{Refusal as GlowError, render};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -6,15 +7,18 @@ pub enum Refusal {
     InvalidColor,
     InvalidControls,
     Lost,
+    #[cfg(feature = "lab")]
     Glow(GlowError),
 }
 
+#[cfg(feature = "lab")]
 #[derive(Debug, PartialEq)]
 pub struct Composite {
     pub center: (usize, usize),
     pub pixels: Vec<[f32; 4]>,
 }
 
+#[cfg(feature = "lab")]
 pub fn follow(width: usize, frame: &[[f32; 4]], mask: &[u8], previous: (usize, usize)) -> Result<Composite, Refusal> {
     let (x, y) = previous;
     if !(1..=512).contains(&width)

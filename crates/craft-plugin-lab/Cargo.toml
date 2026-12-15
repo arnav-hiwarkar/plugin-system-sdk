@@ -9,7 +9,23 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+default = ["lab"]
+lab = ["beacon", "dialogue", "portrait", "dep:craft-glow-host"]
+beacon = []
+dialogue = []
+portrait = ["dep:craft-brush-pack"]
+
+[[example]]
+name = "demo"
+required-features = ["lab"]
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+required-features = ["lab"]
+
 [dependencies]
-craft-glow-host = { path = "../craft-glow-host" }
-craft-brush-pack = { path = "../craft-brush-pack" }
+craft-glow-host = { path = "../craft-glow-host", optional = true }
+craft-brush-pack = { path = "../craft-brush-pack", optional = true }
 craft-field = { path = "../craft-field" }
