@@ -152,6 +152,19 @@ Use `Fragment::extract(&draft, "Shelter", "protected", &["rgb", "graded"])` to e
 
 The author tools expand the calculation in place and rename conflicting variables or control labels. Existing variations inherit defaults for new controls. Insertion must fit the destination's 32 blocks, eight controls and four colors. An editor receives a single self-contained recipe through the existing review and permission checks. The fragment file stays out of the package.
 
+### Repeat a calculation
+
+In Studio open Prism, edit blocks, select `luma` and choose Fragments → Examples → Contour. Connect `signal` to `luma` and set Passes to 3. The first pass adds five blocks. The next two add three each. All three use the same Fold rate and Fold shift controls. Inspect the new result, change the slider defaults and keep the program.
+
+The equivalent CLI operation writes a new draft under your ID.
+
+```sh
+craft-ext iterate examples/recipes/Prism.json --after luma --fragment @Contour --feed signal --passes 3 --id studio.example.facets signal=luma
+craft-ext pack studio.example.facets.json --for photocraft
+```
+
+Rust authors can call `fragment.iteration_cost("signal", 3)?` before `fragment.iterate(&draft, "luma", &[("signal", "luma")], "signal", 3)?`. The feedback input receives the previous result on passes two through eight. Other inputs keep their original connections. The author tool emits independent calculations once and only repeats the dependent expressions. Every downstream use of the selected block receives the last result. The 32-block and work limits apply to the expanded program. There is no loop instruction or retained state in the editor.
+
 ### Save several variations in one package
 
 Start with [Duet](../examples/recipes/Duet.json), a portable Grade. **Indigo**, **Rosewood** and **Sage** set both color pickers and three sliders together. Each choice replaces all package controls. The user can refine them before the next preview. The reviewed operation, brushes, native settings, selected target and permission stay fixed.

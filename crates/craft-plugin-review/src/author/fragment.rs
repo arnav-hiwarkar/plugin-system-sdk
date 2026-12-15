@@ -26,10 +26,12 @@ pub struct Fragment {
 impl Fragment {
     pub const MAX_BYTES: usize = 16 * 1024;
     pub const MAX_INPUTS: usize = 8;
+    pub const MAX_PASSES: usize = 8;
     const SCHEMA: &'static str = "craft.fragment.1";
 
     /// Portable examples bundled only with author tools.
     pub const EXAMPLES: &'static [(&'static str, &'static [u8])] = &[
+        ("Contour", include_bytes!("../../../../examples/fragments/Contour.fragment.json")),
         ("Return", include_bytes!("../../../../examples/fragments/Return.fragment.json")),
         ("Shelter", include_bytes!("../../../../examples/fragments/Shelter.fragment.json")),
         ("Ceiling", include_bytes!("../../../../examples/fragments/Ceiling.fragment.json")),
@@ -188,44 +190,78 @@ impl Fragment {
     /// Insert after a block and reconnect all its downstream consumers to the fragment result.
     /// Each (input, block) pair must name the selected block or one of its predecessors.
     pub fn insert(&self, draft: &Draft, after: &str, connections: &[(&str, &str)]) -> Result<Draft, String> {
+        self.iterate(draft, after, connections, &self.inputs[0], 1)
+    }
+
+    fn plan(&self, feedback: &str, passes: usize) -> Result<(usize, u32, usize), String> {
+        if !(1..=Self::MAX_PASSES).contains(&passes) {
+            return Err(format!("Choose 1–{} passes.", Self::MAX_PASSES));
+        }
+        let port = self.inputs.iter().position(|n| n == feedback).ok_or("Choose a fragment input to receive each result.")?;
+        let mut varying = 1u32 << port;
+        for (i, b) in self.blocks.iter().enumerate().skip(self.inputs.len()) {
+            if b.inputs[..b.op.ports().len()].iter().any(|&arg| varying & (1u32 << arg) != 0) {
+                varying |= 1 << i;
+            }
+        }
+        let per_pass = varying.count_ones() as usize - 1;
+        Ok((port, varying, self.cost() + (passes - 1) * per_pass))
+    }
+
+    /// Additional blocks after expanding repeated calculations and sharing controls and invariant branches.
+    pub fn iteration_cost(&self, feedback: &str, passes: usize) -> Result<usize, String> {
+        self.plan(feedback, passes).map(|(_, _, cost)| cost)
+    }
+
+    /// Feed the previous result into one input. Keep the other wires fixed. Expand at author time only.
+    pub fn iterate(&self, draft: &Draft, after: &str, connections: &[(&str, &str)], feedback: &str, passes: usize) -> Result<Draft, String> {
+        let (port, varying, cost) = self.plan(feedback, passes)?;
         let mut blocks = draft.blocks()?;
         let at = blocks.iter().position(|b| b.name == after).ok_or("Choose an existing block to transform.")?;
         if blocks[at].op == Op::Outputs {
             return Err("Insert into a branch before the outputs block.".into());
         }
-        if blocks.len() + self.cost() > Block::LIMIT {
-            return Err(format!("This fragment adds {} blocks. Only {} slots remain.", self.cost(), Block::LIMIT - blocks.len()));
+        if blocks.len() + cost > Block::LIMIT {
+            return Err(format!("This fragment adds {} blocks. Only {} slots remain.", cost, Block::LIMIT - blocks.len()));
         }
         if connections.len() != self.inputs.len() {
             return Err("Connect every named input exactly once.".into());
         }
-        let mut refs = Vec::with_capacity(self.blocks.len());
-        for port in &self.inputs {
+        let mut refs = [0u8; Block::LIMIT];
+        for (i, port) in self.inputs.iter().enumerate() {
             let &(_, source) = connections.iter().find(|(name, _)| *name == port.as_str()).ok_or_else(|| format!("Connect {port}."))?;
             let index =
                 blocks[..=at].iter().position(|b| b.name == source).ok_or_else(|| format!("Connect {port} to a block at or before {after}."))?;
-            refs.push(index as u8);
+            refs[i] = index as u8;
         }
-        if !refs.contains(&(at as u8)) {
+        if !refs[..self.inputs.len()].contains(&(at as u8)) {
             return Err(format!("Connect at least one input to {after}."));
         }
         let original = blocks.len();
         for block in &mut blocks[at + 1..] {
             for slot in &mut block.inputs[..block.op.ports().len()] {
                 if usize::from(*slot) >= at {
-                    *slot += self.cost() as u8;
+                    *slot += cost as u8;
                 }
             }
         }
-        for block in &self.blocks[self.inputs.len()..] {
-            let mut copy = block.clone();
-            for slot in &mut copy.inputs[..block.op.ports().len()] {
-                *slot = refs[usize::from(*slot)];
+        for pass in 0..passes {
+            if pass != 0 {
+                refs[port] = refs[self.blocks.len() - 1];
             }
-            refs.push((at + 1 + blocks.len() - original) as u8);
-            push(&mut blocks, copy);
+            for (i, block) in self.blocks.iter().enumerate().skip(self.inputs.len()) {
+                if pass != 0 && varying & (1 << i) == 0 {
+                    continue;
+                }
+                let mut copy = block.clone();
+                for slot in &mut copy.inputs[..block.op.ports().len()] {
+                    *slot = refs[usize::from(*slot)];
+                }
+                refs[i] = (at + 1 + blocks.len() - original) as u8;
+                push(&mut blocks, copy);
+            }
         }
-        blocks[at + 1..].rotate_right(self.cost());
+        blocks[at + 1..].rotate_right(cost);
         draft.with_blocks(&blocks)
     }
 }

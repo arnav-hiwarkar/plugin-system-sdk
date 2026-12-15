@@ -1,0 +1,12 @@
+{
+  "schema": "craft.fragment.1",
+  "name": "Contour",
+  "inputs": ["signal"],
+  "program": [
+    "frequency = slider 1.55 1 3 Fold rate",
+    "bias = slider 0.08 -0.5 0.5 Fold shift",
+    "scaled = mul signal frequency",
+    "shifted = add scaled bias",
+    "reflected = fold shifted"
+  ]
+}

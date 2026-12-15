@@ -16,6 +16,8 @@ struct Connections {
     item: Fragment,
     program: String,
     wires: Vec<Option<usize>>,
+    passes: usize,
+    feed: usize,
 }
 
 pub(super) enum Choice {
@@ -42,7 +44,8 @@ impl Panel {
             {
                 *last = Some(self.at);
             }
-            Ok(Connections { item, program, wires })
+            let feed = wires.iter().position(|v| *v == Some(self.at)).unwrap_or(0);
+            Ok(Connections { item, program, wires, feed, passes: 1 })
         }) {
             Ok(chosen) => self.chosen = Some(chosen),
             Err(e) => self.notice = Some(Err(e)),
@@ -110,7 +113,27 @@ impl Panel {
             }
         });
         if let Some(conn) = &mut self.chosen {
-            ui.strong(format!("{} · adds {} blocks", conn.item.name(), conn.item.cost()));
+            ui.strong(conn.item.name());
+            if ui.add(egui::Slider::new(&mut conn.passes, 1..=Fragment::MAX_PASSES).text("Passes")).changed() {
+                self.notice = None;
+            }
+            if conn.passes > 1 {
+                ui.label("Choose which input receives the previous result. All other inputs and controls stay fixed.");
+                for (i, port) in conn.item.inputs().iter().enumerate() {
+                    if ui.radio_value(&mut conn.feed, i, format!("Repeat into {port}")).changed() {
+                        self.notice = None;
+                    }
+                }
+            }
+            let feed = &conn.item.inputs()[conn.feed];
+            let cost = match conn.item.iteration_cost(feed, conn.passes) {
+                Ok(n) => n,
+                Err(e) => {
+                    ui.label(e);
+                    return Choice::Stay;
+                }
+            };
+            ui.label(format!("Adds {cost} blocks in {} passes", conn.passes));
             ui.collapsing("Calculation", |ui| {
                 ui.monospace(&conn.program);
             });
@@ -127,7 +150,7 @@ impl Panel {
                     });
                 });
             }
-            let total = blocks.len() + conn.item.cost();
+            let total = blocks.len() + cost;
             let issue = if total > Block::LIMIT {
                 Some(format!("Free {} blocks to insert this fragment.", total - Block::LIMIT))
             } else if !conn.wires.contains(&Some(self.at)) {
@@ -147,8 +170,8 @@ impl Panel {
                     .zip(&conn.wires)
                     .filter_map(|(port, wire)| wire.and_then(|i| blocks.get(i)).map(|b| (port.as_str(), b.name.as_str())))
                     .collect();
-                match draft().and_then(|d| conn.item.insert(&d, &self.output, &pairs)).and_then(|next| next.blocks()) {
-                    Ok(next) => return Choice::Insert(next, self.at + conn.item.cost()),
+                match draft().and_then(|d| conn.item.iterate(&d, &self.output, &pairs, feed, conn.passes)).and_then(|next| next.blocks()) {
+                    Ok(next) => return Choice::Insert(next, self.at + cost),
                     Err(e) => self.notice = Some(Err(e)),
                 }
             }

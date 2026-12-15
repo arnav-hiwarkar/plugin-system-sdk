@@ -198,3 +198,7 @@ Try **Portrait → Prism**, then **Edit blocks → Add focus** and keep the prog
 In **Formation → Carousel**, enable **Include rig defaults** to edit the group's segments, camera distance and orientation choices. Studio shows the authored motion. Camera follow and the parent null need a native composition and an explicit placement decision in EffectCraft.
 
 In **Dialogue → Minutes** adjust **Include marker defaults** and hover the activity strip to see time bounds and peak window level. The strip is independent of the proposed camera cuts. Short runs leave gaps. A local paired WAV replaces the generated microphones. Export keeps only the settings and program.
+
+## Repeat a fragment
+
+Select a block and open Fragments. Choose an example or a local fragment file. Set Passes from 1 to 8 and choose the input that receives the previous result. The block count includes the repeated math and a single copy of each shared parameter. Try Contour with Prism's luma and three passes. You can inspect every expanded expression before keeping it.

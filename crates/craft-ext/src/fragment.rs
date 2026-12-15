@@ -20,7 +20,7 @@ pub(super) fn save(path: &str, output: &str, inputs: &str, name: &str) -> Result
     line(label)
 }
 
-pub(super) fn insert(path: &str, after: &str, file: &str, id: &str, bindings: &[&str]) -> Result<()> {
+pub(super) fn insert(path: &str, after: &str, file: &str, id: &str, bindings: &[&str], iteration: Option<(&str, usize)>) -> Result<()> {
     let mut draft = Draft::read(&bounded(Path::new(path), MAX_PACKAGE_BYTES)?)?;
     if draft.id == id {
         return Err("Choose a new ID for the connected program.".into());
@@ -37,6 +37,9 @@ pub(super) fn insert(path: &str, after: &str, file: &str, id: &str, bindings: &[
         bindings.iter().map(|arg| arg.split_once('=').ok_or("Use input=block for each connection.")).collect::<std::result::Result<Vec<_>, _>>()?;
     draft.id = id.to_string();
     draft.version = [1, 0, 0];
-    let next = fragment.insert(&draft, after, &connections)?;
+    let next = match iteration {
+        Some((input, count)) => fragment.iterate(&draft, after, &connections, input, count)?,
+        None => fragment.insert(&draft, after, &connections)?,
+    };
     write_recipe(id, &next.source()?)
 }
