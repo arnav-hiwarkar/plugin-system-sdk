@@ -181,6 +181,17 @@ pub struct ControlPoint {
 }
 
 impl Control {
+    /// The same bounded step in every control surface. A stale or malformed
+    /// value cannot be repaired into a valid action by stepping it.
+    pub fn nudged(&self, value: f32, increase: bool) -> Option<f32> {
+        if !self.kind.accepts(self.min, self.max, value) {
+            return None;
+        }
+        let step = self.style.nudge?;
+        let next = (value + if increase { step } else { -step }).clamp(self.min, self.max);
+        (next != value && self.kind.accepts(self.min, self.max, next)).then_some(next)
+    }
+
     /// Resolve nested disclosure without changing the binding order or author defaults.
     pub fn visible(controls: &[Self], mut index: usize, values: &[f32]) -> bool {
         while let Some(c) = controls.get(index) {
@@ -458,8 +469,8 @@ macro_rules! control_widget {
         if control.style.nudge.is_some() || !control.style.stops.is_empty() {
             ui.horizontal_wrapped(|ui| {
                 if let Some(step) = control.style.nudge {
-                    for (direction, delta) in [("Decrease", -step), ("Increase", step)] {
-                        let next = (*value + delta).clamp(control.min, control.max);
+                    for (direction, increase) in [("Decrease", false), ("Increase", true)] {
+                        let next = control.nudged(*value, increase).unwrap_or(*value);
                         if ui
                             .add_enabled(next != *value, egui::Button::new(format!("{direction} {step}{}", control.style.unit)))
                             .on_hover_text(label)

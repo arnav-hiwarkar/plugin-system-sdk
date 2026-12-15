@@ -30,6 +30,7 @@ pub enum Adapter {
     FilmDialogueV5,
     FilmDialogueV6,
     FilmDialogueV8,
+    FilmDialogueV9,
     PhotoSelectionV1,
     PhotoSelectionV2,
     PhotoSelectionV3,
@@ -76,6 +77,7 @@ impl Adapter {
             FilmDialogueV3 => (Surface::DialoguePicker, 3),
             FilmDialogueV6 => (Surface::DialoguePicker, 6),
             FilmDialogueV8 => (Surface::DialoguePicker, 8),
+            FilmDialogueV9 => (Surface::DialoguePicker, 9),
             FilmDialogueV5 => (Surface::DialoguePicker, 5),
             FilmDialogueV4 => (Surface::DialoguePicker, 4),
             PhotoSelectionV1 => (Surface::Selection, 1),
@@ -116,7 +118,7 @@ impl Adapter {
             field_v3: true,
             expanded_program: revision >= if dialogue { 5 } else { 6 },
             motion: layer && revision >= 8,
-            panel_tools: revision >= 9 && !dialogue,
+            panel_tools: revision >= 9,
             conditional_controls: revision >= 8,
             simulation: layer && revision >= 8,
             large_scene: layer && revision >= 6,
@@ -168,7 +170,7 @@ impl Offer {
         use Adapter::*;
         use Reference::*;
         let op = self.settings.operation();
-        [EffectLayerV9, FilmClipV9, FilmDialogueV8, PhotoSelectionV9]
+        [EffectLayerV9, FilmClipV9, FilmDialogueV9, PhotoSelectionV9]
             .into_iter()
             .filter(|adapter| adapter.operations().contains(&op))
             .map(|adapter| {

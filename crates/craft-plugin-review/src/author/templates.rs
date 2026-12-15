@@ -77,6 +77,7 @@ impl Template {
         Formation "Blossom" "Unfold a ring of cones in staggered order.",
         Dialogue "Crosstalk" "Suppress camera switches while voices overlap.",
         Dialogue "Underscore" "Shape music dips for solo speech and overlap while protecting camera cuts.",
+        Dialogue "MicCheck" "Review microphone voting with an inline policy, named thresholds and precise steps.",
         Dialogue "Chair" "Pick microphone priority and decide whether to hold during overlap.",
         Dialogue "Minutes" "Review microphone activity above a meeting-room floor in intervals of at least 600 ms.",
         Dialogue "Interview" "Favor the starting microphone and protect the opening and closing.",
