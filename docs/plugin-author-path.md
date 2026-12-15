@@ -8,7 +8,7 @@ first editor walk. This pass has no editor or runtime qualification.
 
 ## Build a spatial effect, a panel or a motion rig
 
-The following walkthrough uses recipe API 1.29. EffectLayerV9, FilmClipV9 and PhotoSelectionV9 accept inline panels and matrix filters. FilmDialogueV8 accepts conditional forms without the extra buttons. Each host still checks the actual selection, media, requested operations and working space. A template destination means the adapter understands the recipe.
+The following walkthrough uses recipe API 1.29. EffectLayerV9, FilmClipV9 and PhotoSelectionV9 accept inline panels and matrix filters. FilmDialogueV9 supports conditional panels, native radio groups, units, named values and steps. Each host still checks the actual selection, media, requested operations and working space. A template destination means the adapter understands the recipe.
 
 After the build hold, start in a clean folder with an ID you own.
 
@@ -51,9 +51,47 @@ API 1.28 supports `"when":{"control":"CRT finish","equals":1}` on later controls
 * [Drop](../examples/recipes/Drop.json), [Lanyard](../examples/recipes/Lanyard.json) and [Chime](../examples/recipes/Chime.json) start from a static Formation. Turn on **Simulate contacts** to edit gravity, velocity, floor, bounce, drag and adjacent springs. Up to 48 equal-mass sphere proxies take 256 fixed steps. A pinned first body must clear the floor. The resulting 33 poses scale to the anchor span, subject to native key and geometry budgets. The solver does not read scene meshes.
 * For FilmCraft optical automation, place Strength keys on up to 64 different clip times and preview before applying. The native project preserves the passes and keys. Interchange omits them.
 
+### Draw or import samples
+
+Open **Sample curve** on a non-optical recipe. Drag a channel or select a point and use its numeric sliders. **Reverse** flips the order. Changing the point count interpolates all channels and can soften a narrow peak. **Keep program** adopts the edited program. **Cancel** restores the prior program. Reopen a generated path from its JSON or a package fork. Recognition checks the complete wiring, including slider ranges. If the wiring changed, Studio offers a replacement and warns before keeping it.
+
+Save points for reuse with **Templates… → From sample curve…**. Choose the new operation first. A `craft.samples.1` document holds 2–17 equally spaced triples from 0 to 1, within 4096 bytes. **Curve shift** adds an offset before lookup. Values outside the path hold the nearest endpoint. **Curve amount** blends toward the sampled result. These controls stay in the recipe when you save the points separately. A cube used as a path contributes only the 17 neutral samples from its normalized grid.
+
+| Operation | Horizontal axis | Three outputs |
+|---|---|---|
+| Motion | Local layer or text progress | X progress, Y progress, opacity when fade is enabled |
+| Beacon | Layer time | Light X, light Y, brightness multiplier |
+| Formation | Ordered object fraction | X, Y, depth |
+| Drift | Layer time | Simulation time, size and intensity fractions |
+| Dialogue | Fraction of microphone overlap | First and second vote weights, gate |
+| Pulse | Fraction of clip trim | Lift and reduction weights, gate |
+| Grade, Portrait, Mend | Weighted input RGB | Output RGB |
+
+A gate below 0.5 suppresses the vote or correction. The destination retains its native admission rules. On Motion, set nonzero travel for both axes to use both position tracks. See [Sail](../examples/recipes/Sail.json), [Tape](../examples/recipes/Tape.json) and [Inkstone](../examples/recipes/Inkstone.json) and their [sample files](../examples/samples/). Use [MicCheck](../examples/recipes/MicCheck.json) in Dialogue to try conditional microphone voting with named percentage and RMS values. A control cannot enable an input.
+
+After the build hold, from the kit root with a fresh output name, try the following.
+
+```sh
+craft-ext from-samples examples/samples/Sail.json motion --id studio.example.entry
+craft-ext pack studio.example.entry.json --for effectcraft
+```
+
+The Rust author API exposes `SampledCurve::new`, `read`, `from_cube`, `resampled`, `draft`, `blocks` and `from_blocks`. For an offline C++17 starting point, use `craft-ext cpp Sail --id studio.example.flight` and follow the C++ workflow below.
+
 ### Custom computation outside editors
 
-For a bounded iterative function, see [the isolated RGB author example](../experiments/tile/README.md#bake-a-custom-color-algorithm-offline). It runs generated arithmetic on a synthetic grid in a worker and hands a table to the Grade importer. No package carries an executable. The worker remains experimental and cannot read a live editor frame. The SDK field and kernel paths use host-owned evaluators for interactive controls.
+In Studio choose **Bake numeric source…** and inspect one [numeric program](../experiments/tile/examples/bake/). Choose a 17³ synthetic color grid for Grade or a 17-point path for any operation. The dialog shows the immutable source and number of assignments. **Allow this computation once** starts a fresh child. Cancel during work or go back afterward to keep the current draft. **Open editable draft** brings a completed result into normal Studio preview and package export. Editing a source on disk requires choosing it again.
+
+```sh
+craft-ext bake experiments/tile/examples/bake/Arc.rgb --allow-generated-curve beacon --id studio.example.arc
+craft-ext pack studio.example.arc.json --for effectcraft
+craft-ext bake experiments/tile/examples/bake/Tide.rgb --allow-generated-grid --id studio.example.tide
+craft-ext pack studio.example.tide.json
+```
+
+The CLI and Studio interpret [craft.rgb.1](../experiments/tile/README.md#bake-a-custom-color-algorithm-offline) in a separate process. The fixed language has 16 scalar registers, up to 8 KiB of source and at most 96 assignments per sample including repetition. Nonfinite intermediates and outputs outside 0–1 are refused. At most 471,648 assignments run per grid. The parent checks the complete reply and enforces a five-second deadline. Interactive CLI users can press Enter to cancel. Missing Linux bubblewrap or macOS sandbox-exec support, failure to start, cancellation or an invalid result ends the request without a new recipe. Review the error and retry with a fresh grant.
+
+This is an experimental offline path. It requests no project, file or network operations inside the numeric language. Only the table or ordinary field blocks go into a recipe. Runtime OS confinement and termination remain unverified. The separate Wasmtime example shares the grammar and transfer limits, generates a module from the typed instructions and still needs compiler memory qualification on macOS. Neither the CLI nor Studio loads an arbitrary executable or guest. Imported packages always start Off in the editor.
 
 ## Build an editable plugin in Rust
 

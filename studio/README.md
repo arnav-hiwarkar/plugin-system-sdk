@@ -7,6 +7,11 @@ editor adapters. This is unbuilt source. Runtime checks are deferred.
 When builds are authorized, build the package in this directory using its lockfile
 and open the resulting `craft-plugin-studio` executable.
 
+Choose **Bake numeric source…** to review a selected numeric function and approve a single calculation on synthetic colors or a path. **Open editable draft** loads the result. This experimental tool uses a separate bounded interpreter and never sends your sample media. See [author computation](../docs/plugin-author-path.md#custom-computation-outside-editors) for limits and system requirements.
+
+Try **Templates… → Motion → Sail → Sample curve**. Drag the Y progress line and review the entrance. Save the points, then use **Templates… → From sample curve…** to reuse them for another operation. Try Tape for Pulse, Inkstone for Portrait and MicCheck for Dialogue. See [the channel mappings](../docs/plugin-author-path.md#draw-or-import-samples).
+
+
 Use **Templates…** to start with a shipped example. Choose **Grade → Copper** for selective color, **Portrait → Newsprint** for an adjustable screen or **Formation → Scatter** for a seeded 3D pattern. Hover over a template to see what it changes. Choose your own ID before exporting.
 
 Choose **Templates… → Browse and preview…** to try an example before opening it. Filter by compatible editor or operation. Search for a slider name, variation, block or capability. Try **animated motion**, **offset** or **shadow floor**. Switch variations, scrub a motion sample or inspect a graph. The gallery uses generated inputs and keeps the current draft and its local sample separate. **Back to draft** leaves the draft intact. **Use this template** starts a new draft with the selected variation as its defaults. If the open draft has unsaved edits Studio asks before replacing it.
