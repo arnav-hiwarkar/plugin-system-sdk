@@ -1,0 +1,145 @@
+//! A fixed host shader. Ping-pong all optical passes on one device, read only the final plane.
+use super::{RENDERER, Renderer, Usage, checked};
+use craft_field::optics::{Optics, Pass, Stack};
+use std::sync::atomic::Ordering;
+
+type Pixel = [f32; 4];
+const SHADER: &str = include_str!("optics.wgsl");
+
+pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, linear: &[Pixel], stop: &dyn Fn() -> bool) -> Option<Vec<Pixel>> {
+    if width == 0 || linear.len() > 2_097_152 || !linear.len().is_multiple_of(width) || passes.len() > 4 || stop() {
+        return None;
+    }
+    let height = linear.len() / width;
+    Stack::admit(width, height).ok()?;
+    Optics { version: 1, passes: passes.to_vec() }.validate().ok()?;
+    let taps: usize = passes
+        .iter()
+        .map(|pass| match pass {
+            Pass::Bloom { radius, .. } => 4 * usize::from(*radius) + 2,
+            Pass::Outline { .. } => 13,
+            Pass::Crt { .. } => 3,
+        })
+        .sum();
+    if taps * linear.len() > 128 * 1024 * 1024 {
+        return None;
+    }
+    let mut state = RENDERER.try_lock().ok()?;
+    if state.is_none() {
+        *state = Some(Renderer::open()?);
+    }
+    let gpu = state.as_mut()?;
+    if gpu.busy.load(Ordering::Acquire) {
+        gpu.device.poll(wgpu::PollType::Poll).ok()?;
+        if gpu.busy.load(Ordering::Acquire) {
+            return None;
+        }
+    }
+    if stop() {
+        return None;
+    }
+    gpu.prepare(SHADER)?;
+    let result = checked(&gpu.device, || gpu.run_optics(passes, luma, width, height, linear, stop));
+    if result.is_none() && !gpu.busy.load(Ordering::Acquire) {
+        *state = None;
+    }
+    result.flatten().filter(|_| !stop())
+}
+
+impl Renderer {
+    fn run_optics(
+        &self,
+        passes: &[Pass],
+        luma: [f32; 3],
+        width: usize,
+        height: usize,
+        linear: &[Pixel],
+        stop: &dyn Fn() -> bool,
+    ) -> Option<Vec<Pixel>> {
+        let bytes = linear.len() * 16;
+        let device = &self.device;
+        let (_, pipeline) = self.pipelines.front()?;
+        let layout = pipeline.get_bind_group_layout(0);
+        let create = |size: usize, usage, mapped_at_creation| {
+            device.create_buffer(&wgpu::BufferDescriptor { label: None, size: size as u64, usage, mapped_at_creation })
+        };
+        let usage = Usage::STORAGE | Usage::COPY_SRC;
+        let planes = [create(bytes, usage, true), create(bytes, usage, false)];
+        {
+            let mut map = planes[0].get_mapped_range_mut(..).ok()?;
+            if map.len() != bytes {
+                return None;
+            }
+            let mut scratch = [0u8; 16384];
+            for (i, values) in linear.chunks(1024).enumerate() {
+                if stop() {
+                    return None;
+                }
+                let chunk = &mut scratch[..values.len() * 16];
+                for (dst, v) in chunk.chunks_exact_mut(4).zip(values.as_flattened()) {
+                    dst.copy_from_slice(&v.to_le_bytes());
+                }
+                let start = i * scratch.len();
+                map.slice(start..start + values.len() * 16).copy_from_slice(&scratch[..values.len() * 16]);
+            }
+        }
+        planes[0].unmap();
+        let back = create(bytes, Usage::MAP_READ | Usage::COPY_DST, false);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let mut current = 0;
+        let mut record = |op: u32, radius: u32, args: [f32; 3], tint: [f32; 3]| -> Option<()> {
+            if stop() {
+                return None;
+            }
+            let mut values = [0u32; 16];
+            values[..4].copy_from_slice(&[width as u32, height as u32, op, radius]);
+            for (i, data) in [args, tint, luma].into_iter().enumerate() {
+                values[4 + i * 4..7 + i * 4].copy_from_slice(&data.map(f32::to_bits));
+            }
+            let uniform = create(64, Usage::UNIFORM, true);
+            uniform.get_mapped_range_mut(..).ok()?.copy_from_slice(values.map(u32::to_le_bytes).as_flattened());
+            uniform.unmap();
+            let entries = [&planes[current], &planes[1 - current], &uniform].map(|buf| buf.as_entire_binding());
+            let entries =
+                entries.into_iter().enumerate().map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource }).collect::<Vec<_>>();
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &layout, entries: &entries });
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups(width.div_ceil(8) as u32, height.div_ceil(8) as u32, 1);
+            current = 1 - current;
+            Some(())
+        };
+        for &pass in passes {
+            match pass {
+                Pass::Bloom { radius, threshold, knee, gain, tint } => {
+                    record(0, radius.into(), [threshold, knee, 0.0], [0.0; 3])?;
+                    record(1, radius.into(), [0.0; 3], tint.map(|v| v * gain))?;
+                }
+                Pass::Outline { threshold, softness, gain, tint } => record(2, 1, [threshold, softness, 0.0], tint.map(|v| v * gain))?,
+                Pass::Crt { pitch, scan, grille, split } => record(3, pitch.into(), [scan, grille, split as f32], [0.0; 3])?,
+            }
+        }
+        if stop() {
+            return None;
+        }
+        encoder.copy_buffer_to_buffer(&planes[current], 0, &back, 0, bytes as u64);
+        self.submit_read(encoder, &back, bytes, stop, |data| {
+            let mut output = Vec::new();
+            output.try_reserve_exact(linear.len()).ok()?;
+            for chunk in data.chunks(16384) {
+                if stop() {
+                    return None;
+                }
+                for p in chunk.chunks_exact(16) {
+                    let mut px = [0.0; 4];
+                    for (c, v) in px.iter_mut().zip(p.chunks_exact(4)) {
+                        *c = f32::from_le_bytes(v.try_into().ok()?);
+                    }
+                    output.push(px);
+                }
+            }
+            Some(output)
+        })
+    }
+}

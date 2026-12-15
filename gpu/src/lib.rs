@@ -1,4 +1,5 @@
 //! A native host backend for the kit's bounded pixel programs.
+mod optics;
 use craft_field::ComputePlan;
 use craft_plugin_lab::portrait::{PixelAccelerator, PixelInputs, PixelWorkspace};
 use pollster::block_on;
@@ -72,16 +73,16 @@ impl Renderer {
         Some(Self { device, queue, pipelines: Default::default(), busy: Arc::new(AtomicBool::new(false)), identity: Arc::new(()) })
     }
 
-    fn prepare(&mut self, plan: &ComputePlan) -> Option<()> {
+    fn prepare(&mut self, shader: &str) -> Option<()> {
         let device = &self.device;
-        if let Some(i) = self.pipelines.iter().position(|(key, _)| key == plan.wgsl()) {
+        if let Some(i) = self.pipelines.iter().position(|(key, _)| key == shader) {
             let item = self.pipelines.remove(i)?;
             self.pipelines.push_front(item);
         } else {
             let module = checked(device, || {
                 device.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some("Craft pixel math"),
-                    source: wgpu::ShaderSource::Wgsl(plan.wgsl().into()),
+                    source: wgpu::ShaderSource::Wgsl(shader.into()),
                 })
             })?;
             let pipeline = checked(device, || {
@@ -97,7 +98,7 @@ impl Renderer {
             if self.pipelines.len() >= 4 {
                 self.pipelines.pop_back();
             }
-            self.pipelines.push_front((plan.wgsl().to_owned(), pipeline));
+            self.pipelines.push_front((shader.to_owned(), pipeline));
         }
         Some(())
     }
@@ -158,6 +159,49 @@ impl Renderer {
         })
     }
 
+    fn submit_read<T>(
+        &self,
+        encoder: wgpu::CommandEncoder,
+        readback: &wgpu::Buffer,
+        bytes: usize,
+        stop: &dyn Fn() -> bool,
+        consume: impl FnOnce(&[u8]) -> Option<T>,
+    ) -> Option<T> {
+        let (device, queue) = (&self.device, &self.queue);
+        self.busy.store(true, Ordering::Release);
+        let submission = queue.submit([encoder.finish()]);
+        let busy = self.busy.clone();
+        queue.on_submitted_work_done(move || busy.store(false, Ordering::Release));
+        let slice = readback.slice(..);
+        let (tx, rx) = mpsc::sync_channel(1);
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = tx.send(result);
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if stop() || Instant::now() >= deadline {
+                return None;
+            }
+            match device.poll(wgpu::PollType::Wait { submission_index: Some(submission.clone()), timeout: Some(Duration::from_millis(20)) }) {
+                Ok(_) => break,
+                Err(wgpu::PollError::Timeout) => continue,
+                Err(_) => return None,
+            }
+        }
+        rx.try_recv().ok()?.ok()?;
+        if stop() {
+            return None;
+        }
+        let values = slice.get_mapped_range().ok()?;
+        if values.len() != bytes {
+            return None;
+        }
+
+        let output = consume(&values);
+        drop(values);
+        readback.unmap();
+        output
+    }
     fn run(&self, plan: &ComputePlan, input: PixelInputs<'_>, cache: &mut Option<Buffers>, retain: bool, stop: &dyn Fn() -> bool) -> Option<Vec<u8>> {
         let (device, queue) = (&self.device, &self.queue);
         let (_, pipeline) = self.pipelines.front()?;
@@ -244,50 +288,24 @@ impl Renderer {
             let (values, buffer) = buffers.lut.as_ref()?;
             queue.write_buffer(buffer, 0, values);
         }
-        self.busy.store(true, Ordering::Release);
-        let submission = queue.submit([encoder.finish()]);
-        let busy = self.busy.clone();
-        queue.on_submitted_work_done(move || busy.store(false, Ordering::Release));
-        let slice = readback.slice(..);
-        let (tx, rx) = mpsc::sync_channel(1);
-        slice.map_async(wgpu::MapMode::Read, move |result| {
-            let _ = tx.send(result);
-        });
-        let deadline = Instant::now() + Duration::from_secs(2);
-        loop {
-            if stop() || Instant::now() >= deadline {
-                return None;
-            }
-            match device.poll(wgpu::PollType::Wait { submission_index: Some(submission.clone()), timeout: Some(Duration::from_millis(20)) }) {
-                Ok(_) => break,
-                Err(wgpu::PollError::Timeout) => continue,
-                Err(_) => return None,
-            }
-        }
-        rx.try_recv().ok()?.ok()?;
-        if stop() {
-            return None;
-        }
-        let values = slice.get_mapped_range().ok()?;
-        if values.len() != bytes {
-            return None;
-        }
-        let mut output = Vec::new();
-        output.try_reserve_exact(bytes).ok()?;
-        for (block, chunk) in values.chunks(16384).enumerate() {
-            if stop() {
-                return None;
-            }
-            for (j, rgba) in chunk.chunks_exact(4).enumerate() {
-                let i = block * 4096 + j;
-                if rgba[3] != if selected(i) { input.source[i][3] } else { 0 } {
+        let output = self.submit_read(encoder, readback, bytes, stop, |values| {
+            let mut output = Vec::new();
+            output.try_reserve_exact(bytes).ok()?;
+            for (block, chunk) in values.chunks(16384).enumerate() {
+                if stop() {
                     return None;
                 }
+                for (j, rgba) in chunk.chunks_exact(4).enumerate() {
+                    let i = block * 4096 + j;
+                    if rgba[3] != if selected(i) { input.source[i][3] } else { 0 } {
+                        return None;
+                    }
+                }
+                output.extend_from_slice(chunk);
             }
-            output.extend_from_slice(chunk);
-        }
-        drop(values);
-        readback.unmap();
+
+            Some(output)
+        })?;
         if retain && !stop() {
             let total =
                 bytes * (4 + usize::from(plan.reference()) + usize::from(plan.second_reference())) + plan.uniforms().len() + 2 * 17 * 17 * 17 * 16;
@@ -306,6 +324,17 @@ impl Renderer {
 pub struct Gpu;
 
 impl PixelAccelerator for Gpu {
+    fn optics(
+        &self,
+        passes: &[craft_field::optics::Pass],
+        luma: [f32; 3],
+        width: usize,
+        linear: &[[f32; 4]],
+        stop: &dyn Fn() -> bool,
+    ) -> Option<Vec<[f32; 4]>> {
+        optics::dispatch(passes, luma, width, linear, stop)
+    }
+
     fn preview(&self, plan: &ComputePlan, input: PixelInputs<'_>, stop: &dyn Fn() -> bool) -> Option<Vec<u8>> {
         Self::dispatch(plan, input, &mut None, false, stop)
     }
@@ -343,7 +372,7 @@ impl Gpu {
                 return None;
             }
         }
-        gpu.prepare(plan)?;
+        gpu.prepare(plan.wgsl())?;
         if stop() {
             return None;
         }
