@@ -174,3 +174,22 @@ fn inserting_a_second_pair_keeps_the_point_and_the_compact_program() {
     assert_eq!(points(&b), 2 * points(&a));
     assert_eq!(points(&b.compact().unwrap()), points(&b));
 }
+
+#[cfg(feature = "author")]
+#[test]
+fn dialogue_volume_needs_the_new_picker_and_starts_off() {
+    use craft_plugin_review::{Adapter, Draft};
+    let draft = Draft::read(include_bytes!("../../../../examples/recipes/Underscore.json")).unwrap();
+    let package = draft.recipe().unwrap().pack().unwrap();
+    assert_eq!(package.as_slice(), include_bytes!("../../../../examples/recipes/Underscore.craftplugin"));
+    let mut review = Review::default();
+    assert!(!review.import(&package).unwrap().enabled);
+    assert!(review.offer_for(Adapter::FilmDialogueV5).is_err());
+    assert!(review.offer_for(Adapter::FilmDialogueV6).unwrap().required.outputs);
+    assert!(!review.status().unwrap().enabled);
+    assert!(draft.with_ducking().is_err());
+    let chair = Draft::read(include_bytes!("../../../../examples/recipes/Chair.json")).unwrap();
+    let music = chair.with_ducking().unwrap();
+    assert_eq!(music.blocks().unwrap().len(), chair.blocks().unwrap().len() + 9);
+    assert!(music.recipe().unwrap().field.unwrap().has_outputs());
+}

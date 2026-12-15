@@ -139,6 +139,47 @@ impl Draft {
         self.with_blocks(&blocks)
     }
 
+    /// Preserve a camera voting rule and give the artist control over a separate Volume proposal.
+    /// Constant blocks replace controls that would exceed the package control budget.
+    pub fn with_ducking(&self) -> Result<Self, String> {
+        if self.settings.operation() != Reference::Dialogue {
+            return Err("Choose a Dialogue package.".into());
+        }
+        let mut blocks = self.blocks()?;
+        if blocks.last().is_some_and(|b| b.op == Op::Outputs) {
+            return Err("This package already defines Volume outputs.".into());
+        }
+        if blocks.len() + 9 > Block::LIMIT {
+            return Err("Free nine blocks to add Volume outputs.".into());
+        }
+        let mut one = Block::new("unity", Op::Value);
+        one.value = [1.0; 3];
+        let votes = blocks.len().saturating_sub(1) as u8;
+        let unity = push(&mut blocks, one);
+        let mut available = 16usize.saturating_sub(blocks.iter().filter(|b| matches!(b.op, Op::Slider | Op::Color)).count());
+        let mut amount = |name: &str, label: &str, default: f32| {
+            let mut b = Block::new(name, Op::Value);
+            b.value = [default; 3];
+            if available > 0 {
+                available -= 1;
+                b.op = Op::Slider;
+                b.label = label.to_owned();
+                b.value = [default, 0.0, 1.0];
+            }
+            push(&mut blocks, b)
+        };
+        let shape = [amount("depth", "Music depth", 0.8), amount("attack", "Attack", 0.1), amount("release", "Release", 0.45)];
+        let mix = [amount("weightA", "Mic A weight", 1.0), amount("weightB", "Mic B weight", 1.0), unity];
+        let mut mics = Block::new("mics", Op::Join);
+        mics.inputs = mix;
+        let mut fade = Block::new("fade", Op::Join);
+        fade.inputs = shape;
+        let mut result = Block::new("result", Op::Outputs);
+        result.inputs = [votes, push(&mut blocks, mics), push(&mut blocks, fade)];
+        push(&mut blocks, result);
+        self.with_blocks(&blocks)
+    }
+
     /// Keep the primary output and append two neutral outputs for the selected adapter.
     pub fn with_appearance(&self) -> Result<Self, String> {
         let mut blocks = self.blocks()?;

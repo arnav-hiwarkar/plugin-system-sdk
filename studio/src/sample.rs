@@ -17,7 +17,7 @@ pub enum Output {
     Exposure { values: Vec<f32>, curve: craft_plugin_lab::pulse::Curve, local: bool },
     Scene(Vec<u8>),
     Picture { size: [usize; 2], before: Vec<u8>, after: Vec<u8>, caption: String },
-    Shots { levels: Vec<[f32; 2]>, cuts: Vec<dialogue::Cut>, regions: Option<Vec<dialogue::Region>> },
+    Shots { levels: Vec<[f32; 2]>, cuts: Vec<dialogue::Cut>, regions: Option<Vec<dialogue::Region>>, volume: Option<Vec<dialogue::VolumeKey>> },
 }
 
 #[derive(Clone, Copy)]
@@ -27,6 +27,8 @@ pub struct View {
     pub time: usize,
     pub brush: usize,
     pub pressure: f32,
+    pub threshold_db: f32,
+    pub reduction_db: f32,
     pub paint: bool,
     #[cfg(feature = "gpu-preview")]
     pub gpu: bool,
@@ -41,6 +43,8 @@ impl Default for View {
             time: 16,
             brush: 0,
             pressure: 1.0,
+            threshold_db: -45.0,
+            reduction_db: 12.0,
             paint: false,
             #[cfg(feature = "gpu-preview")]
             gpu: false,
@@ -217,13 +221,15 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
             Some(_) => return Err("Choose a microphone sample.".into()),
             None => DEMO.get_or_init(microphones).as_ref().map_err(Clone::clone)?,
         };
-        let cuts = tracks.detect(hold_windows, confirm_windows, margin_db, recipe.field.as_ref(), cancelled)?;
+        let dialogue::Analysis { cuts, automation } =
+            tracks.analyze(hold_windows, confirm_windows, margin_db, recipe.field.as_ref(), true, cancelled)?;
+        let volume = automation.map(|curve| curve.keys(0..curve.samples(), view.threshold_db, view.reduction_db, cancelled)).transpose()?;
         let regions = if let Some(craft_plugin_review::recipe::ToolDefaults::Regions { floor_db, overlap_db, min_windows }) = recipe.tool {
             Some(tracks.regions(floor_db, overlap_db, min_windows, cancelled)?)
         } else {
             None
         };
-        return Ok(Output::Shots { levels: tracks.levels().collect(), cuts, regions });
+        return Ok(Output::Shots { levels: tracks.levels().collect(), cuts, regions, volume });
     }
     let generated = media.is_none();
     let (size, mut input) = match media {

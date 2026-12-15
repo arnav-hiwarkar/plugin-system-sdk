@@ -77,7 +77,7 @@ impl Reference {
         match self {
             Self::Beacon => "Read the selected layer to preview a light. Apply adds one editable effect.",
             Self::Dialogue => {
-                "Analyze two camera microphones. Choose one reviewed edit to apply, either picture cuts or sequence markers for microphone activity. Audio stays unchanged."
+                "Analyze two approved camera microphones for picture cuts or markers. Volume keys on one selected audio clip require separate permission. Apply only the reviewed edit."
             }
             Self::Formation => {
                 "Preview up to 96 static solids over the selected layer span. Camera placement needs a separate choice. Apply can group solids under one 3D null."
@@ -445,7 +445,7 @@ impl Review {
                 "Measure two approved microphone levels for picture cuts or markers. With separate permission, propose Volume keys for one selected audio clip. Apply only the reviewed edit."
             }
             (Reference::Dialogue, true) => {
-                "Weight two microphones for picture cuts, or use their measured levels for sequence markers. Apply only the reviewed choice. Audio stays unchanged."
+                "Weight two microphones for picture cuts or use their levels for markers. Volume keys on one selected audio clip require separate permission. Apply only the reviewed edit."
             }
             _ => wanted.permission(),
         };

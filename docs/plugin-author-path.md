@@ -782,7 +782,7 @@ Numbered declarations require field v6 and at least one offset instruction. Each
 | Mend | Estimated donor RGB in normalized layer encoding | RGB for the sparse repair layer before brush alpha |
 | Grade | A normalized RGB lattice point after saturation, contrast and the optional embedded look | Corrected RGB for the table, before the strength mix |
 | Beacon | [t, t, t] for 65 samples across the layer, t from 0 to 1 | [x, y, intensity multiplier]. Light Position offsets the normalized path. At least two frames are needed |
-| Dialogue | RMS of starting and alternate microphones, then elapsed fraction | Two energy multipliers and a gate. Gate below 0.5 resets confirmation. Hold, silence floor and margin remain in force |
+| Dialogue | RMS of starting and alternate microphones, then elapsed fraction | Two energy multipliers and a gate. Gate below 0.5 resets confirmation. Hold, silence floor and margin remain in force. Optional [music envelope](#shape-a-music-envelope) |
 | Portrait | Normalized straight RGB8 in document encoding after tone and detail adjustment | Straight RGB, blended once under selection and brush coverage. Transparent pixels retain their RGB |
 
 The [field evaluator](../crates/craft-field/src/lib.rs) accepts 1–64 nodes, with at
@@ -860,3 +860,13 @@ The plan exposes generated WGSL, dispatch counts and 528 bytes of little-endian 
 ## Focus a Portrait adjustment
 
 Use `craft-ext focus examples/recipes/Prism.json --id studio.example.focus` or Rust `draft.with_focus()?`. This adds normalized selection coordinates, a named XY pair, a radius, a feather width and a smooth mix back to original color outside the oval. The result uses four additional controls and at most fourteen additional blocks on an existing program. The effect is clipped to the display range before feathering so bright intermediate values cannot overpower a partial fade. Saved variations keep their other values. Edit the source or connect ordinary blocks to change the shape. Studio and PhotoCraft recognize the paired sliders. `Draft::set_point` updates both axes together or leaves the draft unchanged.
+
+## Shape a music envelope
+
+Choose **Dialogue → Underscore** in Studio. Compare **Even mix** with **Quick return**. Hover over the curve to read the reduction at a given time. The threshold and maximum drop in Studio affect the sample only. Use the generated conversation or choose your own microphone sample.
+
+To extend another Dialogue recipe, use **Edit blocks → Add ducking**, call `Draft::with_ducking()` in Rust, or run `craft-ext duck Chair.json --id studio.example.music`. This adds nine blocks and keeps the camera rule. A plain detector receives neutral votes. Five ordinary sliders control depth, attack, release and the two microphone weights. If there are fewer than five free control slots, the remaining settings become editable constants.
+
+At API 1.26 finish the program with `result = outputs votes mics fade`. Every output is a normalized triple. The first still controls picture voting. The second multiplies each microphone RMS by the corresponding weight and uses the louder result. Its last component must reach 0.5 to allow a dip. The third sets a fraction of the artist’s maximum reduction and two fade times. Each time maps linearly from 100 ms to 1 second. Analysis uses one pass over up to 6,000 windows of 100 ms. Fade limits apply at window centers. The first and last samples stay at the original volume and the curve can contain at most 2,048 keys.
+
+FilmCraft requires the V6 Dialogue picker. Select a multicamera picture and one eligible background audio clip. Review both microphone permissions and the separate Volume permission. Use **Adjust detection** for the package controls and **Review audio ducking…** to preview the exact keys before applying one edit. The field receives only the two levels and progress. It cannot inspect the background audio or choose the destination. Skipping Volume permission leaves picture and marker review available.

@@ -163,7 +163,7 @@ pub enum Display {
     Exposure(exposure::Graph),
     Scene(TextureHandle),
     Images { before: TextureHandle, after: TextureHandle, caption: String },
-    Timeline { levels: Vec<[f32; 2]>, cuts: Vec<Cut>, regions: Option<Vec<Region>> },
+    Timeline { levels: Vec<[f32; 2]>, cuts: Vec<Cut>, regions: Option<Vec<Region>>, volume: Option<Vec<craft_plugin_lab::dialogue::VolumeKey>> },
 }
 
 impl Display {
@@ -180,7 +180,7 @@ impl Display {
                 };
                 Self::Images { before: texture("input", &before), after: texture("output", &after), caption }
             }
-            Output::Shots { levels, cuts, regions } => Self::Timeline { levels, cuts, regions },
+            Output::Shots { levels, cuts, regions, volume } => Self::Timeline { levels, cuts, regions, volume },
         }
     }
 
@@ -262,8 +262,11 @@ impl Display {
                 }
                 ui.small(caption.as_str());
             }
-            Self::Timeline { levels, cuts, regions } => {
+            Self::Timeline { levels, cuts, regions, volume } => {
                 timeline(ui, levels, cuts);
+                if let Some(keys) = volume {
+                    volume_plot(ui, keys, levels.len());
+                }
                 if let Some(r) = regions {
                     activity(ui, r, levels.len());
                 }
@@ -358,4 +361,39 @@ fn activity(ui: &mut Ui, regions: &[Region], windows: usize) {
         }
     }
     ui.small(hover.unwrap_or_else(|| format!("{} activity regions · hover to inspect · gaps are below the duration limit", regions.len())));
+}
+
+pub fn volume_settings(ui: &mut Ui, view: &mut View) -> bool {
+    ui.weak("Preview only. The artist authorizes a clip and sets these limits in FilmCraft.");
+    let mut changed = ui.add(egui::Slider::new(&mut view.threshold_db, -90.0..=-6.0).text("Threshold (dBFS)")).changed();
+    changed |= ui.add(egui::Slider::new(&mut view.reduction_db, 1.0..=24.0).text("Maximum drop (dB)")).changed();
+    changed
+}
+
+fn volume_plot(ui: &mut Ui, keys: &[craft_plugin_lab::dialogue::VolumeKey], windows: usize) {
+    let span = (windows * WINDOW) as f32;
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 76.0), egui::Sense::hover());
+    let ink = ui.visuals().selection.stroke.color;
+    let point = |k: &craft_plugin_lab::dialogue::VolumeKey| {
+        pos2(rect.left() + rect.width() * k.sample as f32 / span, rect.top() + rect.height() * k.reduction_db / 24.0)
+    };
+    ui.painter().rect_filled(rect, 2, ui.visuals().faint_bg_color);
+    let mut label = None;
+    for pair in keys.windows(2) {
+        let a = point(&pair[0]);
+        let b = point(&pair[1]);
+        ui.painter().line_segment([a, b], egui::Stroke::new(1.5, ink));
+        if let Some(mouse) = response.hover_pos()
+            && (a.x..=b.x).contains(&mouse.x)
+            && b.x > a.x
+        {
+            let t = (mouse.x - a.x) / (b.x - a.x);
+            let y = a.y + t * (b.y - a.y);
+            let db = 24.0 * (y - rect.top()) / rect.height();
+            let time = (mouse.x - rect.left()) / rect.width() * span / 48000.0;
+            ui.painter().circle_filled(pos2(mouse.x, y), 3.0, ink);
+            label = Some(format!("{time:.2} s · {db:.1} dB reduction"));
+        }
+    }
+    ui.small(label.unwrap_or_else(|| format!("{} Volume keys · top 0 dB · bottom −24 dB · hover to inspect", keys.len())));
 }

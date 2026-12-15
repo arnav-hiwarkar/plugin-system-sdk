@@ -80,6 +80,9 @@ impl Selection {
                 }
                 ui.separator();
                 ui.small("Generated sample · no project or local media");
+                if template.operation == Reference::Dialogue && self.info.required.outputs {
+                    change |= widgets::volume_settings(ui, &mut self.view);
+                }
                 change |= widgets::sample_settings(ui, &mut self.view, template.operation, &self.brushes, self.info.required.object_time);
                 if change {
                     self.preview.queue(ui.ctx(), true);

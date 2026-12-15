@@ -229,6 +229,7 @@ impl Workspace {
     fn tools(&mut self, ui: &mut Ui) -> bool {
         let mut changed = false;
         let end = self.blocks.len();
+        let dialogue = self.original.settings.operation() == Reference::Dialogue;
         let multi = self.blocks.last().is_some_and(|b| b.op == Op::Outputs);
         let insert = end - usize::from(multi);
         let used = self.blocks.iter().any(|b| b.inputs[..b.op.ports().len()].contains(&(self.selected as u8)));
@@ -286,15 +287,26 @@ impl Workspace {
                         Err(e) => self.import_error = Some(e),
                     }
                 } else if !multi
-                    && end > 0
-                    && matches!(self.original.settings.operation(), Reference::Beacon | Reference::Formation | Reference::Pulse)
+                    && (dialogue
+                        || (end > 0 && matches!(self.original.settings.operation(), Reference::Beacon | Reference::Formation | Reference::Pulse)))
                     && ui
-                        .add_enabled(end + 3 <= Block::LIMIT, egui::Button::new("Add appearance"))
-                        .on_hover_text("Keep the first output and add two neutral outputs.")
-                        .on_disabled_hover_text("Free three blocks to add appearance.")
+                        .add_enabled(
+                            end + if dialogue { 9 } else { 3 } <= Block::LIMIT,
+                            egui::Button::new(if dialogue { "Add ducking" } else { "Add appearance" }),
+                        )
+                        .on_hover_text(if dialogue {
+                            "Keep the camera rule and shape a separate Volume proposal."
+                        } else {
+                            "Keep the first output and add two neutral outputs."
+                        })
+                        .on_disabled_hover_text(if dialogue { "Free nine blocks for ducking." } else { "Free three blocks to add appearance." })
                         .clicked()
                 {
-                    match self.rebuild(&self.blocks).and_then(|draft| draft.with_appearance()).and_then(|next| next.blocks()) {
+                    match self
+                        .rebuild(&self.blocks)
+                        .and_then(|draft| if dialogue { draft.with_ducking() } else { draft.with_appearance() })
+                        .and_then(|next| next.blocks())
+                    {
                         Ok(blocks) => {
                             self.blocks = blocks;
                             self.selected = self.blocks.len() - 1;
@@ -556,7 +568,8 @@ fn properties(ui: &mut Ui, prior: &[Block], b: &mut Block, target: Reference, la
         changed |= ui.add(egui::TextEdit::singleline(&mut b.name).char_limit(32).desired_width(140.0)).changed();
         egui::ComboBox::from_id_salt("operator").selected_text(b.op.name()).show_ui(ui, |ui| {
             for &op in Op::ALL {
-                if (op == Op::Outputs && (!last || !matches!(target, Reference::Beacon | Reference::Formation | Reference::Pulse)))
+                if (op == Op::Outputs
+                    && (!last || !matches!(target, Reference::Beacon | Reference::Formation | Reference::Pulse | Reference::Dialogue)))
                     || (op.portrait_only() && target != Reference::Portrait)
                     || (op.formation_only() && target != Reference::Formation)
                     || (op.pulse_only() && target != Reference::Pulse)
@@ -593,13 +606,21 @@ fn properties(ui: &mut Ui, prior: &[Block], b: &mut Block, target: Reference, la
     if b.op == Op::Outputs {
         ui.weak(if target == Reference::Formation {
             "Shape = size fraction, pitch, roll. Aim the last two at 0.5 for no extra rotation."
+        } else if target == Reference::Dialogue {
+            "Votes = camera gains A, B and gate. Mics = volume detector gains A, B and gate. Fade = depth, attack and release. Times map to 100–1000 ms."
         } else if target == Reference::Pulse {
             "Color = temperature, tint, saturation. Tone = contrast, highlights, shadows. Neutral is 0.5 in every channel."
         } else {
             "Shape = size, streak and ring fractions. Use 1 for the full setting."
         });
     }
-    let ports = if b.op == Op::Outputs && target == Reference::Pulse { &["weights", "color", "tone"][..] } else { b.op.ports() };
+    let ports = if b.op == Op::Outputs && target == Reference::Dialogue {
+        &["votes", "mics", "fade"][..]
+    } else if b.op == Op::Outputs && target == Reference::Pulse {
+        &["weights", "color", "tone"][..]
+    } else {
+        b.op.ports()
+    };
     for (i, label) in ports.iter().enumerate() {
         let input = &mut b.inputs[i];
         let selected = prior.get(usize::from(*input)).map_or("Choose…", |p| p.name.as_str());

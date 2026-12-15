@@ -508,6 +508,9 @@ impl Studio {
         };
         let mut changed =
             widgets::sample_settings(ui, &mut self.view, operation, &artifact.brushes, artifact.inputs.is_some_and(|info| info.reads_time));
+        if artifact.volume {
+            changed |= widgets::volume_settings(ui, &mut self.view);
+        }
         #[cfg(feature = "gpu-preview")]
         if matches!(operation, Reference::Portrait | Reference::Grade) {
             changed |= ui

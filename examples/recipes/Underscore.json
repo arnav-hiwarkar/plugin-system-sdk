@@ -1,0 +1,80 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.underscore",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    26
+  ],
+  "settings": {
+    "Dialogue": {
+      "hold_windows": 12,
+      "confirm_windows": 4,
+      "margin_db": 3
+    }
+  },
+  "program": [
+    "levels = source",
+    "a = x levels",
+    "b = y levels",
+    "high = max a b",
+    "low = min a b",
+    "ratio = slider 0.64 0.1 1 Overlap ratio",
+    "bound = mul high ratio",
+    "overlap = step bound low",
+    "one = value 1",
+    "gate = sub one overlap",
+    "protected = toggle 1 Hold on overlap",
+    "switches = mix one gate protected",
+    "votes = join one one switches",
+    "guest = slider 0.7 0 1 Guest weight",
+    "mics = join one guest one",
+    "solo = slider 0.55 0 1 Solo depth",
+    "duo = slider 1 0 1 Overlap depth",
+    "drop = mix solo duo overlap",
+    "attack = slider 0.15 0 1 Attack",
+    "release = slider 0.6 0 1 Release",
+    "fade = join drop attack release",
+    "result = outputs votes mics fade"
+  ],
+  "variations": [
+    {
+      "name": "Even mix",
+      "sliders": {
+        "Guest weight": 1,
+        "Solo depth": 0.65,
+        "Overlap depth": 0.65
+      }
+    },
+    {
+      "name": "Quick return",
+      "sliders": {
+        "Attack": 0,
+        "Release": 0.12,
+        "Solo depth": 0.75
+      }
+    }
+  ],
+  "layout": {
+    "Overlap ratio": {
+      "section": "Camera",
+      "hint": "Count both voices when the quieter level reaches this fraction of the louder one."
+    },
+    "Guest weight": {
+      "section": "Volume detector",
+      "hint": "Lower this to ignore a quieter guest when dipping the music."
+    },
+    "Solo depth": {
+      "section": "Music",
+      "hint": "Fraction of the maximum reduction chosen in FilmCraft."
+    },
+    "Attack": {
+      "section": "Fades",
+      "hint": "Zero is 100 ms. One is one second."
+    }
+  }
+}

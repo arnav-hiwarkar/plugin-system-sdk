@@ -134,7 +134,7 @@ operators! {
     Hash "hash" (cell) "Get a repeatable number between 0 and 1 for each integer cell.",
     Step "step" (edge,input) "One when input reaches edge, zero below.",
     Smooth "smooth" (low,high,input) "Ease from zero to one between the two edges.",
-    Outputs "outputs" (path,tint,shape) "Return path, tint and shape for Beacon or Formation. Pulse returns exposure weights, color and tone.",
+    Outputs "outputs" (path,tint,shape) "Return path, tint and shape for Beacon or Formation. Pulse returns exposure weights, color and tone. Dialogue returns camera votes, microphone weights and fades.",
     Mix "mix" (from,to,amount) "Blend two inputs using an amount between 0 and 1.",
 }
 
