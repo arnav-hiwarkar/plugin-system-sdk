@@ -1,4 +1,4 @@
-use crate::{Draft, Op, Settings, reference::Reference};
+use crate::{Block, Draft, Op, Program, Settings, recipe::Recipe, reference::Reference};
 use serde::{Deserialize, Serialize};
 
 /// Portable, equally spaced XYZ samples over a closed unit interval. The authoring
@@ -59,7 +59,70 @@ impl SampledCurve {
             Portrait => Settings::Portrait { radius: 1, detail_gain: 1.0, tone_gain: 1.0 },
             _ => operation.defaults(),
         };
-        Draft::build_program(id, [1, 0, 0], settings, |p| {
+        Draft::from(Recipe::new(id, [1, 0, 0], settings)?).with_blocks(&self.blocks(operation, 0.0, 1.0)?)
+    }
+
+    /// Change the number of points, linearly interpolating the existing shape.
+    pub fn resampled(&self, count: usize) -> Result<Self, String> {
+        if !(2..=Self::MAX_POINTS).contains(&count) {
+            return Err("Choose 2 to 17 samples.".into());
+        }
+        let last = self.0.len() - 1;
+        let points = (0..count)
+            .map(|i| {
+                let numerator = i * last;
+                let left = numerator / (count - 1);
+                let remainder = numerator % (count - 1);
+                if remainder == 0 {
+                    return self.0[left];
+                }
+                let t = remainder as f32 / (count - 1) as f32;
+                std::array::from_fn(|c| {
+                    let a = self.0[left][c];
+                    (a + (self.0[left + 1][c] - a) * t).clamp(0.0, 1.0)
+                })
+            })
+            .collect();
+        Self::new(points)
+    }
+
+    /// Recognize the complete lowered graph, including slider ranges and input
+    /// wiring. Variable names and scalar spellings of equal triples may differ.
+    pub fn from_blocks(operation: Reference, blocks: &[Block]) -> Option<(Self, f32, f32)> {
+        if blocks.len() > Block::LIMIT || blocks.last()?.op != Op::Mix {
+            return None;
+        }
+        let mut points = Vec::new();
+        for b in blocks[..blocks.len() - 1].iter().filter(|b| b.op == Op::Mix) {
+            if points.is_empty() {
+                points.push(blocks.get(usize::from(b.inputs[0]))?.value);
+            }
+            points.push(blocks.get(usize::from(b.inputs[1]))?.value);
+        }
+        let curve = Self::new(points).ok()?;
+        let mut controls = blocks.iter().filter(|b| b.op == Op::Slider);
+        let shift = controls.next()?.value[0];
+        let amount = controls.next()?.value[0];
+        let pattern = curve.blocks(operation, shift, amount).ok()?;
+        if pattern.len() != blocks.len() {
+            return None;
+        }
+        for (b, mut expected) in blocks.iter().zip(pattern) {
+            if b.op == Op::Value && expected.op == Op::Vector && b.value == [b.value[0]; 3] {
+                expected.op = Op::Value;
+            }
+            expected.name.clone_from(&b.name);
+            if b != &expected {
+                return None;
+            }
+        }
+        Some((curve, shift, amount))
+    }
+
+    /// Emit bounded program blocks for an existing operation and control defaults.
+    pub fn blocks(&self, operation: Reference, shift: f32, amount: f32) -> Result<Vec<Block>, String> {
+        use Reference::*;
+        Program::build(|p| {
             let input = p.apply(Op::Source, [])?;
             let coordinate = match operation {
                 Motion => p.apply(Op::X, [input])?,
@@ -70,7 +133,7 @@ impl SampledCurve {
                 }
                 Formation | Beacon | Drift => input,
             };
-            let shift = p.slider("Curve shift", 0.0, -1.0..=1.0)?;
+            let shift = p.slider("Curve shift", shift, -1.0..=1.0)?;
             let at = p.apply(Op::Add, [coordinate, shift])?;
             let scale = p.scalar((self.0.len() - 1) as f32)?;
             let mut segment = p.apply(Op::Mul, [at, scale])?;
@@ -94,7 +157,7 @@ impl SampledCurve {
                     p.apply(Op::Join, [coordinate, center, center])?
                 }
             };
-            let amount = p.slider("Curve amount", 1.0, 0.0..=1.0)?;
+            let amount = p.slider("Curve amount", amount, 0.0..=1.0)?;
             p.apply(Op::Mix, [neutral, output, amount])
         })
     }

@@ -478,6 +478,17 @@ impl Studio {
                     Err(e) => self.notice = Some(Err(e)),
                 }
             }
+            if self.draft.optics.is_none()
+                && ui.button("Sample curve").on_hover_text("Draw equally spaced samples or edit a generated path.").clicked()
+            {
+                match crate::blocks::Workspace::sampled(&self.draft) {
+                    Ok(workspace) => {
+                        self.notice = None;
+                        self.blocks = Some(workspace);
+                    }
+                    Err(e) => self.notice = Some(Err(e)),
+                }
+            }
             if ui.button("Edit blocks").clicked() {
                 match crate::blocks::Workspace::open(&self.draft) {
                     Ok(workspace) => {

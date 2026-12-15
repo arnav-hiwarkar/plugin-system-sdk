@@ -12,6 +12,7 @@ pub enum Action {
 
 enum Pad {
     Curve(crate::curve::Pad),
+    Sampled(crate::sampled::Pad),
     Gradient(crate::gradient::Pad),
 }
 
@@ -57,6 +58,17 @@ impl Workspace {
         let mut workspace = Self::open(draft)?;
         workspace.detach = craft_plugin_review::Cubic::from_blocks(draft.settings.operation(), &workspace.blocks).is_none();
         workspace.pad = Some(Pad::Curve(crate::curve::Pad::open(draft.settings.operation(), &workspace.blocks)?));
+        Ok(workspace)
+    }
+
+    pub fn sampled(draft: &Draft) -> Result<Self, String> {
+        if draft.optics.is_some() {
+            return Err("Optical stacks use pass indices. Choose a color Grade for sample curves.".into());
+        }
+        let mut workspace = Self::open(draft)?;
+        let pad = crate::sampled::Pad::open(draft.settings.operation(), &workspace.blocks);
+        workspace.detach = pad.replaces_program();
+        workspace.pad = Some(Pad::Sampled(pad));
         Ok(workspace)
     }
 
@@ -498,6 +510,7 @@ impl Workspace {
         } else if let Some(pad) = &mut self.pad {
             let result = match pad {
                 Pad::Curve(pad) => pad.show(ui, time).then(|| pad.curve.blocks(self.original.settings.operation())),
+                Pad::Sampled(pad) => pad.show(ui).then(|| pad.blocks()),
                 Pad::Gradient(pad) => pad.show(ui, time).then(|| pad.blocks()),
             };
             let changed = match result {

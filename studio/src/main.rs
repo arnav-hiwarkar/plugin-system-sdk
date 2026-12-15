@@ -13,6 +13,7 @@ mod passes;
 mod presentation;
 mod preview;
 mod sample;
+mod sampled;
 mod variations;
 mod wave;
 mod widgets;

@@ -27,10 +27,16 @@ impl Draft {
         build: impl for<'id> FnOnce(&mut Program<'id>) -> Result<Wire<'id>, String>,
     ) -> Result<Self, String> {
         let draft = Draft::from(Recipe::new(id, version, settings)?);
+        draft.with_blocks(&Program::build(build)?)
+    }
+}
+
+impl Program<'_> {
+    /// Lower a computation to editable instructions without creating a recipe.
+    pub fn build(build: impl for<'a> FnOnce(&mut Program<'a>) -> Result<Wire<'a>, String>) -> Result<Vec<Block>, String> {
         let mut p = Program { blocks: Vec::with_capacity(Block::LIMIT), scope: PhantomData };
         let output = build(&mut p)?;
-        let branch = Block::branch(&p.blocks, usize::from(output.0))?;
-        draft.with_blocks(&branch)
+        Block::branch(&p.blocks, usize::from(output.0))
     }
 }
 
