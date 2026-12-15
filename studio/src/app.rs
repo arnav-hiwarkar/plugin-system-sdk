@@ -340,6 +340,7 @@ impl Studio {
         });
         ui.add_space(8.0);
         changed |= widgets::parameters(ui, &mut self.draft.settings, self.artifact.as_ref().ok().and_then(|art| art.inputs));
+        changed |= widgets::tool_defaults(ui, &mut self.draft);
         if self.draft.settings.operation() == Reference::Grade {
             ui.separator();
             let embedded = self.draft.lut.is_some();

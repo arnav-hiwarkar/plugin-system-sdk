@@ -192,3 +192,9 @@ The worker dispatches an 8 × 8 compute grid against private RGBA8 inputs. It re
 ## Place an adjustment on the image
 
 Try **Portrait → Prism**, then **Edit blocks → Add focus** and keep the program. Choose **Focus** above the sample, click or drag and release to change both defaults in one undo step. Adjust Focus radius and Feather in the properties. Choose **Compare** to return to the original/result divider. The same interaction works on **Portal → Center**. While editing the block graph, keep changes before positioning handles. Each point uses two ordinary unit controls.
+
+## Rig and marker defaults
+
+In **Formation → Carousel**, enable **Include rig defaults** to edit the group's segments, camera distance and orientation choices. Studio shows the authored motion. Camera follow and the parent null need a native composition and an explicit placement decision in EffectCraft.
+
+In **Dialogue → Minutes** adjust **Include marker defaults** and hover the activity strip to see time bounds and peak window level. The strip is independent of the proposed camera cuts. Short runs leave gaps. A local paired WAV replaces the generated microphones. Export keeps only the settings and program.

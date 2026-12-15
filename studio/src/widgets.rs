@@ -1,7 +1,7 @@
 mod exposure;
 
 use crate::sample::{Output, View};
-use craft_plugin_lab::dialogue::{Angle, Cut, WINDOW};
+use craft_plugin_lab::dialogue::{Angle, Cut, Region, RegionKind, WINDOW};
 use craft_plugin_review::{
     Settings,
     recipe::{Formation, Solid},
@@ -162,7 +162,7 @@ pub enum Display {
     Exposure(exposure::Graph),
     Scene(TextureHandle),
     Images { before: TextureHandle, after: TextureHandle, caption: String },
-    Timeline { levels: Vec<[f32; 2]>, cuts: Vec<Cut> },
+    Timeline { levels: Vec<[f32; 2]>, cuts: Vec<Cut>, regions: Option<Vec<Region>> },
 }
 
 impl Display {
@@ -179,7 +179,7 @@ impl Display {
                 };
                 Self::Images { before: texture("input", &before), after: texture("output", &after), caption }
             }
-            Output::Shots { levels, cuts } => Self::Timeline { levels, cuts },
+            Output::Shots { levels, cuts, regions } => Self::Timeline { levels, cuts, regions },
         }
     }
 
@@ -261,7 +261,12 @@ impl Display {
                 }
                 ui.small(caption.as_str());
             }
-            Self::Timeline { levels, cuts } => timeline(ui, levels, cuts),
+            Self::Timeline { levels, cuts, regions } => {
+                timeline(ui, levels, cuts);
+                if let Some(r) = regions {
+                    activity(ui, r, levels.len());
+                }
+            }
         }
         update
     }
@@ -293,4 +298,63 @@ fn timeline(ui: &mut Ui, levels: &[[f32; 2]], cuts: &[Cut]) {
             ui.monospace(format!("{:.1}s {angle}", cut.sample as f32 / 48000.0));
         }
     });
+}
+
+pub fn tool_defaults(ui: &mut Ui, draft: &mut craft_plugin_review::Draft) -> bool {
+    use craft_plugin_review::recipe::{API, ToolDefaults};
+    let (title, initial) = match draft.settings.operation() {
+        Reference::Dialogue => ("Include marker defaults", ToolDefaults::Regions { floor_db: -45.0, overlap_db: 6.0, min_windows: 3 }),
+        Reference::Formation => {
+            ("Include rig defaults", ToolDefaults::Rig { distance_zoom: 1.0, follow: false, face: true, group: true, segments: 24 })
+        }
+        _ => return false,
+    };
+    let mut enabled = draft.tool.is_some();
+    let mut changed = ui.checkbox(&mut enabled, title).changed();
+    if changed {
+        draft.tool = enabled.then_some(initial);
+        draft.api = API;
+    }
+    match draft.tool.as_mut() {
+        Some(ToolDefaults::Rig { distance_zoom, follow, face, group, segments }) => {
+            ui.weak("Native rig settings. The artist chooses whether to use a camera before enabling.");
+            changed |= ui.checkbox(group, "Parent under a 3D null").changed();
+            changed |= ui.add(egui::Slider::new(segments, 8..=64).text("Round segments")).changed();
+            changed |= ui.add(egui::Slider::new(distance_zoom, 0.1..=20.0).logarithmic(true).text("Distance × zoom")).changed();
+            changed |= ui.checkbox(follow, "Follow the chosen camera").changed();
+            changed |= ui.checkbox(face, "Rotate with camera").changed();
+        }
+        Some(ToolDefaults::Regions { floor_db, overlap_db, min_windows }) => {
+            ui.weak("Activity markers use the measured audio levels. The artist reviews markers separately from picture cuts.");
+            changed |= ui.add(egui::Slider::new(floor_db, -90.0..=-6.0).text("Floor (dBFS)")).changed();
+            changed |= ui.add(egui::Slider::new(overlap_db, 0.0..=24.0).text("Overlap (dB)")).changed();
+            changed |= ui.add(egui::Slider::new(min_windows, 1..=100).text("Minimum (100 ms)")).changed();
+        }
+        None => {}
+    }
+    changed
+}
+
+fn activity(ui: &mut Ui, regions: &[Region], windows: usize) {
+    let span = windows.max(1) * WINDOW;
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), egui::Sense::hover());
+    let x = |sample: usize| rect.left() + rect.width() * sample as f32 / span as f32;
+    let mut hover = None;
+    for r in regions {
+        let (label, color) = match r.kind {
+            RegionKind::Quiet => ("Quiet", ui.visuals().weak_text_color()),
+            RegionKind::Left => ("A", Color32::from_rgb(41, 165, 179)),
+            RegionKind::Right => ("B", Color32::from_rgb(233, 152, 83)),
+            RegionKind::Both => ("Both", Color32::from_rgb(183, 151, 228)),
+        };
+        let area = Rect::from_min_max(pos2(x(r.start), rect.top()), pos2(x(r.end), rect.bottom()));
+        ui.painter().rect_filled(area, 1, color);
+        if area.width() > 38.0 {
+            ui.painter().text(area.center(), egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(12.0), Color32::BLACK);
+        }
+        if response.hover_pos().is_some_and(|p| area.contains(p)) {
+            hover = Some(format!("{label} · {:.1}–{:.1} s · {:.1} dBFS peak RMS", r.start as f32 / 48000.0, r.end as f32 / 48000.0, r.peak_db));
+        }
+    }
+    ui.small(hover.unwrap_or_else(|| format!("{} activity regions · hover to inspect · gaps are below the duration limit", regions.len())));
 }

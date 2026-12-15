@@ -17,7 +17,7 @@ pub enum Output {
     Exposure { values: Vec<f32>, curve: craft_plugin_lab::pulse::Curve, local: bool },
     Scene(Vec<u8>),
     Picture { size: [usize; 2], before: Vec<u8>, after: Vec<u8>, caption: String },
-    Shots { levels: Vec<[f32; 2]>, cuts: Vec<dialogue::Cut> },
+    Shots { levels: Vec<[f32; 2]>, cuts: Vec<dialogue::Cut>, regions: Option<Vec<dialogue::Region>> },
 }
 
 #[derive(Clone, Copy)]
@@ -218,7 +218,12 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
             None => DEMO.get_or_init(microphones).as_ref().map_err(Clone::clone)?,
         };
         let cuts = tracks.detect(hold_windows, confirm_windows, margin_db, recipe.field.as_ref(), cancelled)?;
-        return Ok(Output::Shots { levels: tracks.levels().collect(), cuts });
+        let regions = if let Some(craft_plugin_review::recipe::ToolDefaults::Regions { floor_db, overlap_db, min_windows }) = recipe.tool {
+            Some(tracks.regions(floor_db, overlap_db, min_windows, cancelled)?)
+        } else {
+            None
+        };
+        return Ok(Output::Shots { levels: tracks.levels().collect(), cuts, regions });
     }
     let generated = media.is_none();
     let (size, mut input) = match media {
