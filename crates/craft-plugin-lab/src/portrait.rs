@@ -100,9 +100,25 @@ pub struct Pass {
 pub struct Output {
     pub rgb: Vec<[u8; 3]>,
     pub touched: usize,
+    pub changed: usize,
+    pub peak: Option<[usize; 2]>,
+    spans: Vec<[u16; 2]>,
     pub size: [usize; 2],
     pub thumbnail: Vec<u8>,
     pub before: Vec<u8>,
+}
+
+impl Output {
+    /// Smallest half-open column range containing edits in this group of rows.
+    pub fn changed_columns(&self, rows: std::ops::Range<usize>) -> Option<std::ops::Range<usize>> {
+        let mut left = u16::MAX;
+        let mut right = 0;
+        for &[a, b] in self.spans.get(rows)? {
+            left = left.min(a);
+            right = right.max(b);
+        }
+        (left < right).then_some(usize::from(left)..usize::from(right))
+    }
 }
 
 /// Immutable input for one held native target. Moving it to a worker prevents concurrent edits.
@@ -134,6 +150,37 @@ impl Selection {
             return Err("Source and selection must have the same extent.");
         }
         Ok(Self { width, pixels, coverage, low: LowBand::default() })
+    }
+
+    /// A small original/result pair around the largest opacity-weighted channel change.
+    /// Unselected and transparent pixels stay blank. Both sides preserve source alpha.
+    pub fn comparison(&self, output: &Output, side: usize) -> Option<([usize; 2], Vec<u8>)> {
+        let [x, y] = output.peak?;
+        let width = self.width;
+        let height = self.pixels.len() / width;
+        if x >= width || y >= height || output.rgb.len() != self.pixels.len() || !(1..=128).contains(&side) {
+            return None;
+        }
+        let (w, h) = (width.min(side), height.min(side));
+        let left = x.saturating_sub(w / 2).min(width - w);
+        let top = y.saturating_sub(h / 2).min(height - h);
+        let mut image = vec![0; w * h * 8];
+        for row in 0..h {
+            let start = (top + row) * width + left;
+            for col in 0..w {
+                let i = start + col;
+                let alpha = self.pixels[i][3];
+                if alpha == 0 || self.coverage[i] == 0 {
+                    continue;
+                }
+                let before = (row * 2 * w + col) * 4;
+                let after = before + w * 4;
+                image[before..before + 4].copy_from_slice(&self.pixels[i]);
+                image[after..after + 3].copy_from_slice(&output.rgb[i]);
+                image[after + 3] = alpha;
+            }
+        }
+        Some(([2 * w, h], image))
     }
 
     pub fn reusable(&self) -> bool {
@@ -247,6 +294,10 @@ impl Pass {
         let mut rgb = Vec::new();
         rgb.try_reserve_exact(source.len()).map_err(|_| "Not enough memory for a preview. Choose a smaller area.")?;
         let mut touched = 0;
+        let mut changed = 0;
+        let mut peak = None;
+        let mut largest = 0u16;
+        let mut spans = Vec::with_capacity(height);
         let mut row = vec![[0.0; 3]; if kernel.is_some() { width } else { 0 }];
         let mut emit = |y: usize, low: &[[u8; 3]]| -> Result<(), &'static str> {
             if cancelled() {
@@ -272,6 +323,7 @@ impl Pass {
                     k.row(y, &mut row)?;
                 }
             }
+            let mut span = [u16::MAX, 0];
             for (x, (&[r, g, b, a], &m)) in input.iter().zip(coverage).enumerate() {
                 let original = [r, g, b];
                 let m = brush.map_or(m, |b| ((u16::from(m) * u16::from(b[x]) + 127) / 255) as u8);
@@ -296,6 +348,17 @@ impl Pass {
                         blend(original, low.get(x).copied().unwrap_or(original), m, self.detail_gain, self.tone_gain)
                     }
                 };
+                if pixel != original {
+                    changed += 1;
+                    span[0] = span[0].min(x as u16);
+                    span[1] = (x + 1) as u16;
+                    let delta = r.abs_diff(pixel[0]).max(g.abs_diff(pixel[1])).max(b.abs_diff(pixel[2]));
+                    let score = u16::from(delta) * u16::from(a);
+                    if score > largest {
+                        largest = score;
+                        peak = Some([x, y]);
+                    }
+                }
                 rgb.push(pixel);
                 if y.is_multiple_of(step) && x.is_multiple_of(step) {
                     before.extend_from_slice(&[r, g, b, a]);
@@ -303,6 +366,7 @@ impl Pass {
                     thumbnail.push(a);
                 }
             }
+            spans.push(span);
             Ok(())
         };
         if !low_needed {
@@ -335,7 +399,7 @@ impl Pass {
         if touched == 0 {
             return Err("The mask covers no visible pixels.");
         }
-        Ok(Output { rgb, touched, size, thumbnail, before })
+        Ok(Output { rgb, touched, changed, peak, spans, size, thumbnail, before })
     }
 }
 

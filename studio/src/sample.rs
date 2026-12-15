@@ -216,7 +216,7 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
             let paint = view.paint.then(|| paint(&recipe, view, size, generated, cancelled)).transpose()?;
             let pass = Pass { radius, detail_gain, tone_gain, field: recipe.field };
             let out = pass.render_masked(w, &input, &vec![255; input.len()], paint.as_ref(), cancelled)?;
-            (out.thumbnail, format!("{} covered pixels · RGB8", out.touched))
+            (out.thumbnail, format!("{} of {} covered pixels changed · RGB8", out.changed, out.touched))
         }
         Settings::Mend { reach, texture, strength } => {
             let paint = paint(&recipe, view, size, generated, cancelled)?;
