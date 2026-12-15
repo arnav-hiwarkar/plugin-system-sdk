@@ -1,6 +1,16 @@
 # craft-extensions
 
-## Local plugin SDK preview
+## Make a local plugin
+
+Open [Craft Plugin Studio](studio/README.md) for the desktop authoring path or use the
+[CLI and Rust SDK](docs/plugin-author-path.md). Both paths produce a single data-only
+`.craftplugin` file. Editable examples are in [examples/recipes](examples/recipes).
+Grade targets all three editors. Beacon drives a light in EffectCraft, Dialogue plans
+picture cuts in FilmCraft, and Portrait and Mend edit selections in PhotoCraft.
+Every editor import starts Off. Studio and the newer editor adapters await their
+first build and in-app verification.
+
+## Earlier Glow receipt experiment
 
 You can now create, test and export one fixed [Glow recipe](crates/craft-plugin/tests/fixtures/dependent/src/lib.rs).
 It declares one strength control and three operations on the current image. The CLI recognizes that
@@ -47,7 +57,7 @@ cargo test --offline --locked -p craft-plugin -p craft-ext-core -p craft-ext
 cargo run --offline --locked --release -p craft-plugin-lab --example demo
 ```
 
-## Existing extensions and store
+## Separate extensions and store design
 
 One place to find, install and switch **themes, plug-ins and resources** for the Craft App Suite,
 shared by every app and reachable from each of them. The browser itself is native to ArtCraft Launcher;

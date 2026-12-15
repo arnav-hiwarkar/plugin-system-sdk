@@ -1,0 +1,54 @@
+# Craft Plugin Studio
+
+A standalone Rust desktop editor for the kit’s data-only packages. Its own workspace
+keeps windowing, file dialogs and rendering dependencies out of the kit CLI and
+editor adapters. This is unbuilt source. Runtime checks are deferred.
+
+When builds are authorized, build the package in this directory using its lockfile
+and open the resulting `craft-plugin-studio` executable.
+
+## Create a variation
+
+1. Choose **Grade** and **With controls**, then **New**. Change the example ID
+   to a reverse-domain name you own. Set the three release numbers.
+2. Move **Cool shadows** or **Warm highlights**. Drag over the sample to
+   compare before and after. The sample uses generated RGB pixels.
+3. Choose **Edit program**. To add an adjustable fade, append the two lines below
+   to the starter. Choose **Apply edits**. The new **Fade** slider changes the
+   default in the source and becomes a native control in each editor.
+
+   ```text
+   fade = slider 0.8 0 1 Fade
+   output = mix rgb graded fade
+   ```
+
+4. **Save source…** keeps named assignments and brushes in JSON. **Export .craftplugin…**
+   writes the validated file whose SHA-256 is shown under Review. Use a new filename
+   if the destination already contains different bytes. Source and package are saved
+   separately. Exporting a package leaves unsaved source changes pending.
+5. Open the file in the target editor. Compare the digest, choose the target and
+   permission deliberately, then preview before applying. The sample in Studio has
+   no access to an editor document and grants no permission.
+
+## More starting points
+
+| Starter | Sample controls | Destination |
+|---|---|---|
+| Grade | Original/processed divider over color ramps and shaded forms | EffectCraft, FilmCraft and PhotoCraft |
+| Beacon | Scrub 65 light samples over a dim linear frame | EffectCraft |
+| Dialogue | Inspect the two synthetic microphone level tracks and proposed shots | FilmCraft |
+| Portrait | Toggle a pressure stroke over an RGB8 selection | PhotoCraft |
+| Mend | Adjust pressure and brush to repair a fine scratch | PhotoCraft |
+
+The sample controls below the Sample heading are local viewing choices. The controls
+under Defaults and Package controls are exported. The sample uses kit CPU calculations.
+Editor compositing, media decoding and native layer behavior require separate checks.
+
+**Open or fork…** resumes a JSON source or gives a reviewed package a new placeholder ID
+and version 1.0.0. Give each fork your own ID. Compiled packages store numbered
+nodes. **Edit JSON** exposes those nodes and the slider bindings. Keep the original
+source for human-readable variable names. **Undo edit** retains up to 32 prior valid
+drafts in memory. Discarding changes or closing clears this history.
+
+See the [author guide](../docs/plugin-author-path.md) for the CLI, expression meanings,
+resource limits, brush format and editor menus.

@@ -1,0 +1,168 @@
+use crate::sample::{self, Output, View};
+use craft_plugin_lab::dialogue::{Angle, Cut, WINDOW};
+use craft_plugin_review::{Settings, reference::Reference};
+use eframe::egui::{self, Color32, Rect, TextureHandle, Ui, pos2, vec2};
+
+pub const OPERATIONS: [Reference; 5] = [Reference::Grade, Reference::Portrait, Reference::Beacon, Reference::Dialogue, Reference::Mend];
+
+pub fn parameters(ui: &mut Ui, settings: &mut Settings) -> bool {
+    let mut changed = false;
+    macro_rules! slider {
+        ($name:literal,$value:expr,$range:expr) => {
+            changed |= ui.add(egui::Slider::new($value, $range).text($name)).changed()
+        };
+    }
+    match settings {
+        Settings::Grade { contrast, saturation, strength } => {
+            slider!("Contrast", contrast, 0.0..=2.0);
+            slider!("Saturation", saturation, 0.0..=2.0);
+            slider!("Strength", strength, 0.0..=1.0);
+        }
+        Settings::Beacon { search, threshold, radius, intensity, color, streak, angle_degrees, ring } => {
+            slider!("Search px", search, 0..=512);
+            slider!("Threshold", threshold, 0.0..=16.0);
+            slider!("Radius px", radius, 0.5..=512.0);
+            slider!("Intensity", intensity, 0.0..=16.0);
+            ui.horizontal(|ui| {
+                changed |= ui.color_edit_button_rgb(color).changed();
+                ui.label("Linear light color");
+            });
+            slider!("Streak", streak, 0.0..=1.0);
+            slider!("Angle °", angle_degrees, -360.0..=360.0);
+            slider!("Ring", ring, 0.0..=1.0);
+        }
+        Settings::Portrait { radius, detail_gain, tone_gain } => {
+            slider!("Radius px", radius, 1..=8);
+            slider!("Detail", detail_gain, 0.0..=2.0);
+            slider!("Tone", tone_gain, 0.0..=2.0);
+        }
+        Settings::Dialogue { hold_windows, confirm_windows, margin_db } => {
+            slider!("Hold", &mut *hold_windows, 5..=100);
+            *confirm_windows = (*confirm_windows).min(*hold_windows);
+            slider!("Confirm", confirm_windows, 1..=*hold_windows);
+            slider!("Margin dB", margin_db, 0.0..=24.0);
+            ui.weak("Each hold or confirmation window lasts 100 ms.");
+        }
+        Settings::Mend { reach, texture, strength } => {
+            slider!("Donor reach px", reach, 1..=128);
+            slider!("Texture", texture, 0.0..=1.0);
+            slider!("Strength", strength, 0.0..=1.0);
+        }
+    }
+    changed
+}
+
+pub fn sample_settings(ui: &mut Ui, view: &mut View, operation: Reference, brushes: &[String]) -> bool {
+    let mut changed = false;
+    if operation == Reference::Beacon {
+        changed |= ui.add(egui::Slider::new(&mut view.time, 0..=64).text("Motion sample")).changed();
+    }
+    if operation == Reference::Portrait {
+        changed |= ui.checkbox(&mut view.paint, "Limit sample to a brush stroke").changed();
+    }
+    if operation == Reference::Mend || (view.paint && operation == Reference::Portrait) {
+        ui.horizontal_wrapped(|ui| {
+            egui::ComboBox::from_label("Brush").selected_text(brushes.get(view.brush).map(String::as_str).unwrap_or("Select")).show_ui(ui, |ui| {
+                for (i, name) in brushes.iter().enumerate() {
+                    changed |= ui.selectable_value(&mut view.brush, i, name.as_str()).changed();
+                }
+            });
+            changed |= ui.add(egui::Slider::new(&mut view.pressure, 0.0..=1.0).text("Pressure")).changed();
+        });
+    }
+    changed
+}
+
+pub fn guide(ui: &mut Ui, operation: Reference) {
+    ui.label(match operation {
+        Reference::Grade => "Source is RGB after contrast and saturation. Output supplies table RGB.",
+        Reference::Portrait => "Source is RGB after retouch. Position gives centered x and y coordinates and zero depth.",
+        Reference::Beacon => "Source repeats time from 0 to 1. Return x, y and brightness.",
+        Reference::Dialogue => "Source is left RMS, right RMS and time. Return two votes and a switch gate.",
+        Reference::Mend => "Source is donor RGB. Return the repair color. Brush and selection set opacity.",
+    });
+    ui.monospace("input = source\ngain = slider 0.8 0 1 Gain\nresult = mul input gain");
+    ui.weak("Use a name once. The last assignment is the result. Up to 32 lines and eight sliders.");
+    ui.label("value · vector · slider · source · abs · sqrt · normalize · sin · add · sub · mul · div · min · max · step · dot · cross · mix");
+}
+
+pub enum Display {
+    Images { before: TextureHandle, after: TextureHandle, caption: String },
+    Timeline { levels: Vec<[f32; 2]>, cuts: Vec<Cut> },
+}
+
+impl Display {
+    pub fn load(ctx: &egui::Context, output: Output) -> Self {
+        match output {
+            Output::Picture { before, after, caption } => {
+                let texture = |name: &str, bytes: &[u8]| {
+                    ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied([sample::W, sample::H], bytes), egui::TextureOptions::LINEAR)
+                };
+                Self::Images { before: texture("input", &before), after: texture("output", &after), caption }
+            }
+            Output::Shots { levels, cuts } => Self::Timeline { levels, cuts },
+        }
+    }
+
+    pub fn show(&self, ui: &mut Ui, split: &mut f32) {
+        match self {
+            Self::Images { before, after, caption } => {
+                let w = ui.available_width().min(700.0);
+                let (rect, drag) = ui.allocate_exact_size(vec2(w, w * sample::H as f32 / sample::W as f32), egui::Sense::click_and_drag());
+                if let Some(p) = drag.interact_pointer_pos() {
+                    *split = ((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
+                }
+                let x = rect.left() + rect.width() * *split;
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                ui.painter().image(after.id(), rect, uv, Color32::WHITE);
+                if *split > 0.0 {
+                    let left = Rect::from_min_max(rect.min, pos2(x, rect.bottom()));
+                    ui.painter().with_clip_rect(left.intersect(ui.clip_rect())).image(before.id(), rect, uv, Color32::WHITE);
+                    ui.painter().vline(x, rect.y_range(), (1.5, Color32::WHITE));
+                }
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Before").clicked() {
+                        *split = 1.0;
+                    }
+                    if ui.button("Split").clicked() {
+                        *split = 0.5;
+                    }
+                    if ui.button("After").clicked() {
+                        *split = 0.0;
+                    }
+                    ui.weak("Drag the divider");
+                });
+                ui.small(caption.as_str());
+            }
+            Self::Timeline { levels, cuts } => timeline(ui, levels, cuts),
+        }
+    }
+}
+
+fn timeline(ui: &mut Ui, levels: &[[f32; 2]], cuts: &[Cut]) {
+    let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 185.0), egui::Sense::hover());
+    let ink = [Color32::from_rgb(41, 165, 179), Color32::from_rgb(233, 152, 83)];
+    let x = |i: usize| area.left() + area.width() * i as f32 / sample::WINDOWS as f32;
+    for (i, pair) in levels.iter().enumerate() {
+        for (ch, value) in pair.iter().enumerate() {
+            let y = area.top() + 58.0 + ch as f32 * 62.0;
+            ui.painter().rect_filled(Rect::from_min_max(pos2(x(i), y - 200.0 * value), pos2(x(i + 1), y)), 0, ink[ch]);
+        }
+    }
+    for (index, cut) in cuts.iter().enumerate() {
+        let end = cuts.get(index + 1).map_or(sample::WINDOWS, |next| next.sample / WINDOW);
+        let ch = usize::from(cut.angle == Angle::Right);
+        let rect = Rect::from_min_max(pos2(x(cut.sample / WINDOW), area.bottom() - 44.0), pos2(x(end), area.bottom() - 16.0));
+        ui.painter().rect_filled(rect, 2, ink[ch]);
+        if rect.width() > 10.0 {
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, ["A", "B"][ch], egui::FontId::proportional(12.0), Color32::BLACK);
+        }
+    }
+    ui.label(format!("Microphones A and B · 20 seconds · {} shots", cuts.len()));
+    ui.horizontal_wrapped(|ui| {
+        for cut in cuts {
+            let angle = if cut.angle == Angle::Left { "A" } else { "B" };
+            ui.monospace(format!("{:.1}s {angle}", cut.sample as f32 / 48000.0));
+        }
+    });
+}

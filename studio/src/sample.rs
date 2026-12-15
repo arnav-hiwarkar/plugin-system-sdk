@@ -1,0 +1,201 @@
+use craft_brush_pack::{EXAMPLE_PACK, KNOWN_CAPABILITIES, Pack, StrokePoint};
+use craft_plugin_lab::{
+    beacon::{self, Flare},
+    dialogue::{self, Detector, Levels, Weights},
+    mend::Mend,
+    portrait::Pass,
+};
+use craft_plugin_review::{
+    Settings,
+    recipe::{Grade, Recipe},
+};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+pub const W: usize = 384;
+pub const H: usize = 216;
+pub const WINDOWS: usize = 200;
+
+pub enum Output {
+    Picture { before: Vec<u8>, after: Vec<u8>, caption: String },
+    Shots { levels: Vec<[f32; 2]>, cuts: Vec<dialogue::Cut> },
+}
+
+#[derive(Clone, Copy)]
+pub struct View {
+    pub time: usize,
+    pub brush: usize,
+    pub pressure: f32,
+    pub paint: bool,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        Self { time: 16, brush: 0, pressure: 1.0, paint: false }
+    }
+}
+
+fn picture() -> Vec<[u8; 4]> {
+    let mut out = Vec::with_capacity(W * H);
+    for y in 0..H {
+        for x in 0..W {
+            let u = x as f32 / W as f32;
+            let v = y as f32 / H as f32;
+            let mut rgb = [0.08 + 0.57 * u, 0.14 + 0.56 * (1.0 - v), 0.22 + 0.55 * (1.0 - u)];
+            if v > 0.64 {
+                rgb = [0.67 - 0.22 * v, 0.42 - 0.16 * v, 0.29 - 0.1 * v];
+            }
+            for (cx, cy, r, color) in
+                [(108.0, 100.0, 66.0, [1.0, 0.42, 0.14]), (237.0, 89.0, 76.0, [0.16, 0.65, 0.87]), (296.0, 135.0, 42.0, [0.96, 0.83, 0.48])]
+            {
+                let dx = (x as f32 - cx) / r;
+                let dy = (y as f32 - cy) / r;
+                let zz = 1.0 - dx * dx - dy * dy;
+                if zz >= 0.0 {
+                    let l = (0.64 * zz.sqrt() - 0.46 * dx - 0.59 * dy).max(0.0);
+                    rgb = color.map(|c| c * (0.16 + 0.84 * l) + 0.38 * l.powi(32));
+                }
+            }
+            let grain = (((x * 127 + y * 271 + x * y * 3) % 41) as f32 - 20.0) * 0.0018;
+            if y >= H - 22 {
+                let ramp = (x % 64) as f32 / 63.0;
+                rgb = [
+                    [ramp; 3],
+                    [ramp, 0.08, 0.10],
+                    [0.06, ramp, 0.14],
+                    [0.09, 0.22, ramp],
+                    [ramp, 0.78 * ramp, 0.51 * ramp],
+                    [1.0 - ramp, 0.56, ramp],
+                ][x / 64];
+            } else {
+                rgb = rgb.map(|c| c + grain);
+            }
+            let [r, g, b] = rgb.map(|c| (c * 255.0).round() as u8);
+            out.push([r, g, b, 255]);
+        }
+    }
+    out
+}
+
+fn describe(e: impl std::fmt::Debug) -> String {
+    format!("Sample preview refused. {e:?}")
+}
+
+fn shots(recipe: &Recipe, hold: usize, confirm: usize, margin: f32, cancelled: impl Fn() -> bool) -> Result<Output, String> {
+    use dialogue::WINDOW;
+    let mut detector = Detector::configured(WINDOWS * WINDOW, hold, confirm, margin).map_err(describe)?;
+    let mut weights = recipe.field.as_ref().map(Weights::prepare).transpose()?;
+    let mut levels = Vec::with_capacity(WINDOWS);
+    let mut pcm = vec![0.0; 10 * WINDOW];
+    for second in 0..WINDOWS / 10 {
+        if cancelled() {
+            return Err("Preview cancelled.".into());
+        }
+        for i in 0..10 {
+            let t = second * 10 + i;
+            let loud = 0.14 + 0.12 * ((t as f32) * 0.32).sin().abs();
+            let quiet = 0.03 + 0.014 * ((t as f32) * 0.4).cos();
+            let pair = match t {
+                31..=55 | 83..=110 | 142..=183 => [quiet, loud],
+                56..=63 | 119..=127 => [0.14, 0.16],
+                72..=77 | 184..=189 => [0.0, 0.0],
+                _ => [loud, quiet],
+            };
+            levels.push(pair);
+        }
+        let mut channel = |ch: usize| {
+            for (sample, pair) in pcm.chunks_exact_mut(WINDOW).zip(&levels[second * 10..]) {
+                sample.fill(pair[ch]);
+            }
+            Levels::read([&pcm, &pcm], pcm.len()).map_err(describe)
+        };
+        detector.push_weighted([channel(0)?, channel(1)?], weights.as_mut()).map_err(describe)?;
+    }
+    Ok(Output::Shots { levels, cuts: detector.finish().map_err(describe)? })
+}
+
+fn stroke(view: View) -> [Vec<StrokePoint>; 1] {
+    [vec![StrokePoint { x: 205.5, y: 68.5, pressure: view.pressure }, StrokePoint { x: 219.5, y: 116.5, pressure: view.pressure }]]
+}
+
+pub fn pack(recipe: &Recipe) -> Result<Pack, String> {
+    match &recipe.brushes {
+        Some(file) => file.bind(&KNOWN_CAPABILITIES),
+        None => Pack::load(EXAMPLE_PACK, &KNOWN_CAPABILITIES),
+    }
+    .map_err(describe)
+}
+
+fn paint(recipe: &Recipe, view: View, cancelled: impl Fn() -> bool) -> Result<craft_brush_pack::Mask, String> {
+    let brushes = pack(recipe)?;
+    let brush = brushes.brushes().get(view.brush).ok_or("Choose an available brush.")?;
+    brush.coverage_until(W, H, &stroke(view), [0.0, 0.0], cancelled).map_err(describe)
+}
+
+pub fn render(recipe: Recipe, view: View, stop: &AtomicBool) -> Result<Output, String> {
+    let cancelled = || stop.load(Ordering::Relaxed);
+    if let Settings::Dialogue { hold_windows, confirm_windows, margin_db } = recipe.settings {
+        return shots(&recipe, hold_windows, confirm_windows, margin_db, cancelled);
+    }
+    let mut input = picture();
+    let (after, caption) = match recipe.settings {
+        Settings::Grade { contrast, saturation, strength } => {
+            let grade = Grade::bake(recipe.field.as_ref(), contrast, saturation, strength)?;
+            let mut after = Vec::with_capacity(input.len() * 4);
+            for row in input.chunks_exact(W) {
+                if cancelled() {
+                    return Err("Preview cancelled.".into());
+                }
+                for &[r, g, b, a] in row {
+                    after.extend_from_slice(&grade.rgb8([r, g, b]));
+                    after.push(a);
+                }
+            }
+            (after, "17³ table · numeric SDR RGB".to_string())
+        }
+        Settings::Portrait { radius, detail_gain, tone_gain } => {
+            let paint = view.paint.then(|| paint(&recipe, view, cancelled)).transpose()?;
+            let pass = Pass { radius, detail_gain, tone_gain, field: recipe.field };
+            let out = pass.render_masked(W, &input, &vec![255; input.len()], paint.as_ref(), cancelled)?;
+            (out.thumbnail, format!("{} covered pixels · RGB8", out.touched))
+        }
+        Settings::Mend { reach, texture, strength } => {
+            let paint = paint(&recipe, view, cancelled)?;
+            for row in 68..=116 {
+                let col = 205 + ((row - 68) * 14 + 24) / 48;
+                input[row * W + col] = [249, 244, 224, 255];
+            }
+            let pass = Mend { reach, texture, strength, field: recipe.field };
+            let out = pass.render(W, &input, &vec![255; input.len()], Some(&paint), cancelled)?;
+            (out.thumbnail, format!("{} painted pixels · opaque scan", out.samples.len()))
+        }
+        Settings::Beacon { search, threshold, radius, intensity, color, streak, angle_degrees, ring } => {
+            let at = if let Some(field) = recipe.field.as_ref() {
+                *beacon::motion(field)?.get(view.time).ok_or("Choose a motion sample from 0 to 64.")?
+            } else {
+                [0.3, 0.3, 1.0]
+            };
+            let anchor = ((at[0] * (W - 1) as f32).round() as usize, (at[1] * (H - 1) as f32).round() as usize);
+            let mut frame: Vec<_> = input
+                .iter_mut()
+                .map(|p| {
+                    for v in &mut p[..3] {
+                        *v /= 3;
+                    }
+                    let [r, g, b, _] = *p;
+                    [f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0, 1.0]
+                })
+                .collect();
+            if search > 0 {
+                frame[anchor.1 * W + anchor.0] = [1.0; 4];
+                input[anchor.1 * W + anchor.0] = [255; 4];
+            }
+            let flare =
+                Flare { search, threshold, radius, intensity: intensity * at[2], color, streak, angle_radians: angle_degrees.to_radians(), ring };
+            let (x, y) = flare.apply(W, &mut frame, None, anchor).map_err(describe)?;
+            let after = frame.into_iter().flat_map(|p| p.map(|v| (v * 255.0).round() as u8)).collect();
+            (after, format!("Light at {x}, {y} · linear channels clipped for display"))
+        }
+        Settings::Dialogue { .. } => return Err("Select the microphone preview.".into()),
+    };
+    Ok(Output::Picture { before: input.into_flattened(), after, caption })
+}

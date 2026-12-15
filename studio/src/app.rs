@@ -1,0 +1,376 @@
+use crate::{
+    document::{self, Artifact, Editor, TextKind},
+    sample::{self, View},
+    widgets::{self, Display},
+};
+use craft_plugin_review::{Draft, PreviewTask, reference::Reference};
+use eframe::egui::{self, Ui};
+use std::{
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
+
+enum Replace {
+    Switch(Draft, bool),
+    Close,
+}
+
+pub struct Studio {
+    draft: Draft,
+    artifact: Result<Artifact, String>,
+    selected: Reference,
+    controls: bool,
+    editor: Option<Editor>,
+    saved: bool,
+    history: VecDeque<Vec<u8>>,
+    pending: Option<Replace>,
+    closing: bool,
+    notice: Option<Result<String, String>>,
+    due: Option<Instant>,
+    job: Option<PreviewTask<sample::Output>>,
+    sample: Option<Result<Display, String>>,
+    view: View,
+    split: f32,
+}
+
+impl Studio {
+    pub fn new(_cc: &eframe::CreationContext<'_>) -> Result<Self, String> {
+        let selected = Reference::Grade;
+        let draft = document::starter(selected, true)?;
+        Ok(Self {
+            artifact: Ok(Artifact::prepare(&draft)?),
+            draft,
+            selected,
+            controls: true,
+            editor: None,
+            saved: true,
+            history: VecDeque::new(),
+            pending: None,
+            closing: false,
+            notice: None,
+            due: Some(Instant::now()),
+            job: None,
+            sample: None,
+            view: View::default(),
+            split: 0.42,
+        })
+    }
+
+    fn queue(&mut self, ctx: &egui::Context) {
+        self.job = None;
+        self.sample = None;
+        let delay = Duration::from_millis(110);
+        self.due = self.artifact.is_ok().then(|| Instant::now() + delay);
+        ctx.request_repaint_after(delay);
+    }
+
+    fn refresh(&mut self, ctx: &egui::Context) {
+        self.artifact = Artifact::prepare(&self.draft);
+        self.notice = None;
+        self.queue(ctx);
+    }
+
+    fn update_sample(&mut self, ctx: &egui::Context) {
+        if let Some(done) = self.job.as_ref().and_then(PreviewTask::poll) {
+            self.job = None;
+            self.sample = Some(done.map(|output| Display::load(ctx, output)));
+        }
+        let Some(due) = self.due else { return };
+        let wait = due.saturating_duration_since(Instant::now());
+        if !wait.is_zero() {
+            ctx.request_repaint_after(wait);
+            return;
+        }
+        self.due = None;
+        let view = self.view;
+        let wake = ctx.clone();
+        match self
+            .draft
+            .recipe()
+            .and_then(|recipe| PreviewTask::start_interruptible(move |stop| sample::render(recipe, view, &stop), move || wake.request_repaint()))
+        {
+            Ok(task) => self.job = Some(task),
+            Err(e) => self.sample = Some(Err(e)),
+        }
+    }
+
+    fn request(&mut self, ctx: &egui::Context, action: Replace) {
+        if !self.saved || self.editor.is_some() {
+            self.pending = Some(action);
+        } else {
+            self.replace(ctx, action);
+        }
+    }
+
+    fn replace(&mut self, ctx: &egui::Context, action: Replace) {
+        match action {
+            Replace::Switch(draft, saved) => {
+                self.selected = draft.settings.operation();
+                self.draft = draft;
+                self.saved = saved;
+                self.editor = None;
+                self.history.clear();
+                self.view = View::default();
+                self.refresh(ctx);
+            }
+            Replace::Close => {
+                self.closing = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+    }
+
+    fn save(&mut self, source: bool) {
+        let Ok(artifact) = &self.artifact else { return };
+        match artifact.save(source) {
+            Ok(Some(message)) => {
+                if source {
+                    self.saved = true;
+                }
+                self.notice = Some(Ok(message));
+            }
+            Ok(None) => {}
+            Err(e) => self.notice = Some(Err(e)),
+        }
+    }
+
+    fn toolbar(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("Plugin Studio");
+            ui.separator();
+            if self.editor.is_some() {
+                ui.label("Apply or cancel the text edits before exporting.");
+                return;
+            }
+            egui::ComboBox::from_id_salt("operation").selected_text(self.selected.name()).show_ui(ui, |ui| {
+                for op in widgets::OPERATIONS {
+                    ui.selectable_value(&mut self.selected, op, op.name());
+                }
+            });
+            ui.checkbox(&mut self.controls, "With controls");
+            if ui.button("New").clicked() {
+                match document::starter(self.selected, self.controls) {
+                    Ok(draft) => self.request(ui.ctx(), Replace::Switch(draft, true)),
+                    Err(e) => self.notice = Some(Err(e)),
+                }
+            }
+            if ui.button("Open or fork…").on_hover_text("Open JSON source or give an existing package a new identity").clicked() {
+                match document::open() {
+                    Ok(Some((draft, saved))) => self.request(ui.ctx(), Replace::Switch(draft, saved)),
+                    Ok(None) => {}
+                    Err(e) => self.notice = Some(Err(e)),
+                }
+            }
+            if ui.add_enabled(!self.history.is_empty(), egui::Button::new("Undo edit")).clicked()
+                && let Some(previous) = self.history.pop_back()
+            {
+                let Ok(restored) = Draft::read(&previous) else {
+                    self.notice = Some(Err("Could not restore the previous source.".into()));
+                    return;
+                };
+                self.selected = restored.settings.operation();
+                self.draft = restored;
+                self.saved = false;
+                self.view = View::default();
+                self.refresh(ui.ctx());
+            }
+            if ui.add_enabled(self.artifact.is_ok(), egui::Button::new("Save source…")).clicked() {
+                self.save(true);
+            }
+            if ui.add_enabled(self.artifact.is_ok(), egui::Button::new("Export .craftplugin…")).clicked() {
+                self.save(false);
+            }
+        });
+        if let Some(result) = &self.notice {
+            match result {
+                Ok(message) => {
+                    ui.label(message.as_str());
+                }
+                Err(message) => {
+                    ui.colored_label(ui.visuals().error_fg_color, message.as_str());
+                }
+            }
+        }
+    }
+
+    fn begin_edit(&mut self, kind: TextKind) {
+        match Editor::new(&self.draft, kind) {
+            Ok(editor) => self.editor = Some(editor),
+            Err(e) => self.notice = Some(Err(e)),
+        }
+    }
+
+    fn edit_source(&mut self, ui: &mut Ui) -> bool {
+        let Some(editor) = &mut self.editor else { return false };
+        ui.heading(match editor.kind {
+            TextKind::Program => "Named program",
+            TextKind::Source => "Recipe JSON",
+        });
+        ui.weak("Preview stays on the last applied draft.");
+        egui::ScrollArea::both().id_salt("text").max_height(360.0).show(ui, |ui| {
+            ui.add(egui::TextEdit::multiline(&mut editor.text).code_editor().desired_rows(15).desired_width(ui.available_width()).char_limit(65536));
+        });
+        if let Some(e) = &editor.error {
+            ui.colored_label(ui.visuals().error_fg_color, e.as_str());
+        }
+        let action = ui
+            .horizontal(|ui| {
+                let apply = ui.button("Apply edits").clicked();
+                let cancel = ui.button("Cancel edits").clicked();
+                (apply, cancel)
+            })
+            .inner;
+        if action.0 {
+            match editor.read(&self.draft) {
+                Ok(draft) => {
+                    self.selected = draft.settings.operation();
+                    self.draft = draft;
+                    self.editor = None;
+                    self.view = View::default();
+                    return true;
+                }
+                Err(e) => editor.error = Some(e),
+            }
+        } else if action.1 {
+            self.editor = None;
+        }
+        false
+    }
+
+    fn properties(&mut self, ui: &mut Ui) -> bool {
+        if self.editor.is_some() {
+            return self.edit_source(ui);
+        }
+        ui.heading(format!("{} defaults", self.draft.settings.operation().name()));
+        ui.label("Package ID · use a namespace you own");
+        let mut changed = ui.add(egui::TextEdit::singleline(&mut self.draft.id).char_limit(64).desired_width(f32::INFINITY)).changed();
+        ui.horizontal(|ui| {
+            ui.label("Version");
+            for n in &mut self.draft.version {
+                changed |= ui.add(egui::DragValue::new(n)).changed();
+            }
+            ui.weak(format!("API {}.{}", self.draft.api[0], self.draft.api[1]));
+        });
+        ui.add_space(8.0);
+        changed |= widgets::parameters(ui, &mut self.draft.settings);
+        if let Ok(artifact) = &self.artifact
+            && !artifact.controls.is_empty()
+        {
+            ui.separator();
+            ui.strong("Package controls");
+            for (index, control) in artifact.controls.iter().enumerate() {
+                let mut value = control.default;
+                if ui.add(egui::Slider::new(&mut value, control.min..=control.max).text(control.label.as_str())).changed() {
+                    match self.draft.set_default(index, value) {
+                        Ok(()) => changed = true,
+                        Err(e) => self.notice = Some(Err(e)),
+                    }
+                }
+            }
+        }
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(self.draft.field.is_none(), egui::Button::new("Edit program"))
+                .on_disabled_hover_text("Edit numbered nodes in the JSON source.")
+                .clicked()
+            {
+                self.begin_edit(TextKind::Program);
+            }
+            if ui.button("Edit JSON").clicked() {
+                self.begin_edit(TextKind::Source);
+            }
+        });
+        if let Some(lines) = &self.draft.program {
+            ui.collapsing("Current program", |ui| {
+                ui.monospace(lines.join("\n"));
+            });
+        }
+        if !self.saved {
+            ui.weak("Source has unsaved edits.");
+        }
+        changed
+    }
+
+    fn showcase(&mut self, ui: &mut Ui) {
+        let operation = self.draft.settings.operation();
+        ui.heading(format!("Sample · {}", operation.host()));
+        ui.weak("Synthetic inputs only. No editor or project access.");
+        let artifact = match &self.artifact {
+            Ok(artifact) => artifact,
+            Err(e) => {
+                ui.colored_label(ui.visuals().error_fg_color, e.as_str());
+                return;
+            }
+        };
+        let changed = widgets::sample_settings(ui, &mut self.view, operation, &artifact.brushes);
+        match &self.sample {
+            None => {
+                ui.spinner();
+            }
+            Some(Ok(display)) => display.show(ui, &mut self.split),
+            Some(Err(e)) => {
+                ui.colored_label(ui.visuals().error_fg_color, e.as_str());
+                if ui.button("Retry preview").clicked() {
+                    self.queue(ui.ctx());
+                    return;
+                }
+            }
+        }
+        ui.separator();
+        ui.strong("Review · Off");
+        ui.label(artifact.permission);
+        ui.small(format!("SHA-256  {}", artifact.status.digest));
+        if self.editor.is_some() {
+            ui.separator();
+            widgets::guide(ui, operation);
+        } else {
+            ui.collapsing("Expression guide", |ui| widgets::guide(ui, operation));
+        }
+        if changed {
+            self.queue(ui.ctx());
+        }
+    }
+}
+
+impl eframe::App for Studio {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        if !self.closing && ui.input(|i| i.viewport().close_requested()) && (!self.saved || self.editor.is_some()) {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.pending = Some(Replace::Close);
+        }
+        self.update_sample(ui.ctx());
+        egui::CentralPanel::default().show(ui, |ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(10.0, 8.0);
+            if self.pending.is_some() {
+                ui.heading("Discard unsaved source changes?");
+                if ui.button("Keep editing").clicked() {
+                    self.pending = None;
+                }
+                if ui.button("Discard changes").clicked()
+                    && let Some(action) = self.pending.take()
+                {
+                    self.replace(ui.ctx(), action);
+                }
+                return;
+            }
+            self.toolbar(ui);
+            ui.separator();
+            ui.columns(2, |columns| {
+                egui::ScrollArea::vertical().id_salt("controls").show(&mut columns[0], |ui| {
+                    if self.properties(ui) {
+                        if let Ok(artifact) = &mut self.artifact {
+                            if self.history.len() == 32 {
+                                self.history.pop_front();
+                            }
+                            self.history.push_back(std::mem::take(&mut artifact.source));
+                        }
+                        self.saved = false;
+                        self.refresh(ui.ctx());
+                    }
+                });
+                egui::ScrollArea::vertical().id_salt("preview").show(&mut columns[1], |ui| self.showcase(ui));
+            });
+        });
+    }
+}

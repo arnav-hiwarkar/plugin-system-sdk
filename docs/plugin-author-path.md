@@ -1,5 +1,7 @@
 # Make a Craft plugin
 
+For a graphical authoring path see [Craft Plugin Studio](../studio/README.md). The CLI and desktop editor share `Draft`, the recipe validator and the same package writer.
+
 Use the kit and editors from the same local handoff. These are development interfaces.
 The source and package pairs in [examples/recipes](../examples/recipes/) are ready for the
 first editor walk. This pass has no editor or runtime qualification.
