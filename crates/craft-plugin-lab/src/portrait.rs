@@ -10,55 +10,78 @@ pub enum Refusal {
 pub struct Retouch {
     width: usize,
     low: Vec<[u8; 3]>,
-    high: Vec<[i16; 3]>,
+    original: Vec<[u8; 3]>,
     mask: Vec<u8>,
     detail_gain: f32,
     tone_gain: f32,
 }
 
+fn low_band(width: usize, image: &[[u8; 3]], radius: usize) -> Vec<[u8; 3]> {
+    let height = image.len() / width;
+    let mut low = Vec::with_capacity(image.len());
+    let mut columns = vec![[0u32; 3]; width];
+    let mut bottom = 0;
+    for y in 0..height {
+        let top = y.saturating_sub(radius);
+        if top > 0 {
+            for (sum, pixel) in columns.iter_mut().zip(&image[(top - 1) * width..]) {
+                for c in 0..3 {
+                    sum[c] -= u32::from(pixel[c]);
+                }
+            }
+        }
+        while bottom < (y + radius + 1).min(height) {
+            for (sum, pixel) in columns.iter_mut().zip(&image[bottom * width..]) {
+                for c in 0..3 {
+                    sum[c] += u32::from(pixel[c]);
+                }
+            }
+            bottom += 1;
+        }
+        let mut row = [0u32; 3];
+        let mut right = 0;
+        for x in 0..width {
+            let left = x.saturating_sub(radius);
+            if left > 0 {
+                for c in 0..3 {
+                    row[c] -= columns[left - 1][c];
+                }
+            }
+            while right < (x + radius + 1).min(width) {
+                for c in 0..3 {
+                    row[c] += columns[right][c];
+                }
+                right += 1;
+            }
+            let count = ((right - left) * (bottom - top)) as u32;
+            low.push(row.map(|v| ((v + count / 2) / count) as u8));
+        }
+    }
+    low
+}
+
 impl Retouch {
+    /// Compute the low band once. Changing a gain or mask reuses it at full resolution.
     pub fn separate(width: usize, image: &[[u8; 3]], radius: usize) -> Result<Retouch, Refusal> {
-        if !(2..=512).contains(&width) || !image.len().is_multiple_of(width) || !(2..=512).contains(&(image.len() / width)) {
+        use craft_brush_pack::{MAX_MASK_PIXELS, MAX_MASK_SIDE};
+        if !(2..=MAX_MASK_SIDE).contains(&width)
+            || image.len() > MAX_MASK_PIXELS
+            || !image.len().is_multiple_of(width)
+            || !(2..=MAX_MASK_SIDE).contains(&(image.len() / width))
+        {
             return Err(Refusal::Layout);
         }
         if !(1..=8).contains(&radius) {
             return Err(Refusal::Radius);
         }
-        let height = image.len() / width;
-        let mut rows = vec![[0u32; 3]; image.len()];
-        for y in 0..height {
-            for x in 0..width {
-                let mut sum = [0u32; 3];
-                for col in x.saturating_sub(radius)..=(x + radius).min(width - 1) {
-                    for (c, s) in sum.iter_mut().enumerate() {
-                        *s += u32::from(image[y * width + col][c]);
-                    }
-                }
-                rows[y * width + x] = sum;
-            }
-        }
-        let mut low = vec![[0u8; 3]; image.len()];
-        let mut high = vec![[0i16; 3]; image.len()];
-        for y in 0..height {
-            for x in 0..width {
-                let cols = (x + radius).min(width - 1) - x.saturating_sub(radius) + 1;
-                let ys = y.saturating_sub(radius)..=(y + radius).min(height - 1);
-                let count = (cols * ys.clone().count()) as u32;
-                let mut sum = [0u32; 3];
-                for row in ys {
-                    for (c, s) in sum.iter_mut().enumerate() {
-                        *s += rows[row * width + x][c];
-                    }
-                }
-                let i = y * width + x;
-                for c in 0..3 {
-                    let mean = ((sum[c] + count / 2) / count).min(255) as u8;
-                    low[i][c] = mean;
-                    high[i][c] = i16::from(image[i][c]) - i16::from(mean);
-                }
-            }
-        }
-        Ok(Retouch { width, low, high, mask: vec![0; image.len()], detail_gain: 1.0, tone_gain: 1.0 })
+        Ok(Retouch {
+            width,
+            low: low_band(width, image, radius),
+            original: image.to_vec(),
+            mask: vec![0; image.len()],
+            detail_gain: 1.0,
+            tone_gain: 1.0,
+        })
     }
 
     pub fn set_mask(&mut self, mask: &[u8]) -> Result<(), Refusal> {
@@ -84,25 +107,24 @@ impl Retouch {
     }
 
     pub fn recompose(&self) -> Vec<[u8; 3]> {
-        let identity = self.detail_gain == 1.0 && self.tone_gain == 1.0;
+        if self.detail_gain == 1.0 && self.tone_gain == 1.0 {
+            return self.original.clone();
+        }
         self.low
             .iter()
-            .zip(&self.high)
+            .zip(&self.original)
             .zip(&self.mask)
-            .map(|((low, high), &m)| {
-                let mut px = [0u8; 3];
-                for c in 0..3 {
-                    let v = if identity || m == 0 {
-                        i32::from(low[c]) + i32::from(high[c])
-                    } else {
-                        let w = f32::from(m) / 255.0;
-                        let detail = 1.0 + (self.detail_gain - 1.0) * w;
-                        let tone = 1.0 + (self.tone_gain - 1.0) * w;
-                        (f32::from(low[c]) * tone + f32::from(high[c]) * detail).round() as i32
-                    };
-                    px[c] = v.clamp(0, 255) as u8;
+            .map(|((low, original), &m)| {
+                if m == 0 {
+                    return *original;
                 }
-                px
+                let w = f32::from(m) / 255.0;
+                let detail = 1.0 + (self.detail_gain - 1.0) * w;
+                let tone = 1.0 + (self.tone_gain - 1.0) * w;
+                std::array::from_fn(|c| {
+                    let mean = f32::from(low[c]);
+                    (mean * tone + (f32::from(original[c]) - mean) * detail).round().clamp(0.0, 255.0) as u8
+                })
             })
             .collect()
     }

@@ -29,6 +29,6 @@ fn preview() -> Result<Mask, Refusal> {
 ```
 
 The adapter supplies one complete stroke in mask coordinates and owns preview, cancellation,
-selection clipping and undo. Version 1 caps each side at 512 pixels, a stroke at 256 points
+selection clipping and undo. Masks allow up to 8192 pixels per side and 24 MiB total. Strokes allow 256 points
 and 4096 dabs. A refusal leaves the mask unchanged. The reference lab feeds the same coverage
 to portrait retouch and a tracked light. This does not install brushes in any editor.

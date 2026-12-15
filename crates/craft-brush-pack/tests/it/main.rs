@@ -77,7 +77,9 @@ fn hostile_strokes_and_masks_are_refused() {
     let zigzag: Vec<StrokePoint> = (0..256).map(|i| StrokePoint { x: if i % 2 == 0 { -1000.0 } else { 1000.0 }, y: 0.0, pressure: 0.0 }).collect();
     assert_eq!(brush.dabs(&zigzag), Err(Refusal::TooManyDabs));
     assert!(Mask::new(0, 4).is_err());
-    assert!(Mask::new(4096, 4).is_err());
+    assert!(Mask::new(8193, 4).is_err());
+    assert!(Mask::new(8192, 8192).is_err());
+    assert!(Mask::new(4096, 4).is_ok());
 }
 
 #[test]

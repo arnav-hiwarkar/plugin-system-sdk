@@ -14,7 +14,9 @@ pub const MAX_POINTS: usize = 256;
 /// Most dabs one stroke may produce.
 pub const MAX_DABS: usize = 4096;
 /// Largest mask side, in pixels.
-pub const MAX_MASK_SIDE: usize = 512;
+pub const MAX_MASK_SIDE: usize = 8192;
+/// Maximum coverage storage, in single-byte pixels.
+pub const MAX_MASK_PIXELS: usize = 24 * 1024 * 1024;
 /// Capabilities a pack may name in `requires`.
 pub const KNOWN_CAPABILITIES: [&str; 2] = ["mask.paint", "input.pressure"];
 
@@ -234,7 +236,7 @@ impl Brush {
 impl Mask {
     /// A clear mask; each side must be `1..=MAX_MASK_SIDE`.
     pub fn new(width: usize, height: usize) -> Result<Mask, Refusal> {
-        if !(1..=MAX_MASK_SIDE).contains(&width) || !(1..=MAX_MASK_SIDE).contains(&height) {
+        if !(1..=MAX_MASK_SIDE).contains(&width) || !(1..=MAX_MASK_SIDE).contains(&height) || width * height > MAX_MASK_PIXELS {
             return Err(Refusal::Bounds("mask size"));
         }
         Ok(Mask { width, height, data: vec![0; width * height] })
