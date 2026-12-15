@@ -5,6 +5,7 @@
 pub mod drift;
 pub mod formation;
 mod geometry;
+mod layout;
 mod raster;
 pub use raster::RasterRow;
 pub mod grade;
@@ -259,28 +260,18 @@ impl Field {
 
     fn kernel(&self, width: usize, height: usize) -> Result<Kernel<'_>, &'static str> {
         let info = self.admitted(width, height)?;
-        let live = info.live;
-        let registers = self.nodes.len() - usize::from(self.has_outputs());
-        let mut dynamic = 0_u32;
-        for (i, &node) in self.nodes.iter().enumerate() {
-            let (args, n) = node.inputs();
-            if matches!(node, Node::Source | Node::Position | Node::Original | Node::Mean | Node::Detail | Node::Slope | Node::Coverage)
-                || args[..n].iter().any(|&r| dynamic & (1_u32 << r) != 0)
-            {
-                dynamic |= 1_u32 << i;
-            }
-        }
+        let layout = layout::Layout::new(&self.nodes, info.live);
         Ok(Kernel {
             needs_source: info.reads_source,
             needs_mean: info.reads_mean,
             raster: self.uses_raster(),
-            active: live,
-            repeating: live & dynamic,
+            active: layout.active,
             nodes: &self.nodes,
             width,
             height,
             scale: 1.0 / width.min(height) as f32,
-            registers: vec![[[0.0; 3]; LANES]; registers],
+            registers: vec![[[0.0; 3]; LANES]; layout.count],
+            layout,
         })
     }
 }
@@ -291,7 +282,7 @@ pub struct Kernel<'a> {
     needs_mean: bool,
     needs_source: bool,
     active: u32,
-    repeating: u32,
+    layout: layout::Layout,
     nodes: &'a [Node],
     width: usize,
     height: usize,
@@ -351,19 +342,23 @@ impl Kernel<'_> {
         if y >= self.height || pixels.len() != self.width || pixels.as_flattened().iter().any(|v| !(0.0..=1.0).contains(v)) {
             return Err("Expected one full row of normalized RGB.");
         }
+        let layout = &self.layout;
         let fy = (self.height as f32 - (2 * y + 1) as f32) * self.scale;
         for (block, src) in pixels.chunks_mut(LANES).enumerate() {
             let left = block * LANES;
             let mut active = self.active;
-            self.active = self.repeating;
+            self.active = layout.active & layout.varying;
             while active != 0 {
                 let index = active.trailing_zeros() as usize;
                 active &= active - 1;
                 let node = self.nodes[index];
                 use Node::*;
-                let (inputs, outputs) = self.registers.split_at_mut(index);
-                let out = &mut outputs[0][..src.len()];
-                let read = |r: u8, i: usize| inputs[usize::from(r)][i];
+                let (inputs, outputs) = self.registers.split_at_mut(layout.slot(index as u8));
+                // The first span is always the widest. Invariant registers survive all later spans and rows.
+                let invariant = layout.varying & (1 << index) == 0;
+                let len = if invariant { 1 } else { src.len() };
+                let out = &mut outputs[0][..len];
+                let read = |r: u8, i: usize| inputs[layout.slot(r)][i];
                 macro_rules! binary {
                     ($a:ident, $b:ident, $op:expr) => {
                         map(out, |i| {
@@ -401,18 +396,22 @@ impl Kernel<'_> {
                     Diffuse(a, b) => map(out, |i| [geometry::diffuse(read(a, i), read(b, i)); 3]),
                     Reflect(a, b) => map(out, |i| geometry::reflect(read(a, i), read(b, i))),
                     Spin(a, b, c) => {
-                        if self.repeating & ((1u32 << b) | (1u32 << c)) == 0 {
+                        if layout.varying & ((1u32 << b) | (1u32 << c)) == 0 {
                             let rotation = geometry::Rotation::new(read(b, 0), read(c, 0)[0]);
                             map(out, |i| rotation.apply(read(a, i)));
                         } else {
                             map(out, |i| geometry::Rotation::new(read(b, i), read(c, i)[0]).apply(read(a, i)));
                         }
                     }
-                    Rotate(a, b) => map(out, |i| {
-                        let [x, y, z] = read(a, i);
-                        let (s, c) = read(b, i)[0].sin_cos();
-                        [x * c - y * s, x * s + y * c, z]
-                    }),
+                    Rotate(a, b) => {
+                        let rotate = |[x, y, z]: Vector, (s, c): (f32, f32)| [x * c - y * s, x * s + y * c, z];
+                        if layout.varying & (1 << b) == 0 {
+                            let angle = read(b, 0)[0].sin_cos();
+                            map(out, |i| rotate(read(a, i), angle));
+                        } else {
+                            map(out, |i| rotate(read(a, i), read(b, i)[0].sin_cos()));
+                        }
+                    }
                     Smooth(a, b, t) => map(out, |i| {
                         let (x, y, w) = (read(a, i), read(b, i), read(t, i));
                         std::array::from_fn(|c| smooth(x[c], y[c], w[c]))
@@ -438,17 +437,21 @@ impl Kernel<'_> {
                         std::array::from_fn(|c| x[c] + (y[c] - x[c]) * w[c].clamp(0.0, 1.0))
                     }),
                 }
+                if invariant {
+                    let value = outputs[0][0];
+                    outputs[0][1..src.len()].fill(value);
+                }
             }
             let unit = |v: Vector| v.map(|x| x.clamp(0.0, 1.0));
             let last = self.nodes.len() - 1;
             if let (Node::Outputs(a, b, c), Some(extra)) = (self.nodes[last], appearance.as_deref_mut()) {
-                let [path, tint, shape] = [a, b, c].map(|r| &self.registers[usize::from(r)]);
+                let [path, tint, shape] = [a, b, c].map(|r| &self.registers[layout.slot(r)]);
                 for (i, pixel) in src.iter_mut().enumerate() {
                     *pixel = unit(path[i]);
                     extra[left + i] = Appearance { tint: unit(tint[i]), shape: unit(shape[i]) };
                 }
             } else {
-                for (pixel, value) in src.iter_mut().zip(&self.registers[last]) {
+                for (pixel, value) in src.iter_mut().zip(&self.registers[layout.slot(last as u8)]) {
                     *pixel = unit(*value);
                 }
             }
