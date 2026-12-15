@@ -1,6 +1,7 @@
 use eframe::egui;
 
 mod app;
+mod bake;
 mod blocks;
 mod brushes;
 mod curve;
@@ -19,6 +20,9 @@ mod wave;
 mod widgets;
 
 fn main() -> eframe::Result {
+    if let Some(ok) = craft_ext::bake::worker_entry() {
+        std::process::exit(if ok { 0 } else { 1 });
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1100.0, 760.0]).with_min_inner_size([820.0, 550.0]),
         ..Default::default()

@@ -31,6 +31,7 @@ pub struct Studio {
     notice: Option<Result<String, String>>,
     preview: Preview,
     learner: Option<crate::learning::Learner>,
+    baker: Option<crate::bake::Dialog>,
     gallery: Option<crate::gallery::Gallery>,
     view: View,
     media: crate::media::SampleMedia,
@@ -61,6 +62,7 @@ impl Studio {
             preview: Preview::new(),
             gallery: None,
             learner: None,
+            baker: None,
             view: View::default(),
             media: Default::default(),
             bounds: [1920, 1080],
@@ -198,6 +200,12 @@ impl Studio {
             if ui.button("New").clicked() {
                 match document::starter(self.selected, self.controls) {
                     Ok(draft) => self.request(ui.ctx(), Replace::Switch(draft, true)),
+                    Err(e) => self.notice = Some(Err(e)),
+                }
+            }
+            if ui.button("Bake numeric source…").clicked() {
+                match crate::bake::Dialog::choose(self.selected) {
+                    Ok(dialog) => self.baker = dialog,
                     Err(e) => self.notice = Some(Err(e)),
                 }
             }
@@ -652,9 +660,14 @@ impl Studio {
 
 impl eframe::App for Studio {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        if !self.closing && ui.input(|i| i.viewport().close_requested()) && (!self.saved() || self.editing()) {
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.pending = Some(Replace::Close);
+        if !self.closing && ui.input(|i| i.viewport().close_requested()) {
+            if let Some(dialog) = self.baker.as_ref().filter(|dialog| dialog.busy()) {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                dialog.cancel();
+            } else if !self.saved() || self.editing() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.pending = Some(Replace::Close);
+            }
         }
         if ui.ctx().drag_started_id().is_some() || (ui.ctx().dragged_id().is_none() && ui.ctx().drag_stopped_id().is_none()) {
             self.gesture = None;
@@ -672,6 +685,19 @@ impl eframe::App for Studio {
                 {
                     self.replace(ui.ctx(), action);
                 }
+                return;
+            }
+            if let Some(dialog) = &mut self.baker {
+                use crate::bake::Action;
+                match egui::ScrollArea::vertical().id_salt("bake").show(ui, |ui| dialog.show(ui)).inner {
+                    Action::Stay => return,
+                    Action::Back => self.baker = None,
+                    Action::Use(draft) => {
+                        self.baker = None;
+                        self.request(ui.ctx(), Replace::Switch(draft, false));
+                    }
+                }
+                ui.ctx().request_repaint();
                 return;
             }
             if let Some(learner) = &mut self.learner {
