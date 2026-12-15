@@ -81,6 +81,7 @@ fn run() -> Result<()> {
             let mut draft = Draft::read(&bounded(path, MAX_PACKAGE_BYTES)?)?;
             let (file, data) = if let Some(pack) = args.get(3) {
                 let bytes = bounded(Path::new(pack), MAX_PACK_BYTES)?;
+                draft.api = craft_plugin_review::recipe::API;
                 draft.brushes = Some(PackFile::read(&bytes).map_err(|e| format!("Invalid brush pack. {e:?}"))?);
                 (path.with_extension("with-brushes.json"), draft.source()?)
             } else {

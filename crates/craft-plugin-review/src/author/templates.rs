@@ -24,6 +24,7 @@ impl Template {
         Grade "Harbor" "Cool shadows and warm highlights.",
         Grade "Copper" "Shift reds toward copper with a feathered color key.",
         Beacon "Pendulum" "Swing a light along an adjustable path.",
+        Beacon "Shade" "Paint a soft or hard holdout over a traveling light.",
         Beacon "Arctic" "Follow bright pixels with an icy streak.",
         Beacon "Orbit" "Move a warm light along a projected orbit.",
         Drift "Fireflies" "Pulse a swarm of moving lights.",

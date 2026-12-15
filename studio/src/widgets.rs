@@ -104,7 +104,10 @@ pub fn sample_settings(ui: &mut Ui, view: &mut View, operation: Reference, brush
     if operation == Reference::Portrait {
         changed |= ui.checkbox(&mut view.paint, "Limit sample to a brush stroke").changed();
     }
-    if operation == Reference::Mend || (view.paint && operation == Reference::Portrait) {
+    if operation == Reference::Beacon && !brushes.is_empty() {
+        changed |= ui.checkbox(&mut view.paint, "Paint a light holdout").changed();
+    }
+    if operation == Reference::Mend || (view.paint && !brushes.is_empty()) {
         ui.horizontal_wrapped(|ui| {
             egui::ComboBox::from_label("Brush").selected_text(brushes.get(view.brush).map(String::as_str).unwrap_or("Select")).show_ui(ui, |ui| {
                 for (i, name) in brushes.iter().enumerate() {

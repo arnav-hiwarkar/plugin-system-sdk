@@ -5,8 +5,8 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 9];
-pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, PackFile};
+pub const API: [u16; 2] = [1, 10];
+pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
     Field, Node,
     drift::Drift,
@@ -107,8 +107,11 @@ impl Recipe {
             field.validate()?;
         }
         if let Some(brushes) = &self.brushes {
-            if minor < 1 || !matches!(self.settings, Settings::Portrait { .. } | Settings::Mend { .. }) {
-                return Err("Brush packs require Portrait or Mend.".into());
+            match self.settings {
+                Settings::Portrait { .. } | Settings::Mend { .. } if minor >= 1 => {}
+                Settings::Beacon { .. } if minor >= 10 => {}
+                Settings::Beacon { .. } => return Err("Light holdouts require recipe API 1.10.".into()),
+                _ => return Err("Use a brush pack with Portrait, Mend or Beacon.".into()),
             }
             brushes.bind(&craft_brush_pack::KNOWN_CAPABILITIES).map_err(|e| format!("Invalid brush pack. {e:?}"))?;
         }

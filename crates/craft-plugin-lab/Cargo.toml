@@ -15,7 +15,7 @@ swarm = []
 scene = []
 pulse = []
 lab = ["swarm", "pulse", "scene", "beacon", "dialogue", "portrait", "dep:craft-glow-host"]
-beacon = []
+beacon = ["dep:craft-brush-pack"]
 dialogue = []
 portrait = ["dep:craft-brush-pack"]
 

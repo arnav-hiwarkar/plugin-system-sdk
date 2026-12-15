@@ -18,6 +18,8 @@ pub struct Composite {
     pub pixels: Vec<[f32; 4]>,
 }
 
+pub use craft_brush_pack::holdout::Holdout;
+
 #[cfg(feature = "lab")]
 pub fn follow(width: usize, frame: &[[f32; 4]], mask: &[u8], previous: (usize, usize)) -> Result<Composite, Refusal> {
     let (x, y) = previous;
@@ -115,12 +117,23 @@ impl Flare {
         decode: impl Fn([f32; 4]) -> [f32; 4],
         encode: impl Fn([f32; 4]) -> [f32; 4],
     ) -> Result<(usize, usize), Refusal> {
-        if width == 0
-            || !frame.len().is_multiple_of(width)
-            || anchor.0 >= width
-            || anchor.1 >= frame.len() / width
-            || mask.is_some_and(|m| m.len() != frame.len())
-        {
+        if mask.is_some_and(|m| m.len() != frame.len()) {
+            return Err(Refusal::Layout);
+        }
+        self.apply_projected(width, frame, anchor, |x, y| mask.map_or(1.0, |m| f32::from(m[y * width + x]) / 255.0), decode, encode)
+    }
+
+    /// Query the light multiplier only inside the footprint. Highlight search still sees the layer.
+    pub fn apply_projected(
+        &self,
+        width: usize,
+        frame: &mut [[f32; 4]],
+        anchor: (usize, usize),
+        transmission: impl Fn(usize, usize) -> f32,
+        decode: impl Fn([f32; 4]) -> [f32; 4],
+        encode: impl Fn([f32; 4]) -> [f32; 4],
+    ) -> Result<(usize, usize), Refusal> {
+        if width == 0 || !frame.len().is_multiple_of(width) || anchor.0 >= width || anchor.1 >= frame.len() / width {
             return Err(Refusal::Layout);
         }
         if self.search > 512
@@ -162,7 +175,10 @@ impl Flare {
                     let across = dy * cos - dx * sin;
                     add += self.streak * (1.0 - d2 / 9.0).powi(3) / (1.0 + 1400.0 * across * across);
                 }
-                let amount = add * self.intensity * p[3] * mask.map_or(1.0, |m| f32::from(m[start + offset]) / 255.0);
+                if add <= 0.0 {
+                    continue;
+                }
+                let amount = add * self.intensity * p[3] * transmission(left + offset, y).clamp(0.0, 1.0);
                 if amount > 0.0 {
                     let linear = decode(*p);
                     let mut lit = linear;

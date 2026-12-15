@@ -1,0 +1,66 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.shade",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    10
+  ],
+  "settings": {
+    "Beacon": {
+      "search": 0,
+      "threshold": 0.7,
+      "radius": 150,
+      "intensity": 2.4,
+      "color": [
+        1,
+        0.68,
+        0.37
+      ],
+      "streak": 0.42,
+      "angle_degrees": -12,
+      "ring": 0.25
+    }
+  },
+  "brushes": {
+    "format": 1,
+    "name": "Light flags",
+    "requires": [
+      "mask.paint"
+    ],
+    "brushes": [
+      {
+        "name": "Feather",
+        "radius": 18,
+        "hardness": 0.25,
+        "spacing": 0.3,
+        "flow": 0.65,
+        "pressure_size": 0,
+        "pressure_flow": 0
+      },
+      {
+        "name": "Hard edge",
+        "radius": 7,
+        "hardness": 0.95,
+        "spacing": 0.15,
+        "flow": 1,
+        "pressure_size": 0,
+        "pressure_flow": 0
+      }
+    ]
+  },
+  "program": [
+    "t = source",
+    "length = slider 0.6 0 1 Travel",
+    "span = mul t length",
+    "start = value 0.2",
+    "xpos = add start span",
+    "ypos = slider 0.45 0 1 Height",
+    "bright = value 1",
+    "path = join xpos ypos bright"
+  ]
+}

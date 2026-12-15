@@ -306,7 +306,7 @@ impl Studio {
         });
         ui.add_space(8.0);
         changed |= widgets::parameters(ui, &mut self.draft.settings);
-        if matches!(self.draft.settings.operation(), Reference::Portrait | Reference::Mend) {
+        if matches!(self.draft.settings.operation(), Reference::Portrait | Reference::Mend | Reference::Beacon) {
             ui.collapsing("Brush pack", |ui| {
                 changed |= crate::brushes::edit(ui, &mut self.draft, &mut self.view, &mut self.notice);
             });

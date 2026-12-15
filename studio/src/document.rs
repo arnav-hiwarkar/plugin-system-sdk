@@ -21,7 +21,7 @@ impl Artifact {
         let status = review.import(&package)?;
         let operation = recipe.settings.operation();
         let offer = review.offer_with(operation, Capabilities::ALL)?;
-        let brushes = if matches!(operation, Reference::Portrait | Reference::Mend) {
+        let brushes = if matches!(operation, Reference::Portrait | Reference::Mend) || recipe.brushes.is_some() {
             sample::pack(&recipe)?.brushes().iter().map(|b| b.name().to_owned()).collect()
         } else {
             Vec::new()

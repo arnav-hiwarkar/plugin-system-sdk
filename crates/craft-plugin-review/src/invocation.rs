@@ -210,6 +210,9 @@ impl Review {
         }
         let required = capabilities.negotiate(&import.package)?;
         let permission = match (wanted, required.field_v1) {
+            (Reference::Beacon, _) if required.mask_paint => {
+                "Preview the selected layer and paint a light holdout. Apply saves one editable light, its motion and the painted coverage."
+            }
             (Reference::Beacon, true) => "Preview the selected layer. Apply adds an editable light with animated position and intensity keys.",
             (Reference::Dialogue, true) => {
                 "Weight two microphone levels with a custom rule. Apply changes video cuts only. Master audio stays unchanged."
@@ -295,21 +298,25 @@ impl<T: PartialEq> Grant<T> {
         crate::recipe::Grade::bake(field.as_ref(), contrast, saturation, strength).map_err(str::to_string)
     }
 
+    /// Resolve only the reviewed pack. No file reads or host defaults are implicit.
+    pub fn brushes(&self, review: &Review, current: &T) -> Result<Option<craft_brush_pack::Pack>, String> {
+        if !matches!(self.check(review, current)?, Settings::Portrait { .. } | Settings::Mend { .. } | Settings::Beacon { .. }) {
+            return Err("This operation cannot use brush packs.".into());
+        }
+        let Some(crate::ReviewedPackage::Recipe { recipe, .. }) = review.0.as_ref().map(|i| &i.package) else { return Ok(None) };
+        recipe
+            .brushes
+            .as_ref()
+            .map(|b| b.bind(&craft_brush_pack::KNOWN_CAPABILITIES))
+            .transpose()
+            .map_err(|e| format!("Cannot use brush pack. {e:?}"))
+    }
+
     pub fn portrait<'a>(&self, review: &'a Review, current: &T) -> Result<PortraitResources<'a>, String> {
         if !matches!(self.check(review, current)?, Settings::Portrait { .. } | Settings::Mend { .. }) {
             return Err("Choose a Portrait or Mend package.".into());
         }
-        let mut resources = PortraitResources { field: None, brushes: None };
-        if let Some(crate::ReviewedPackage::Recipe { recipe, .. }) = review.0.as_ref().map(|i| &i.package) {
-            resources.field = recipe.field.as_ref();
-            resources.brushes = recipe
-                .brushes
-                .as_ref()
-                .map(|b| b.bind(&craft_brush_pack::KNOWN_CAPABILITIES))
-                .transpose()
-                .map_err(|e| format!("Cannot use brush pack. {e:?}"))?;
-        }
-        Ok(resources)
+        Ok(PortraitResources { field: self.field(review, current)?, brushes: self.brushes(review, current)? })
     }
 
     /// Consume immediately before native adoption, under the same editor write access as the edit.

@@ -236,7 +236,20 @@ pub fn render(recipe: Recipe, view: View, stop: &AtomicBool) -> Result<Output, S
             }
             let flare =
                 Flare { search, threshold, radius, intensity: intensity * at[2], color, streak, angle_radians: angle_degrees.to_radians(), ring };
-            let (x, y) = flare.apply(W, &mut frame, None, anchor).map_err(describe)?;
+            let (x, y) = if view.paint && recipe.brushes.is_some() {
+                let labels = pack(&recipe)?;
+                let brush = labels.brushes().get(view.brush).ok_or("Choose an available brush.")?;
+                let extent = [W as f64, H as f64];
+                let mut holdout = beacon::Holdout::new(extent).map_err(describe)?;
+                let center = [holdout.mask().width() as f32 * 0.5, holdout.mask().height() as f32 * 0.5];
+                let line = [-0.55, 0.55].map(|dy| StrokePoint { x: center[0], y: center[1] * (1.0 + dy), pressure: view.pressure });
+                holdout.stroke(brush, &line).map_err(describe)?;
+                let sample = holdout.projection([0.0; 2], extent).map_err(describe)?;
+                flare.apply_projected(W, &mut frame, anchor, sample, std::convert::identity, std::convert::identity)
+            } else {
+                flare.apply(W, &mut frame, None, anchor)
+            }
+            .map_err(describe)?;
             let after = frame.into_iter().flat_map(|p| p.map(|v| (v * 255.0).round() as u8)).collect();
             (after, format!("Light at {x}, {y} · linear channels clipped for display"))
         }

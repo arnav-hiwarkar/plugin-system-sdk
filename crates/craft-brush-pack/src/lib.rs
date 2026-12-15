@@ -1,6 +1,7 @@
 //! Data-only brush packs: a versioned JSON file of procedural round brushes that any app can load,
 //! check against the capabilities it offers, and paint into an 8-bit mask as ordered dabs.
 
+pub mod holdout;
 use serde::{Deserialize, Serialize};
 
 /// The only pack format this crate reads.

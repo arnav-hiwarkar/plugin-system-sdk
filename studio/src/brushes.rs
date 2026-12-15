@@ -26,7 +26,7 @@ fn save(file: &PackFile) -> Result<Option<String>, String> {
 
 fn attach(draft: &mut Draft, view: &mut View, pack: Option<PackFile>) {
     draft.brushes = pack;
-    draft.api[1] = draft.api[1].max(1);
+    draft.api = craft_plugin_review::recipe::API;
     view.brush = 0;
     view.paint = draft.brushes.is_some();
 }
@@ -66,6 +66,7 @@ pub fn edit(ui: &mut Ui, draft: &mut Draft, view: &mut View, notice: &mut Option
             }
         }
     });
+    let beacon = matches!(draft.settings, craft_plugin_review::Settings::Beacon { .. });
     let Some(file) = draft.brushes.as_mut() else {
         ui.weak("Uses the editor’s built-in brushes.");
         return changed;
@@ -113,6 +114,12 @@ pub fn edit(ui: &mut Ui, draft: &mut Draft, view: &mut View, notice: &mut Option
     }
     if changed {
         file.update_pressure();
+    }
+    if beacon && file.uses_pressure() {
+        ui.colored_label(
+            ui.visuals().error_fg_color,
+            "EffectCraft requires constant-pressure presets. Set both pressure values to zero on each brush or use a separate pack.",
+        );
     }
     ui.weak(if file.uses_pressure() { "Requires mask painting and pen pressure." } else { "Requires mask painting. No pressure input." });
     ui.weak("Select a preset in the sample. The first preset is the editor default.");

@@ -248,9 +248,9 @@ keys. Lights add to the layer in linear color and respect existing opacity. Use
 a visible layer at least two frames long. This is a prescribed flow without
 collisions, emission masks or pressure simulation.
 
-## API 1.9
+## API 1.10
 
-The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. `version` is the author's release triple.
+The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested
 minor must be supported. API 1.0 supports settings. 1.1 adds Portrait fields and brush
 packs. 1.2 adds motion and audio fields plus Sin and Div. 1.3 adds up to eight sliders.
@@ -350,6 +350,10 @@ on the same standalone file. Declare `mask.paint` and, if used, `input.pressure`
 host can require a separate preset with both pressure coefficients zero. Format 1 allows
 1–16 brushes in 16 KiB. One mask job allows 64 strokes of up to 256 points each, at most
 4096 dabs per stroke and 32 × 1024² bounding-square samples in total.
+
+[Shade](../examples/recipes/Shade.json) uses the same brush format on a Beacon. Extract its pressure-independent pack with `craft-ext brushes Shade.json`. Attach it to a portrait recipe using `craft-ext brushes Prism.json --attach Shade.brushes.json`, then pack the new `Prism.with-brushes.json`. Studio also imports and exports the standalone file. EffectCraft has no pressure input in this adapter. Set both pressure coefficients to zero on every preset for an interchangeable pack.
+
+For Beacon, stroke coordinates are on a layer-relative board with 256 samples on the longer side. The radius is in board samples. White blocks light. A stroke is checked against 256 points, 4096 dabs and 4 × 1024² clipped bounding samples before painting. Highlight tracking reads the unmodified input. The light samples coverage bilinearly only at illuminated pixels. The saved native effect holds a static run-length encoded plane. It follows the layer and does not track moving foreground objects.
 
 ## Other profiles and limits
 
