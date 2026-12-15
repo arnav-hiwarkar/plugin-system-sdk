@@ -1,5 +1,6 @@
 (version 1)
 (deny default)
+(import "dyld-support.sb")
 (allow process-exec (literal (param "WORKER")))
 (allow file-read* file-map-executable
     (literal (param "WORKER"))

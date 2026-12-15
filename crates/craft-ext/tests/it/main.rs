@@ -150,3 +150,33 @@ fn exclusion_and_harness_integrity() {
     run(&dir, &["build"], false);
     run(&dir, TEST, false);
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_confined_bake_requires_opt_in_and_writes_only_editable_samples() {
+    use craft_plugin_review::{Draft, SampledCurve, reference::Reference};
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(dir.join("Arc.rgb"), include_bytes!("../../../../experiments/tile/examples/bake/Arc.rgb")).unwrap();
+    let bake = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_craft-ext"))
+            .current_dir(dir)
+            .args(["bake", "Arc.rgb"])
+            .args(args)
+            .args(["--id", "org.example.arc"])
+            .output()
+            .unwrap()
+    };
+    let source = dir.join("org.example.arc.json");
+    assert!(!bake(&[]).status.success());
+    assert!(!source.exists());
+    let result = bake(&["--allow-generated-curve", "beacon"]);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let draft = Draft::read(&fs::read(source).unwrap()).unwrap();
+    let (curve, _, _) = SampledCurve::from_blocks(Reference::Beacon, &draft.blocks().unwrap()).unwrap();
+    assert_eq!(curve.values().len(), 17);
+    assert_eq!(curve.values()[8], [0.5, 0.25, 0.5_f32.sqrt()]);
+    assert!(!dir.join("org.example.arc.craftplugin").exists());
+    let mut review = Review::default();
+    assert!(!review.import(&draft.recipe().unwrap().pack().unwrap()).unwrap().enabled);
+}
