@@ -8,7 +8,7 @@ editor workflow. The desktop builds are local development builds.
 
 ## Build a spatial effect, a panel or a motion rig
 
-This walkthrough covers recipe API 1.31. EffectLayerV11, FilmClipV10 and PhotoSelectionV10 accept inline panels and matrix filters. FilmDialogueV9 supports conditional panels, native radio groups, units, named values and steps. Each host still checks the actual selection, media, requested operations and working space. A template destination means the adapter understands the recipe.
+This walkthrough covers recipe API 1.32. EffectLayerV12, FilmClipV12 and PhotoSelectionV12 accept inline panels and matrix filters. FilmDialogueV9 supports conditional panels, native radio groups, units, named values and steps. Each host still checks the actual selection, media, requested operations and working space. A template destination means the adapter understands the recipe.
 
 Start in a clean folder with an ID you own.
 
@@ -32,6 +32,12 @@ Use [Afterlight](../examples/recipes/Afterlight.json) for threshold bloom, [Scan
 * EffectCraft requires a visible non-adjustment layer in a supported built-in working space. FilmCraft requires an online local movie or still and Rec.709 or Rec.2020 primaries. PhotoCraft supports untagged sRGB and Display P3 under the corresponding built-in working spaces, supported tagged RGB16, and embedded linear-sRGB float for optics. Higher depths use CPU only with 2,097,152 pixels and 128 tiles maximum. See the editor guides for profile restrictions.
 
 ### Resolution-aware screens and soft glow
+
+API 1.32 adds **+ Diffusion** in optical stacks v4. It requires adapter v12 for a layer, clip or selection. Try [Aureole](../examples/recipes/Aureole.json) for a perceptual halo, or [Firelight](../examples/recipes/Firelight.json) for two linear passes with separate falloffs. Both templates give the artist Glow, Threshold and Spread controls. Review them on the current target before enabling.
+
+`Diffusion` distributes brightness above a threshold using a two-sided exponential on each axis. At the chosen radius the kernel has about 7% of its central weight and it extends beyond that radius. Light leaves the frame at the boundary. Turn on `perceptual` to measure and add highlights on an sRGB-shaped curve in the working primaries. The host still supplies and receives associated linear color. The pass preserves alpha. Its radius, threshold, knee, gain, tint and field bindings use the Bloom ranges.
+
+The CPU uses 48-row bands and one saved row per band boundary, fewer than 12 MiB of RGB scratch at the admitted sizes. It checks cancellation each row. The GPU scans one private row or column per invocation and requires both dimensions at most 4096 within the usual 2,097,152-pixel ceiling. A device-local 64 KiB plus eight-byte response table holds only transfer coefficients. Numeric disagreements in editor comparison modes retain the CPU result.
 
 API 1.30 adds optics version 3 to the v10 layer, clip and selection adapters. Prior adapters refuse it before Enable. The limit stays at four passes. In Studio choose **+ Line screen** or **+ Soft glow**. Start with [Telecast](../examples/recipes/Telecast.json), [Monitor](../examples/recipes/Monitor.json), [Radiance](../examples/recipes/Radiance.json) or [Twilight](../examples/recipes/Twilight.json).
 

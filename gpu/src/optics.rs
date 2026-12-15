@@ -12,10 +12,17 @@ pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, scale: f32
     }
     let height = linear.len() / width;
     Stack::admit(width, height).ok()?;
-    Optics { version: 3, passes: passes.to_vec() }.validate().ok()?;
+    Optics { version: 4, passes: passes.to_vec() }.validate().ok()?;
     let taps: usize = passes
         .iter()
         .map(|pass| match pass {
+            Pass::Diffusion { perceptual, .. } => {
+                if *perceptual {
+                    32
+                } else {
+                    8
+                }
+            }
             Pass::SoftGlow { radius, .. } | Pass::Bloom { radius, .. } => 4 * usize::from(*radius) + 2,
             Pass::Kernel { .. } => 9,
             Pass::Outline { .. } => 13,
@@ -23,6 +30,9 @@ pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, scale: f32
             Pass::Raster { .. } => 1,
         })
         .sum();
+    if passes.iter().any(|pass| matches!(pass, Pass::Diffusion { .. })) && width.max(height) > 4096 {
+        return None;
+    }
     if taps * linear.len() > 128 * 1024 * 1024 {
         return None;
     }
@@ -106,7 +116,27 @@ impl Renderer {
             uniform.get_mapped_range_mut(..).ok()?.copy_from_slice(values.map(u32::to_le_bytes).as_flattened());
             uniform.unmap();
             let pattern;
-            let mask = if op == 3 || op == 5 {
+            let mask = if (op == 8 || op == 9) && radius == 1 {
+                if self.diffusion_response.get().is_none() {
+                    let table = craft_field::optics::diffusion_response();
+                    let buffer = create(table.len() * 4, Usage::STORAGE, true);
+                    {
+                        let mut mapped = buffer.get_mapped_range_mut(..).ok()?;
+                        let mut scratch = [0u8; 4096];
+                        for (i, chunk) in table.chunks(1024).enumerate() {
+                            let len = chunk.len() * 4;
+                            for (word, value) in scratch[..len].chunks_exact_mut(4).zip(chunk) {
+                                word.copy_from_slice(&value.to_le_bytes());
+                            }
+                            let offset = i * scratch.len();
+                            mapped.slice(offset..offset + len).copy_from_slice(&scratch[..len]);
+                        }
+                    }
+                    buffer.unmap();
+                    self.diffusion_response.set(buffer).ok()?;
+                }
+                self.diffusion_response.get()?
+            } else if op == 3 || op == 5 {
                 use craft_field::optics::ScanPattern;
                 let (columns, rows) = if op == 5 {
                     (Vec::new(), ScanPattern::raster_rows([width, height], radius as u16, args[0], args[1], args[2]).ok()?)
@@ -145,12 +175,22 @@ impl Renderer {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &group, &[]);
-            pass.dispatch_workgroups(width.div_ceil(8) as u32, height.div_ceil(8) as u32, 1);
+            if op == 8 || op == 9 {
+                let lines = if op == 8 { height } else { width };
+                pass.dispatch_workgroups(1, lines.div_ceil(64) as u32, 1);
+            } else {
+                pass.dispatch_workgroups(width.div_ceil(8) as u32, height.div_ceil(8) as u32, 1);
+            }
             current = 1 - current;
             Some(())
         };
         for &pass in passes {
             match pass {
+                Pass::Diffusion { radius, threshold, knee, gain, tint, perceptual } => {
+                    let args = [threshold, knee, craft_field::optics::diffusion_decay(radius)];
+                    record(8, u32::from(perceptual), args, [0.0; 3], [0.0; 9])?;
+                    record(9, u32::from(perceptual), args, tint.map(|v| v * gain), [0.0; 9])?;
+                }
                 Pass::SoftGlow { radius, threshold, knee, gain, tint } | Pass::Bloom { radius, threshold, knee, gain, tint } => {
                     let op = if matches!(pass, Pass::SoftGlow { .. }) { 6 } else { 0 };
                     record(op, radius.into(), [threshold, knee, 0.0], [0.0; 3], [0.0; 9])?;

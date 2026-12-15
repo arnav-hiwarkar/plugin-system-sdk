@@ -11,6 +11,7 @@ pub enum Adapter {
     EffectLayerV4,
     EffectLayerV5,
     EffectLayerV6,
+    EffectLayerV12,
     EffectLayerV11,
     EffectLayerV10,
     EffectLayerV9,
@@ -22,6 +23,7 @@ pub enum Adapter {
     FilmClipV4,
     FilmClipV5,
     FilmClipV6,
+    FilmClipV12,
     FilmClipV10,
     FilmClipV9,
     FilmClipV8,
@@ -40,6 +42,7 @@ pub enum Adapter {
     PhotoSelectionV4,
     PhotoSelectionV5,
     PhotoSelectionV6,
+    PhotoSelectionV12,
     PhotoSelectionV10,
     PhotoSelectionV9,
     PhotoSelectionV8,
@@ -63,6 +66,7 @@ impl Adapter {
             EffectLayerV3 => (Surface::Layer, 3),
             EffectLayerV4 => (Surface::Layer, 4),
             EffectLayerV6 => (Surface::Layer, 6),
+            EffectLayerV12 => (Surface::Layer, 12),
             EffectLayerV11 => (Surface::Layer, 11),
             EffectLayerV10 => (Surface::Layer, 10),
             EffectLayerV9 => (Surface::Layer, 9),
@@ -74,6 +78,7 @@ impl Adapter {
             FilmClipV3 => (Surface::Clip, 3),
             FilmClipV4 => (Surface::Clip, 4),
             FilmClipV6 => (Surface::Clip, 6),
+            FilmClipV12 => (Surface::Clip, 12),
             FilmClipV10 => (Surface::Clip, 10),
             FilmClipV9 => (Surface::Clip, 9),
             FilmClipV8 => (Surface::Clip, 8),
@@ -92,6 +97,7 @@ impl Adapter {
             PhotoSelectionV3 => (Surface::Selection, 3),
             PhotoSelectionV4 => (Surface::Selection, 4),
             PhotoSelectionV6 => (Surface::Selection, 6),
+            PhotoSelectionV12 => (Surface::Selection, 12),
             PhotoSelectionV10 => (Surface::Selection, 10),
             PhotoSelectionV9 => (Surface::Selection, 9),
             PhotoSelectionV8 => (Surface::Selection, 8),
@@ -137,6 +143,7 @@ impl Adapter {
             discrete: revision >= if dialogue { 2 } else { 3 },
             colors: photo || layer || clip,
             lut: photo || layer || clip,
+            optics_v4: (layer || photo || clip) && revision >= 12,
             optics_v3: (layer || photo || clip) && revision >= 10,
             convolution: (layer || photo || clip) && revision >= 9,
             optics: (layer || photo || clip) && revision >= 7,
@@ -180,7 +187,7 @@ impl Offer {
         use Adapter::*;
         use Reference::*;
         let op = self.settings.operation();
-        [EffectLayerV11, FilmClipV10, FilmDialogueV9, PhotoSelectionV10]
+        [EffectLayerV12, FilmClipV12, FilmDialogueV9, PhotoSelectionV12]
             .into_iter()
             .filter(|adapter| adapter.operations().contains(&op))
             .map(|adapter| {

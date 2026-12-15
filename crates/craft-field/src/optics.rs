@@ -1,5 +1,8 @@
 //! Ordered linear-light passes. Only typed numbers survive review and native persistence.
 use serde::{Deserialize, Serialize};
+mod diffusion;
+pub use diffusion::{diffusion_decay, diffusion_response};
+
 type Pixel = [f32; 4];
 type Native = fn(&[Pass], [f32; 3], usize, &[Pixel], &dyn Fn() -> bool) -> Option<Vec<Pixel>>;
 type Scaled = fn(&[Pass], [f32; 3], usize, f32, &[Pixel], &dyn Fn() -> bool) -> Option<Vec<Pixel>>;
@@ -80,6 +83,16 @@ const SIDE: usize = 16384;
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Pass {
+    /// Two-sided exponential tails along each axis. Perceptual mode applies
+    /// an sRGB-shaped response in the current primaries, then returns to linear.
+    Diffusion {
+        radius: u8,
+        threshold: f32,
+        knee: f32,
+        gain: f32,
+        tint: [f32; 3],
+        perceptual: bool,
+    },
     Bloom {
         radius: u8,
         threshold: f32,
@@ -160,13 +173,16 @@ pub struct Stack {
 
 impl Optics {
     pub fn validate(&self) -> Result<(), &'static str> {
-        if !(1..=3).contains(&self.version) || !(1..=4).contains(&self.passes.len()) {
-            return Err("Use optics v1–v3 with one to four passes.");
+        if !(1..=4).contains(&self.version) || !(1..=4).contains(&self.passes.len()) {
+            return Err("Use optics v1–v4 with one to four passes.");
         }
         for &p in &self.passes {
             let valid = match p {
+                Pass::Diffusion { .. } if self.version < 4 => false,
                 Pass::SoftGlow { .. } if self.version < 3 => false,
-                Pass::SoftGlow { radius, threshold, knee, gain, tint } | Pass::Bloom { radius, threshold, knee, gain, tint } => {
+                Pass::Diffusion { radius, threshold, knee, gain, tint, .. }
+                | Pass::SoftGlow { radius, threshold, knee, gain, tint }
+                | Pass::Bloom { radius, threshold, knee, gain, tint } => {
                     (1..=96).contains(&radius)
                         && (0.0..=16.0).contains(&threshold)
                         && (0.0..=4.0).contains(&knee)
@@ -219,7 +235,9 @@ impl Optics {
                         *gain *= b;
                         *bias *= c;
                     }
-                    Pass::SoftGlow { radius, threshold, gain, .. } | Pass::Bloom { radius, threshold, gain, .. } => {
+                    Pass::Diffusion { radius, threshold, gain, .. }
+                    | Pass::SoftGlow { radius, threshold, gain, .. }
+                    | Pass::Bloom { radius, threshold, gain, .. } => {
                         *radius = ((*radius as f32 * c).round() as u8).max(1);
                         *threshold *= b;
                         *gain *= a;
@@ -436,7 +454,9 @@ impl Stack {
             adjusted = self.plan.passes.clone();
             for pass in &mut adjusted {
                 match pass {
-                    Pass::SoftGlow { radius, .. } | Pass::Bloom { radius, .. } => *radius = scaled(*radius, 1, 96) as u8,
+                    Pass::Diffusion { radius, .. } | Pass::SoftGlow { radius, .. } | Pass::Bloom { radius, .. } => {
+                        *radius = scaled(*radius, 1, 96) as u8
+                    }
                     Pass::Crt { split, .. } => *split = scaled(*split, 0, 32) as u8,
                     _ => {}
                 }
@@ -470,6 +490,17 @@ impl Stack {
                 check(&stop)?;
                 match pass {
                     Pass::Kernel { weights, amount, gain, bias } => convolve(&mut pixels, width, weights, amount, gain, bias, &stop)?,
+                    Pass::Diffusion { radius, threshold, knee, gain, tint, perceptual } => {
+                        diffusion::Diffusion {
+                            decay: diffusion_decay(scaled(radius, 1, 96) as u8),
+                            k,
+                            threshold,
+                            knee,
+                            tint: tint.map(|t| t * gain),
+                            perceptual,
+                        }
+                        .apply(&mut pixels, width, &stop)?;
+                    }
                     Pass::SoftGlow { radius, threshold, knee, gain, tint } => {
                         soft_glow(&mut pixels, width, scaled(radius, 1, 96), k, threshold, knee, tint.map(|t| t * gain), &stop)?
                     }

@@ -26,13 +26,14 @@ fn optics(ui: &mut Ui, plan: &mut Option<Optics>) -> bool {
     let mut changed = false;
     let count = plan.as_ref().map_or(0, |p| p.passes.len());
     ui.separator();
-    ui.strong(format!("Linear optical passes · {count}/4"));
+    ui.strong(format!("Optical passes · {count}/4"));
     ui.weak(GUIDE);
     let mut action = None;
     if let Some(stack) = plan {
         for (i, pass) in stack.passes.iter_mut().enumerate() {
             ui.push_id(("optics", i), |ui| {
                 let name = match pass {
+                    Pass::Diffusion { .. } => "Diffusion",
                     Pass::SoftGlow { .. } => "Soft glow",
                     Pass::Bloom { .. } => "Bloom",
                     Pass::Outline { .. } => "Outline",
@@ -71,6 +72,7 @@ fn optics(ui: &mut Ui, plan: &mut Option<Optics>) -> bool {
     ui.add_enabled_ui(count < 4, |ui| {
         ui.horizontal_wrapped(|ui| {
             for (label, pass) in [
+                ("+ Diffusion", Pass::Diffusion { radius: 12, threshold: 0.5, knee: 0.0, gain: 2.0, tint: [1.0; 3], perceptual: true }),
                 ("+ Soft glow", Pass::SoftGlow { radius: 18, threshold: 0.35, knee: 0.12, gain: 0.8, tint: [1.0; 3] }),
                 ("+ Bloom", Pass::Bloom { radius: 12, threshold: 0.65, knee: 0.2, gain: 1.0, tint: [1.0; 3] }),
                 ("+ Outline", Pass::Outline { threshold: 0.25, softness: 0.15, gain: 1.0, tint: [0.2, 0.8, 1.0] }),
@@ -86,7 +88,9 @@ fn optics(ui: &mut Ui, plan: &mut Option<Optics>) -> bool {
         });
     });
     if changed && let Some(stack) = plan {
-        stack.version = if stack.passes.iter().any(|p| matches!(p, Pass::Raster { .. } | Pass::SoftGlow { .. })) {
+        stack.version = if stack.passes.iter().any(|p| matches!(p, Pass::Diffusion { .. })) {
+            4
+        } else if stack.passes.iter().any(|p| matches!(p, Pass::Raster { .. } | Pass::SoftGlow { .. })) {
             3
         } else if stack.passes.iter().any(|p| matches!(p, Pass::Kernel { .. })) {
             2
@@ -105,6 +109,12 @@ fn controls(ui: &mut Ui, pass: &mut Pass) -> bool {
         };
     }
     match pass {
+        Pass::Diffusion { radius, knee, perceptual, .. } => {
+            slider!("Decay radius px", radius, 1..=96);
+            slider!("Knee", knee, 0.0..=4.0);
+            changed |= ui.checkbox(perceptual, "Perceptual transfer").changed();
+            ui.weak("Exponential spread. Perceptual mode measures and adds light on an sRGB-shaped curve in the current primaries.");
+        }
         Pass::SoftGlow { radius, knee, .. } | Pass::Bloom { radius, knee, .. } => {
             slider!("Radius px", radius, 1..=96);
             slider!("Knee", knee, 0.0..=4.0);
@@ -151,8 +161,10 @@ fn controls(ui: &mut Ui, pass: &mut Pass) -> bool {
             slider!("Split px", split, 0..=32);
         }
     }
-    if let Pass::SoftGlow { threshold, gain, tint, .. } | Pass::Bloom { threshold, gain, tint, .. } | Pass::Outline { threshold, gain, tint, .. } =
-        pass
+    if let Pass::Diffusion { threshold, gain, tint, .. }
+    | Pass::SoftGlow { threshold, gain, tint, .. }
+    | Pass::Bloom { threshold, gain, tint, .. }
+    | Pass::Outline { threshold, gain, tint, .. } = pass
     {
         slider!("Threshold", threshold, 0.0..=16.0);
         slider!("Gain", gain, 0.0..=8.0);

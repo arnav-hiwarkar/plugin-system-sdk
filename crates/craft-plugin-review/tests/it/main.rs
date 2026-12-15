@@ -314,3 +314,25 @@ fn layer_contacts_use_only_granted_pivots_and_require_the_planar_adapter() {
         assert!(recipe.pack().is_err());
     }
 }
+
+#[cfg(feature = "author")]
+#[test]
+fn exponential_diffusion_needs_v12_and_optics_four() {
+    use craft_plugin_review::{Adapter::*, Template};
+    for name in ["Aureole", "Firelight"] {
+        let mut recipe = Template::named(name).unwrap().create("org.example.diffusion").unwrap().recipe().unwrap();
+        let mut review = Review::default();
+        assert!(!review.import(&recipe.pack().unwrap()).unwrap().enabled);
+        for host in [EffectLayerV11, FilmClipV10, PhotoSelectionV10] {
+            assert!(review.offer_for(host).err().unwrap().contains("v12"));
+        }
+        for host in [EffectLayerV12, FilmClipV12, PhotoSelectionV12] {
+            assert!(review.offer_for(host).unwrap().required.optics_v4);
+        }
+        recipe.api = [1, 31];
+        assert!(recipe.pack().is_err());
+        recipe.api = [1, 32];
+        recipe.optics.as_mut().unwrap().version = 3;
+        assert!(recipe.pack().is_err());
+    }
+}

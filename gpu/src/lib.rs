@@ -22,6 +22,7 @@ struct Renderer {
     queue: Queue,
     pipelines: std::collections::VecDeque<(String, wgpu::ComputePipeline)>,
     busy: Arc<AtomicBool>,
+    diffusion_response: std::sync::OnceLock<wgpu::Buffer>,
     #[cfg(feature = "raster")]
     identity: Arc<()>,
 }
@@ -86,6 +87,7 @@ impl Renderer {
             queue,
             pipelines: Default::default(),
             busy: Arc::new(AtomicBool::new(false)),
+            diffusion_response: Default::default(),
             #[cfg(feature = "raster")]
             identity: Arc::new(()),
         })

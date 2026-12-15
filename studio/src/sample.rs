@@ -531,6 +531,8 @@ mod tests {
     fn gpu_requests_preserve_the_cpu_sample() {
         let stop = AtomicBool::new(false);
         for name in [
+            "Aureole",
+            "Firelight",
             "Radiance",
             "Twilight",
             "Telecast",

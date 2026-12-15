@@ -122,6 +122,7 @@ pub struct Capabilities {
     pub tool_defaults: bool,
     pub colors: bool,
     pub lut: bool,
+    pub optics_v4: bool,
     pub optics_v3: bool,
     pub convolution: bool,
     pub optics: bool,
@@ -157,6 +158,7 @@ impl Capabilities {
         tool_defaults: true,
         colors: true,
         lut: true,
+        optics_v4: true,
         optics_v3: true,
         convolution: true,
         optics: true,
@@ -199,6 +201,7 @@ impl Capabilities {
             layer_contacts: recipe.is_some_and(|r| r.simulation.is_some_and(|s| s.layer_radius.is_some())),
             simulation: recipe.is_some_and(|r| r.simulation.is_some()),
             motion: matches!(package.settings(), Some(Settings::Motion(_))),
+            optics_v4: recipe.is_some_and(|r| r.optics.as_ref().is_some_and(|plan| plan.version >= 4)),
             optics_v3: recipe.is_some_and(|r| r.optics.as_ref().is_some_and(|plan| plan.version >= 3)),
             convolution: recipe.is_some_and(|r| r.optics.as_ref().is_some_and(|plan| plan.version >= 2)),
             optics: recipe.is_some_and(|r| r.optics.is_some()),
@@ -292,6 +295,9 @@ impl Capabilities {
         }
         if required.motion && !self.motion {
             return Err("Selected-layer motion needs EffectCraft layer adapter v8.".into());
+        }
+        if required.optics_v4 && !self.optics_v4 {
+            return Err("Diffusion needs a v12 layer, selection or clip adapter. Use Soft glow on earlier v10 or v11 hosts.".into());
         }
         if required.optics_v3 && !self.optics_v3 {
             return Err(
@@ -600,6 +606,8 @@ impl Review {
                 .iter()
                 .map(|pass| match pass {
                     Pass::Kernel { .. } => "3x3 kernel",
+                    Pass::Diffusion { perceptual: true, .. } => "Perceptual diffusion",
+                    Pass::Diffusion { .. } => "Linear diffusion",
                     Pass::SoftGlow { .. } => "Soft glow",
                     Pass::Bloom { .. } => "Bloom",
                     Pass::Outline { .. } => "Outline",

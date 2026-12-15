@@ -1,0 +1,57 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.aureole",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    32
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "energy = slider 0.5 0 1 Glow",
+    "gate = slider 0.5 0 1 Threshold",
+    "spread = slider 0.5 0 1 Spread",
+    "light = join energy gate spread"
+  ],
+  "variations": [],
+  "optics": {
+    "version": 4,
+    "passes": [
+      {
+        "Diffusion": {
+          "radius": 24,
+          "threshold": 1,
+          "knee": 0,
+          "gain": 4,
+          "tint": [
+            1,
+            1,
+            1
+          ],
+          "perceptual": true
+        }
+      }
+    ]
+  },
+  "layout": {
+    "Glow": {
+      "section": "Light"
+    },
+    "Threshold": {
+      "hint": "Perceptual brightness cutoff."
+    },
+    "Spread": {
+      "hint": "Half selects a twelve pixel radius."
+    }
+  }
+}
