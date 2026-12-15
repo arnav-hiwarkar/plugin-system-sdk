@@ -37,8 +37,10 @@ The local project state assumes a trusted working directory. The receipt is unsi
 No editor currently opens this package through this path. Leave it out of the store.
 
 The [SDK](crates/craft-plugin/src/lib.rs) also has a separate Rust consumer test. The
-[plugin lab](crates/craft-plugin-lab/README.md) exercises tracked light, dialogue cuts and
-scratch repair as standalone Rust examples. They do not use the Glow package format.
+[plugin lab](crates/craft-plugin-lab/README.md) exercises nine standalone workflows, including
+[reusable brush presets](crates/craft-brush-pack/README.md). Try [the Wasmtime tile](experiments/tile/README.md)
+separately for custom code. The [session review API](crates/craft-plugin-review/src/lib.rs)
+has no runtime or installer. It owns the retained bytes and receipt comparison in each editor.
 
 ```sh
 cargo test --offline --locked -p craft-plugin -p craft-ext-core -p craft-ext

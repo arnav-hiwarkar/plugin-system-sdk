@@ -54,3 +54,19 @@ recover texture available only in distant tiles.
 
 All three still require explicit Enable bound to native selection (A5), resource
 limits and cancellation in the host, and installed editor tests before release.
+
+## Six additional workloads
+
+Run the same demo to exercise all nine. The [workflow designs](../../../plugins-home/docs/system/plan/design/NINE.md)
+identify who supplies the input, what an author writes, what can fail and what to test on adoption.
+
+| Workload | What the local test exercises | Boundary |
+|---|---|---|
+| [Scene](src/scene.rs) | Depth ordering and changes to lighting and materials | Fixed pinhole view, triangles, no textures |
+| [Swarm](src/swarm.rs) | Seeded simulation, replay after seek and shutter sampling | Prescribed velocity field, no fluid solver |
+| [Temporal](src/temporal.rs) | Denoise static samples, stop at motion or a cut | Explicit adjacent frames, no optical flow |
+| [Grade](src/grade.rs) | Colour matrix and highlight shoulder | Linear Rec.709, premultiplied RGBA |
+| [Brush pack](../craft-brush-pack/README.md) | Pressure-sensitive presets shared across two mask users | In-memory coverage only |
+| [Portrait](src/portrait.rs) | Editable tone and detail gains, exact reset | RGB8 and fixed radius |
+
+The [guest experiment](../../experiments/tile/README.md) separately compiles Grade as a Rust Wasm module.
