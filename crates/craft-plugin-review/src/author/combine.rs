@@ -178,7 +178,13 @@ impl Draft {
         if blocks.len() > Block::LIMIT {
             return Err(format!("Combined program needs {} blocks. Simplify it to fit {}.", blocks.len(), Block::LIMIT));
         }
-        let combined = self.with_blocks(&blocks)?;
+        let combined = if mode == Combine::Replace && !self.variations.is_empty() {
+            let mut base = self.clone();
+            base.variations.clear();
+            base.with_blocks(&blocks)?
+        } else {
+            self.with_blocks(&blocks)?
+        };
         combined.recipe()?.pack()?;
         Ok(combined)
     }

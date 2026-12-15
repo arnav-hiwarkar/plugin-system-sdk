@@ -13,7 +13,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
 
 fn main() -> ExitCode {
     match run() {
@@ -78,6 +78,27 @@ fn run() -> Result<()> {
             };
             publish(&file, &bytes, false)?;
             line(&format!("{} · {} · digest {} · Off", display(&file)?, status.id, status.digest))
+        }
+        ["variations", path, action, name] | ["variations", path, action @ "--add", name, _] => {
+            let path = Path::new(path);
+            let base = Draft::read(&bounded(path, MAX_PACKAGE_BYTES)?)?;
+            let next = match *action {
+                "--add" => {
+                    if let Some(source) = args.get(4) {
+                        let source = Draft::read(&bounded(Path::new(source), MAX_PACKAGE_BYTES)?)?;
+                        base.with_variation(name, &source)?
+                    } else {
+                        base.with_variation(name, &base)?
+                    }
+                }
+                "--use" => base.use_variation(name)?,
+                "--remove" => base.without_variation(name)?,
+                "--update" => base.update_variation(name)?,
+                _ => return Err(USAGE.into()),
+            };
+            let file = path.with_extension("variations.json");
+            publish(&file, &next.source()?, false)?;
+            line(display(&file)?)
         }
         ["brushes", path, action @ ("--attach" | "--append"), pack] => {
             let path = Path::new(path);
@@ -223,6 +244,10 @@ fn inspect(path: &Path) -> Result<()> {
         if let Some(summary) = offer.field_summary() {
             controls.push('\n');
             controls.push_str(summary);
+        }
+        for choice in &offer.variations {
+            use std::fmt::Write;
+            write!(controls, "\n  Variation · {}", choice.name)?;
         }
         for control in &offer.controls {
             use std::fmt::Write;

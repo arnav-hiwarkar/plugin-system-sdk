@@ -255,6 +255,7 @@ impl Draft {
         next.sliders.clear();
         next.colors.clear();
         next.api = API;
+        next.project_variations()?;
         next.source()?;
         Ok(next)
     }

@@ -6,6 +6,7 @@ pub mod combine;
 pub mod cube;
 pub mod curve;
 pub mod templates;
+mod variations;
 use crate::reference::Reference;
 use crate::{
     ColorBinding, Settings, Slider,
@@ -88,14 +89,7 @@ impl Draft {
         values.extend(recipe.colors()?.into_iter().flat_map(|c| c.default));
         let field = recipe.bind_controls(&values)?;
         if let Some(lines) = &mut self.program {
-            let slider = &recipe.sliders[index];
-            let line = &mut lines[usize::from(slider.node)];
-            let (name, _) = line.split_once('=').ok_or("Expected a named slider.")?;
-            let next = format!("{} = slider {} {} {} {}", name.trim(), value, slider.min, slider.max, slider.label);
-            if next.len() > 256 {
-                return Err("Shorten the label or slider name.".into());
-            }
-            *line = next;
+            variations::write_slider(lines, &recipe.sliders[index], value)?;
         } else {
             self.field = field;
         }
@@ -109,14 +103,7 @@ impl Draft {
             return Err("Use RGB channels from 0 to 1.".into());
         }
         if let Some(lines) = &mut self.program {
-            let line = &mut lines[usize::from(binding.node)];
-            let (name, _) = line.split_once('=').ok_or("Expected a named color.")?;
-            let [r, g, b] = rgb;
-            let next = format!("{} = color {r} {g} {b} {}", name.trim(), binding.label);
-            if next.len() > 256 {
-                return Err("Shorten the color label or variable name.".into());
-            }
-            *line = next;
+            variations::write_color(lines, binding, rgb)?;
         } else if let Some(Node::Constant(value)) = self.field.as_mut().and_then(|f| f.nodes.get_mut(usize::from(binding.node))) {
             *value = rgb;
         } else {
