@@ -242,6 +242,29 @@ impl Brush {
         (self.0.spacing * dab.radius).max(0.25)
     }
 
+    /// Paint into a new private mask. Bound total work across all strokes, including stamps outside the mask.
+    pub fn coverage(&self, width: usize, height: usize, strokes: &[Vec<StrokePoint>], origin: [f32; 2]) -> Result<Mask, Refusal> {
+        if strokes.is_empty() || strokes.len() > 64 {
+            return Err(Refusal::Stroke("stroke count"));
+        }
+        let mut mask = Mask::new(width, height)?;
+        let mut remaining = 32_usize * 1024 * 1024;
+        let mut local = Vec::with_capacity(MAX_POINTS);
+        for stroke in strokes {
+            if stroke.len() > MAX_POINTS {
+                return Err(Refusal::Stroke("point count"));
+            }
+            local.clear();
+            local.extend(stroke.iter().map(|p| StrokePoint { x: p.x - origin[0], y: p.y - origin[1], pressure: p.pressure }));
+            for dab in self.dabs(&local)? {
+                let side = 2 * dab.radius.ceil() as usize + 1;
+                remaining = remaining.checked_sub(side * side).ok_or(Refusal::Stroke("brush area budget exceeded"))?;
+                mask.stamp(&dab, self.0.hardness);
+            }
+        }
+        Ok(mask)
+    }
+
     /// Paints a stroke into the mask and returns how many dabs were stamped.
     pub fn paint(&self, mask: &mut Mask, stroke: &[StrokePoint]) -> Result<usize, Refusal> {
         let dabs = self.dabs(stroke)?;
