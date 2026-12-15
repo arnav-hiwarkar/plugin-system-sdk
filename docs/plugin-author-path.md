@@ -108,7 +108,7 @@ requires a fresh review. An imported file is never consulted again during that g
 |---|---|---|---|
 | EffectCraft, one unlocked visible layer at the current frame | Effect → Plugin Package… | [Arctic](../examples/recipes/Arctic.json) follows cool highlights | [Orbit](../examples/recipes/Orbit.json) projects a tilted orbit and bakes native position and brightness keys |
 | FilmCraft, one normal-speed multicam clip, two shown cameras with synchronized embedded microphones, 48 kHz sequence | Clip → Multi-Camera → Dialogue… | [Roundtable](../examples/recipes/Roundtable.json) holds longer shots | [Interview](../examples/recipes/Interview.json) favors the starting camera and blocks switches during the first 8% and last 5% |
-| PhotoCraft, selection on an unlocked RGB8 pixel layer | Filter → Plugins → Portrait Retouch… | [Texture](../examples/recipes/Texture.json) lifts detail | [Moon](../examples/recipes/Moon.json) reconstructs depth from a disk, normalizes its surface and shades it with a directional light |
+| PhotoCraft, selection on an unlocked RGB8 pixel layer | Filter → Plugins → Portrait Retouch or Color Grade… | [Texture](../examples/recipes/Texture.json) lifts detail | [Moon](../examples/recipes/Moon.json) reconstructs depth from a disk, normalizes its surface and shades it with a directional light |
 
 The editor owns preview, adoption, undo and save. EffectCraft stores ordinary effect
 properties. FilmCraft proposes only picture edits and keeps master audio. PhotoCraft
@@ -121,9 +121,38 @@ to developers. The kit admits up to two active preview workers per process so
 closing and reopening a dialog cannot leave an unlimited number of jobs running.
 Cancel drops the right to apply immediately. A native decoder may take longer to stop.
 
-## API 1.3
+## One color plugin in three editors
 
-The schema defines the carrier member. `version` is the author's release triple.
+```text
+craft-ext new grade --id studio.example.seaport --controls
+craft-ext pack studio.example.seaport.json --revision
+craft-ext cube studio.example.seaport.json
+```
+
+Try [Harbor](../examples/recipes/Harbor.json) for a warm highlight and cool shadow balance.
+The same package opens in EffectCraft **Effect → Plugin Package…**, FilmCraft
+**Clip → Color Grade Plugin…** and PhotoCraft **Filter → Plugins → Portrait Retouch or Color Grade…**.
+The optional third command exports the default correction as a standard `.cube` file beside
+the source. The plugin itself needs no sidecar.
+
+Grade takes normalized, straight SDR RGB in the host's channel encoding.
+Saturation scales the difference from luma (weights 0.2126, 0.7152 and 0.0722).
+Contrast pivots at 0.5. Both range from 0 to 2 with 1 neutral. The optional field sees
+the clamped result through `source`, without time or position. Strength (0–1) mixes the
+correction back onto the input. The kit evaluates a 17 × 17 × 17 table, red varying
+fastest. The expression runs only for those 4,913 samples.
+
+EffectCraft embeds the table in the layer effect and FilmCraft stores it with the
+project and references it from the clip. PhotoCraft interpolates directly on the
+selected pixels, then blends coverage and preserves opacity. The table operates on
+the numerical RGB values supplied by each editor. Profile conversions, working
+encodings and native interpolation can differ. Compare identical source colors
+in matched SDR projects before relying on cross-editor appearance. Out-of-range
+values clip. No HDR or wide-gamut equivalence is claimed.
+
+## API 1.4
+
+The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested
 minor must be supported. API 1.0 supports settings. 1.1 adds Portrait fields and brush
 packs. 1.2 adds motion and audio fields plus Sin and Div. 1.3 adds up to eight sliders.
@@ -139,6 +168,7 @@ characters outside the kit's reserved namespaces.
 
 | Settings variant | Required controls and units |
 |---|---|
+| Grade | `contrast` and `saturation` 0–2, `strength` 0–1 |
 | Beacon | `search` 0–512 px (0 is manual), `threshold` and `intensity` 0–16, `radius` 0.5–512 px, `color` three unit channels, `streak` and `ring` 0–1, `angle_degrees` −360 to 360 |
 | Dialogue | `hold_windows` 5–100, `confirm_windows` 1 up to hold, `margin_db` 0–24. One window is 100 ms. Overlap must fit at least one hold and at most 600 seconds |
 | Portrait | `radius` 1–8 px, `detail_gain` and `tone_gain` 0–2, neutral 1. The selection bounds must be 2–8192 pixels per side, at most 24 × 1024² pixels |
@@ -163,6 +193,7 @@ earlier nodes. The last register supplies the result. Intermediate components cl
 
 | Adapter | Source | Result |
 |---|---|---|
+| Grade | A normalized RGB lattice point after saturation and contrast | Corrected RGB for the table, before the strength mix |
 | Beacon | [t, t, t] for 65 samples across the layer, t from 0 to 1 | [x, y, intensity multiplier]. Light Position offsets the normalized path. At least two frames are needed |
 | Dialogue | RMS of starting and alternate microphones, then elapsed fraction | Two energy multipliers and a gate. Gate below 0.5 resets confirmation. Hold, silence floor and margin remain in force |
 | Portrait | Normalized straight RGB8 in document encoding after tone and detail adjustment | Straight RGB, blended once under selection and brush coverage. Transparent pixels retain their RGB |
