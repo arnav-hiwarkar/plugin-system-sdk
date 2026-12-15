@@ -43,8 +43,10 @@ impl Template {
         Beacon "Contrail" "Change a light from a warm glide to a rapid violet wave.",
         Beacon "Lustre" "Sweep an icy light into a warm ember along a diagonal path.",
         Drift "Fireflies" "Pulse a swarm of moving lights.",
+        Drift "Squall" "Pulse 4096 glints over four seconds with an adjustable glow floor.",
         Formation "Helix" "Arrange editable solids along a helix.",
-        Formation "Auger" "Sweep a tapered coil of cones around its axis with editable cubic acceleration."
+        Formation "Crown" "Place 96 editable spheres along a scalloped 3D ring.",
+        Formation "Auger" "Sweep a tapered coil of cones around its axis with editable cubic acceleration.",
         Formation "Carousel" "Group orbiting cylinders and offer camera follow at a selected distance.",
         Formation "Ribbon" "Blend a cubic bridge with the path of a swinging light.",
         Formation "Bridge" "Place a line of cubes along an editable 3D curve.",
@@ -64,7 +66,7 @@ impl Template {
         Dialogue "Crest" "Suppress microphone votes during unusually loud windows.",
         Dialogue "Handover" "Gradually transfer camera priority between two microphones.",
         Pulse "Lantern" "Stabilize exposure with shadow protection.",
-        Pulse "Outlier" "Reject one-frame brightness spikes using the median of adjacent RGB measurements."
+        Pulse "Outlier" "Reject one-frame brightness spikes using the median of adjacent RGB measurements.",
         Pulse "Blink" "Correct isolated exposure jumps when neighboring frames agree.",
         Pulse "Daybreak" "Shift a clip from cool dawn to warm daylight over an adjustable interval.",
         Pulse "Footlights" "Adapt shadow lift, highlight protection and color to each measured frame.",
@@ -72,7 +74,8 @@ impl Template {
         Pulse "Rangefinder" "Adapt shadow lift, highlight rolloff and contrast to measured tonal regions.",
         Pulse "Refrain" "Repeat a color sweep on each shot while preserving exposure at the cut.",
         Portrait "Prism" "Split tones between ink and paper colors.",
-        Portrait "Vane" "Etch a radial foil pattern with folded polar coordinates and four octaves of noise."
+        Portrait "Trio" "Blend two read-only image layers through draggable soft circles with adjustable overlap.",
+        Portrait "Vane" "Etch a radial foil pattern with folded polar coordinates and four octaves of noise.",
         Portrait "Portal" "Blend an explicitly chosen second layer around a draggable, feathered oval.",
         Portrait "Texture" "Boost local texture and lift tone.",
         Portrait "Moon" "Paint a shaded sphere with pressure-sensitive brushes.",

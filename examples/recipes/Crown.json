@@ -1,0 +1,56 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.crown",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    25
+  ],
+  "settings": {
+    "Formation": {
+      "shape": "Sphere",
+      "count": 96,
+      "size": 0.018,
+      "spread": 0.88,
+      "depth": 0.4,
+      "twist": 180,
+      "start": [
+        0.18,
+        0.78,
+        0.85
+      ],
+      "end": [
+        1,
+        0.46,
+        0.2
+      ],
+      "metallic": 0.38,
+      "roughness": 0.22
+    }
+  },
+  "program": [
+    "t = source",
+    "angle = value 6.218",
+    "phase = mul t angle",
+    "petals = integer 8 2 16 Lobes",
+    "osc = mul phase petals",
+    "wave = cos osc",
+    "amount = slider 0.1 0 0.18 Fluting",
+    "ripple = mul wave amount",
+    "radius = slider 0.31 0.19 0.32 Radius",
+    "r = add radius ripple",
+    "cx = cos phase",
+    "cy = sin phase",
+    "x = mul cx r",
+    "y = mul cy r",
+    "z = mul amount wave",
+    "offset = join x y z",
+    "middle = value 0.5",
+    "position = add offset middle"
+  ],
+  "variations": []
+}

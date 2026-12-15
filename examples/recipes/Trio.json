@@ -1,0 +1,84 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.trio",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    25
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 2,
+      "detail_gain": 1,
+      "tone_gain": 1
+    }
+  },
+  "program": [
+    "base = original",
+    "a = reference",
+    "b = second",
+    "coord = uv",
+    "zero = value 0",
+    "one = value 1",
+    "cx = slider 0.4 0 1 Left X",
+    "cy = slider 0.48 0 1 Left Y",
+    "left = join cx cy zero",
+    "rx = slider 0.6 0 1 Right X",
+    "ry = slider 0.52 0 1 Right Y",
+    "right = join rx ry zero",
+    "al = distance coord left",
+    "bl = distance coord right",
+    "ar = slider 0.35 0.01 1 Left radius",
+    "br = slider 0.3 0.01 1 Right radius",
+    "soft = slider 0.1 0.001 0.5 Feather",
+    "edgeA = add ar soft",
+    "edgeB = add br soft",
+    "fallA = smooth ar edgeA al",
+    "fallB = smooth br edgeB bl",
+    "ma = sub one fallA",
+    "mb = sub one fallB",
+    "gainA = slider 0.8 0 1 Left mix",
+    "gainB = slider 0.75 0 1 Right mix",
+    "wa = mul ma gainA",
+    "wb = mul mb gainB",
+    "underA = mix base a wa",
+    "underB = mix base b wb",
+    "overB = mix underA b wb",
+    "overA = mix underB a wa",
+    "order = slider 0.5 0 1 Overlap balance",
+    "combo = mix overA overB order",
+    "strength = slider 1 0 1 Opacity",
+    "result = mix base combo strength"
+  ],
+  "variations": [],
+  "layout": {
+    "Left X": {
+      "section": "First reference",
+      "hint": "Drag Left over the preview to place the first image."
+    },
+    "Right X": {
+      "section": "Second reference",
+      "hint": "Drag Right to place the second image."
+    },
+    "Left radius": {
+      "section": "Falloff",
+      "logarithmic": true
+    },
+    "Right radius": {
+      "logarithmic": true
+    },
+    "Feather": {
+      "logarithmic": true
+    },
+    "Left mix": {
+      "section": "Blending"
+    },
+    "Overlap balance": {
+      "hint": "Move right to favor the second reference where the circles overlap."
+    }
+  }
+}
