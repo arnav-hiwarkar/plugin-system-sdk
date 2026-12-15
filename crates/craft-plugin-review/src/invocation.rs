@@ -95,6 +95,7 @@ pub struct Capabilities {
     pub field_v1: bool,
     pub field_v2: bool,
     pub field_v3: bool,
+    pub outputs: bool,
     pub sliders: bool,
     pub colors: bool,
     pub lut: bool,
@@ -103,8 +104,17 @@ pub struct Capabilities {
 }
 
 impl Capabilities {
-    pub const ALL: Self =
-        Self { field_v1: true, field_v2: true, field_v3: true, sliders: true, colors: true, lut: true, mask_paint: true, pressure: true };
+    pub const ALL: Self = Self {
+        field_v1: true,
+        field_v2: true,
+        field_v3: true,
+        outputs: true,
+        sliders: true,
+        colors: true,
+        lut: true,
+        mask_paint: true,
+        pressure: true,
+    };
 
     fn negotiate(self, package: &crate::ReviewedPackage) -> Result<Self, String> {
         let repair = matches!(package.settings(), Some(Settings::Mend { .. }));
@@ -117,6 +127,7 @@ impl Capabilities {
             field_v1: field.is_some(),
             field_v2: field.is_some_and(|f| f.version >= 2),
             field_v3: field.is_some_and(|f| f.version >= 3),
+            outputs: field.is_some_and(craft_field::Field::has_outputs),
             lut: recipe.is_some_and(|r| r.lut.is_some()),
             colors: recipe.is_some_and(|r| !r.colors.is_empty()),
             sliders: recipe.is_some_and(|r| !r.sliders.is_empty()),
@@ -131,6 +142,9 @@ impl Capabilities {
         }
         if required.field_v3 && !self.field_v3 {
             return Err("This adapter lacks vector fields v3 for geometry, lighting and noise.".into());
+        }
+        if required.outputs && !self.outputs {
+            return Err("This adapter cannot apply multiple field outputs.".into());
         }
         if required.sliders && !self.sliders {
             return Err("This adapter cannot show package controls.".into());
@@ -178,6 +192,8 @@ impl Offer {
                 let limit = info.max_samples.min(craft_brush_pack::MAX_MASK_PIXELS);
                 message.push_str(&format!(" · selection bounds up to {limit} pixels"));
             }
+            Settings::Formation(_) if info.version == 4 => message.push_str(" · position, tint, size, pitch and roll"),
+            Settings::Beacon { .. } if info.version == 4 => message.push_str(" · 65 samples of position, intensity, tint, size, streak and ring"),
             Settings::Grade { .. } => message.push_str(" · 4913 RGB samples"),
             _ => {}
         }
@@ -272,6 +288,12 @@ impl Review {
         let permission = match (wanted, required.field_v1) {
             (Reference::Grade, _) if required.lut => {
                 "Preview the embedded 17³ RGB table and color adjustments. Apply changes color on this target only."
+            }
+            (Reference::Beacon, _) if required.outputs && required.mask_paint => {
+                "Preview one layer and paint a holdout. Apply saves one light with animated position, intensity, tint, size, streak and ring plus the painted coverage."
+            }
+            (Reference::Beacon, _) if required.outputs => {
+                "Preview one layer. Apply adds one light with animated position, intensity, tint, size, streak and ring."
             }
             (Reference::Beacon, _) if required.mask_paint => {
                 "Preview the selected layer and paint a light holdout. Apply saves one editable light, its motion and the painted coverage."

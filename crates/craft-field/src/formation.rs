@@ -1,4 +1,4 @@
-use crate::{Field, Node};
+use crate::{Appearance, Field, Node};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,10 +73,12 @@ impl Formation {
         Ok(())
     }
 
-    /// Source repeats the instance fraction in each component. The optional field supplies xyz.
+    /// Source repeats the instance fraction in each component. Outputs can also modulate the
+    /// ramp color and size, and add up to half a turn to the pitch and roll of each instance.
     pub fn instances(&self, field: Option<&Field>) -> Result<Vec<Instance>, &'static str> {
         self.validate()?;
         let count = usize::from(self.count);
+        let mut styles = [Appearance { tint: [1.0; 3], shape: [1.0, 0.5, 0.5] }; Self::LIMIT as usize];
         let mut points = [[0.0; 3]; Self::LIMIT as usize];
         let points = &mut points[..count];
         let fraction = |i: usize| if count == 1 { 0.5 } else { i as f32 / (count - 1) as f32 };
@@ -87,7 +89,11 @@ impl Formation {
             for (i, p) in points.iter_mut().enumerate() {
                 *p = [fraction(i); 3];
             }
-            program.prepare(count, 1)?.row(0, points)?;
+            if program.has_outputs() {
+                program.series(points, &mut styles[..count])?;
+            } else {
+                program.prepare(count, 1)?.row(0, points)?;
+            }
         } else {
             for (i, p) in points.iter_mut().enumerate() {
                 let angle = std::f32::consts::TAU * i as f32 / count as f32;
@@ -99,11 +105,12 @@ impl Formation {
             .enumerate()
             .map(|(i, &[x, y, z])| {
                 let t = fraction(i);
+                let Appearance { tint, shape: [scale, pitch, roll] } = styles[i];
                 Instance {
                     center: [(x - 0.5) * self.spread, (y - 0.5) * self.spread, (z - 0.5) * self.depth],
-                    angles: [15.0, self.twist * t, self.twist * t * 0.5],
-                    size: self.size,
-                    color: std::array::from_fn(|c| self.start[c] + (self.end[c] - self.start[c]) * t),
+                    angles: [15.0 + 360.0 * (pitch - 0.5), self.twist * t, self.twist * t * 0.5 + 360.0 * (roll - 0.5)],
+                    size: (self.size * scale).max(0.005),
+                    color: std::array::from_fn(|c| tint[c] * (self.start[c] + (self.end[c] - self.start[c]) * t)),
                 }
             })
             .collect())

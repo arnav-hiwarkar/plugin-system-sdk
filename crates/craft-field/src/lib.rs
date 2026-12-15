@@ -54,6 +54,7 @@ pub enum Node {
     Reflect(u8, u8),
     Spin(u8, u8, u8),
     Noise(u8),
+    Outputs(u8, u8, u8),
 }
 
 impl Node {
@@ -62,6 +63,7 @@ impl Node {
         match self {
             X(_) | Y(_) | Z(_) | Join(..) | Cos(_) | Floor(_) | Fract(_) | Length(_) | Smooth(..) | Rotate(..) | Hash(_) => 2,
             Distance(..) | BoxDistance(..) | Segment(..) | Diffuse(..) | Reflect(..) | Spin(..) | Noise(_) => 3,
+            Outputs(..) => 4,
             _ => 1,
         }
     }
@@ -100,7 +102,7 @@ impl Node {
             | BoxDistance(a, b)
             | Diffuse(a, b)
             | Reflect(a, b) => ([a, b, 0], 2),
-            Mix(a, b, c) | Join(a, b, c) | Smooth(a, b, c) | Segment(a, b, c) | Spin(a, b, c) => ([a, b, c], 3),
+            Mix(a, b, c) | Join(a, b, c) | Smooth(a, b, c) | Segment(a, b, c) | Spin(a, b, c) | Outputs(a, b, c) => ([a, b, c], 3),
         }
     }
 }
@@ -122,21 +124,38 @@ pub struct FieldInfo {
     pub max_samples: usize,
 }
 
+/// Two extra normalized vectors per sample. Each adapter defines the three shape channels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Appearance {
+    pub tint: Vector,
+    pub shape: Vector,
+}
+
 impl Field {
+    pub fn has_outputs(&self) -> bool {
+        matches!(self.nodes.last(), Some(Node::Outputs(..)))
+    }
+
     pub fn validate(&self) -> Result<(), &'static str> {
-        if !matches!(self.version, 1..=3) {
-            return Err("This host supports field versions 1 through 3.");
+        if !matches!(self.version, 1..=4) {
+            return Err("This host supports field versions 1 through 4.");
         }
         if !(1..=MAX_NODES).contains(&self.nodes.len()) {
             return Err("A field needs 1 to 32 nodes.");
         }
+        if self.version == 4 && !self.has_outputs() {
+            return Err("Field v4 must end with outputs path tint shape.");
+        }
         for (slot, &node) in self.nodes.iter().enumerate() {
             if node.version() > self.version {
-                return Err(if node.version() == 3 {
-                    "This operation requires field version 3."
-                } else {
-                    "This operation requires field version 2."
+                return Err(match node.version() {
+                    4 => "Multiple outputs require field version 4.",
+                    3 => "This operation requires field version 3.",
+                    _ => "This operation requires field version 2.",
                 });
+            }
+            if matches!(node, Node::Outputs(..)) && slot + 1 != self.nodes.len() {
+                return Err("Use outputs once, as the final block.");
             }
             let (args, count) = node.inputs();
             if matches!(node, Node::Constant(v) if !v.iter().all(|x| x.abs() <= LIMIT)) || args[..count].iter().any(|&r| usize::from(r) >= slot) {
@@ -164,8 +183,27 @@ impl Field {
 
     /// Scratch is at most 24 KiB, reused across spans.
     pub fn prepare(&self, width: usize, height: usize) -> Result<Kernel<'_>, &'static str> {
+        if self.has_outputs() {
+            return Err("Choose an adapter that accepts path, tint and shape.");
+        }
+        self.kernel(width, height)
+    }
+
+    /// Evaluate a normalized series and its extra outputs in one traversal. Shared nodes run once.
+    pub fn series(&self, path: &mut [Vector], appearance: &mut [Appearance]) -> Result<(), &'static str> {
+        if path.len() != appearance.len() || !self.has_outputs() || self.nodes.contains(&Node::Position) {
+            return Err("Use a non-spatial outputs program with equally sized path and appearance buffers.");
+        }
+        self.kernel(path.len(), 1)?.evaluate(0, path, Some(appearance))
+    }
+
+    fn kernel(&self, width: usize, height: usize) -> Result<Kernel<'_>, &'static str> {
         self.admit(width, height)?;
-        let mut live = 1_u32 << (self.nodes.len() - 1);
+        let last = self.nodes.len() - 1;
+        let (mut live, registers) = match self.nodes[last] {
+            Node::Outputs(a, b, c) => ((1_u32 << a) | (1_u32 << b) | (1_u32 << c), last),
+            _ => (1_u32 << last, self.nodes.len()),
+        };
         let mut dynamic = 0_u32;
         for (i, &node) in self.nodes.iter().enumerate() {
             let (args, n) = node.inputs();
@@ -188,7 +226,7 @@ impl Field {
             width,
             height,
             scale: 1.0 / width.min(height) as f32,
-            registers: vec![[[0.0; 3]; LANES]; self.nodes.len()],
+            registers: vec![[[0.0; 3]; LANES]; registers],
         })
     }
 }
@@ -225,6 +263,10 @@ fn map(out: &mut [Vector], f: impl Fn(usize) -> Vector) {
 impl Kernel<'_> {
     /// The caller supplies a private row. Reject invalid input before modifying it.
     pub fn row(&mut self, y: usize, pixels: &mut [Vector]) -> Result<(), &'static str> {
+        self.evaluate(y, pixels, None)
+    }
+
+    fn evaluate(&mut self, y: usize, pixels: &mut [Vector], mut appearance: Option<&mut [Appearance]>) -> Result<(), &'static str> {
         if y >= self.height || pixels.len() != self.width || pixels.as_flattened().iter().any(|v| !(0.0..=1.0).contains(v)) {
             return Err("Expected one full row of normalized RGB.");
         }
@@ -250,6 +292,7 @@ impl Kernel<'_> {
                     };
                 }
                 match node {
+                    Outputs(..) => return Err("Outputs must be terminal."),
                     Source => out.copy_from_slice(src),
                     Position => map(out, |i| [((2 * (left + i) + 1) as f32 - self.width as f32) * self.scale, fy, 0.0]),
                     Constant(v) => out.fill(v),
@@ -314,9 +357,18 @@ impl Kernel<'_> {
                     }),
                 }
             }
-            let result = &self.registers[self.nodes.len() - 1];
-            for (pixel, value) in src.iter_mut().zip(result) {
-                *pixel = value.map(|x| x.clamp(0.0, 1.0));
+            let unit = |v: Vector| v.map(|x| x.clamp(0.0, 1.0));
+            let last = self.nodes.len() - 1;
+            if let (Node::Outputs(a, b, c), Some(extra)) = (self.nodes[last], appearance.as_deref_mut()) {
+                let [path, tint, shape] = [a, b, c].map(|r| &self.registers[usize::from(r)]);
+                for (i, pixel) in src.iter_mut().enumerate() {
+                    *pixel = unit(path[i]);
+                    extra[left + i] = Appearance { tint: unit(tint[i]), shape: unit(shape[i]) };
+                }
+            } else {
+                for (pixel, value) in src.iter_mut().zip(&self.registers[last]) {
+                    *pixel = unit(*value);
+                }
             }
         }
         Ok(())

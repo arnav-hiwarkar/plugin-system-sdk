@@ -203,3 +203,36 @@ pub fn motion(field: &craft_field::Field) -> Result<[[f32; 3]; 65], &'static str
     field.prepare(curve.len(), 1)?.row(0, &mut curve)?;
     Ok(curve)
 }
+
+/// Editable native light controls before or after modulation by one output sample.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LightStyle {
+    pub color: [f32; 3],
+    pub radius: f32,
+    pub streak: f32,
+    pub ring: f32,
+}
+
+pub struct LightTrack {
+    pub path: [[f32; 3]; 65],
+    pub styles: Option<[LightStyle; 65]>,
+}
+
+impl LightStyle {
+    /// Bake one track for both the author sample and editor keyframes.
+    pub fn track(self, field: &craft_field::Field) -> Result<LightTrack, &'static str> {
+        if !field.has_outputs() {
+            return Ok(LightTrack { path: motion(field)?, styles: None });
+        }
+        let mut path = std::array::from_fn(|i| [i as f32 / 64.0; 3]);
+        let mut styles = [craft_field::Appearance { tint: [1.0; 3], shape: [1.0; 3] }; 65];
+        field.series(&mut path, &mut styles)?;
+        let styles = styles.map(|craft_field::Appearance { tint, shape: [size, streak, ring] }| Self {
+            color: std::array::from_fn(|i| self.color[i] * tint[i]),
+            radius: (self.radius * size).max(0.5),
+            streak: self.streak * streak,
+            ring: self.ring * ring,
+        });
+        Ok(LightTrack { path, styles: Some(styles) })
+    }
+}

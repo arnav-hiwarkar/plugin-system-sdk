@@ -243,8 +243,14 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
             (after, format!("{} particles · {time:.2} s · linear channels clipped for display", drift.count))
         }
         Settings::Beacon { search, threshold, radius, intensity, color, streak, angle_degrees, ring } => {
+            let mut style = beacon::LightStyle { color, radius, streak, ring };
             let at = if let Some(field) = recipe.field.as_ref() {
-                *beacon::motion(field)?.get(view.time).ok_or("Choose a motion sample from 0 to 64.")?
+                let track = style.track(field)?;
+                let at = *track.path.get(view.time).ok_or("Choose a motion sample from 0 to 64.")?;
+                if let Some(styles) = &track.styles {
+                    style = styles[view.time];
+                }
+                at
             } else {
                 [0.3, 0.3, 1.0]
             };
@@ -254,6 +260,7 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
                 frame[anchor.1 * w + anchor.0] = [1.0; 4];
                 input[anchor.1 * w + anchor.0] = [255; 4];
             }
+            let beacon::LightStyle { color, radius, streak, ring } = style;
             let flare =
                 Flare { search, threshold, radius, intensity: intensity * at[2], color, streak, angle_radians: angle_degrees.to_radians(), ring };
             let (x, y) = if view.paint && recipe.brushes.is_some() {
