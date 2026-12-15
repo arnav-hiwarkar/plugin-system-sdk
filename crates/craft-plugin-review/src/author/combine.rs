@@ -9,12 +9,16 @@ pub enum Combine {
     Replace,
     Then,
     Blend,
+    Appearance,
 }
 
 impl Combine {
     /// RGB triples and normalized path samples can each move within their family.
     pub fn supports(self, target: Reference, donor: Reference) -> bool {
         use Reference::*;
+        if self == Self::Appearance {
+            return target == donor && matches!(target, Formation | Beacon);
+        }
         let rgb = |op| matches!(op, Portrait | Grade | Mend);
         let motion = |op| matches!(op, Formation | Beacon | Drift);
         (rgb(target) && rgb(donor)) || (self != Self::Then && (target == donor || (motion(target) && motion(donor))))
@@ -60,6 +64,33 @@ fn normalized(blocks: &mut Vec<Block>, index: u8, bounds: &mut Option<[u8; 2]>) 
 }
 
 impl Draft {
+    /// Preserve the existing path and add a white tint and neutral shape controls.
+    pub fn with_appearance(&self) -> Result<Self, String> {
+        let mut blocks = self.blocks()?;
+        let Some(path) = blocks.last() else { return Err("Start with a path program.".into()) };
+        if path.op == Op::Outputs {
+            return Err("This program already has appearance outputs.".into());
+        }
+        let shape = match self.settings.operation() {
+            Reference::Formation => [1.0, 0.5, 0.5],
+            Reference::Beacon => [1.0; 3],
+            _ => return Err("Appearance outputs require a Formation or Beacon path.".into()),
+        };
+        let first = (blocks.len() - 1) as u8;
+        let mut color = Block::new("tint", Op::Value);
+        if blocks.iter().filter(|b| b.op == Op::Color).count() < 4 && blocks.iter().filter(|b| matches!(b.op, Op::Color | Op::Slider)).count() < 8 {
+            color.op = Op::Color;
+            color.label = "Tint multiplier".into();
+        }
+        color.value = [1.0; 3];
+        let mut style = Block::new("shape", Op::Vector);
+        style.value = shape;
+        let mut output = Block::new("result", Op::Outputs);
+        output.inputs = [first, push(&mut blocks, color), push(&mut blocks, style)];
+        push(&mut blocks, output);
+        self.with_blocks(&blocks)
+    }
+
     /// Import from a canonical Craft recipe package or an editable JSON source. No reference or grant is retained.
     pub fn combine_bytes(&self, data: &[u8], mode: Combine) -> Result<Self, String> {
         let donor = if data.starts_with(b"PK") {
@@ -87,6 +118,22 @@ impl Draft {
         if mode != Combine::Replace && blocks.is_empty() {
             return Err("Use Replace to import the first program.".into());
         }
+        let donor_outputs = other.last().filter(|b| b.op == Op::Outputs);
+        let base_outputs = blocks.last().filter(|b| b.op == Op::Outputs);
+        if mode == Combine::Blend && (base_outputs.is_some() || donor_outputs.is_some()) {
+            return Err("Extract a single branch to blend, or copy just the appearance.".into());
+        }
+        if donor_outputs.is_some() && target != donor.settings.operation() {
+            return Err("Shape channels differ across operations. Extract a single path to reuse it here.".into());
+        }
+        let mut keep = u32::MAX;
+        if mode == Combine::Appearance {
+            let output = donor_outputs.ok_or("Choose a program ending in outputs path tint shape.")?;
+            let path = base_outputs.map_or(blocks.len() - 1, |b| usize::from(b.inputs[0]));
+            blocks = Block::branch(&blocks, path)?;
+            let [_, tint, shape] = output.inputs;
+            keep = Block::dependencies(&other, usize::from(tint))? | Block::dependencies(&other, usize::from(shape))? | (1u32 << (other.len() - 1));
+        }
         if mode == Combine::Then {
             let live = Block::dependencies(&other, other.len() - 1)?;
             if !other.iter().enumerate().any(|(i, b)| live & (1u32 << i) != 0 && b.op == Op::Source) {
@@ -97,14 +144,17 @@ impl Draft {
         let first = blocks.len().saturating_sub(1) as u8;
         let mut input = match mode {
             Combine::Then => Some(normalized(&mut blocks, first, &mut bounds)),
-            Combine::Blend => blocks.iter().position(|b| b.op == Op::Source).map(|i| i as u8),
+            Combine::Blend | Combine::Appearance => blocks.iter().position(|b| b.op == Op::Source).map(|i| i as u8),
             Combine::Replace => None,
         };
         let mut remap = [0u8; Block::LIMIT];
         let mut last = 0;
         for (i, mut block) in other.into_iter().enumerate() {
-            for slot in &mut block.inputs[..block.op.ports().len()] {
-                *slot = remap[usize::from(*slot)];
+            if keep & (1u32 << i) == 0 {
+                continue;
+            }
+            for (port, slot) in block.inputs[..block.op.ports().len()].iter_mut().enumerate() {
+                *slot = if mode == Combine::Appearance && block.op == Op::Outputs && port == 0 { first } else { remap[usize::from(*slot)] };
             }
             last = if block.op == Op::Source { *input.get_or_insert_with(|| push(&mut blocks, block)) } else { push(&mut blocks, block) };
             remap[i] = last;

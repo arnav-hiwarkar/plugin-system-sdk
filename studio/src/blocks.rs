@@ -18,7 +18,7 @@ pub struct Workspace {
     solo: bool,
     error: Option<String>,
     import_error: Option<String>,
-    programs: Option<Vec<Template>>,
+    programs: Option<Vec<(Template, bool)>>,
 }
 
 impl Workspace {
@@ -82,7 +82,7 @@ impl Workspace {
     }
 
     fn can_swap(&self, left: usize) -> bool {
-        self.blocks.get(left + 1).is_some_and(|right| !right.inputs[..right.op.ports().len()].contains(&(left as u8)))
+        self.blocks.get(left + 1).is_some_and(|right| right.op != Op::Outputs && !right.inputs[..right.op.ports().len()].contains(&(left as u8)))
     }
 
     fn swap(&mut self, next: usize) {
@@ -165,25 +165,46 @@ impl Workspace {
     fn tools(&mut self, ui: &mut Ui) -> bool {
         let mut changed = false;
         let end = self.blocks.len();
+        let multi = self.blocks.last().is_some_and(|b| b.op == Op::Outputs);
+        let insert = end - usize::from(multi);
         let used = self.blocks.iter().any(|b| b.inputs[..b.op.ports().len()].contains(&(self.selected as u8)));
         ui.horizontal_wrapped(|ui| {
             ui.add_enabled_ui(end < Block::LIMIT, |ui| {
                 if ui.button("Add block").clicked() {
-                    self.insert(end, if end == 0 { Op::Source } else { Op::Abs });
+                    self.insert(insert, if end == 0 { Op::Source } else { Op::Abs });
                     changed = true;
                 } else if ui.add_enabled(end > 0, egui::Button::new("Insert before")).clicked() {
                     self.insert(self.selected, Op::Value);
                     changed = true;
                 } else if ui.add_enabled(end > 0, egui::Button::new("Add slider")).clicked() {
-                    self.insert(end, Op::Slider);
+                    self.insert(insert, Op::Slider);
                     changed = true;
                 } else if ui
-                    .add_enabled(end >= 3 && self.blocks.first().is_some_and(|b| b.op == Op::Source), egui::Button::new("Blend with input"))
+                    .add_enabled(!multi && end >= 3 && self.blocks.first().is_some_and(|b| b.op == Op::Source), egui::Button::new("Blend with input"))
                     .on_hover_text("Mix the first block and the previous result using the last block as the amount.")
                     .clicked()
                 {
                     self.insert(end, Op::Mix);
                     changed = true;
+                } else if !multi
+                    && end > 0
+                    && matches!(self.original.settings.operation(), Reference::Beacon | Reference::Formation)
+                    && ui
+                        .add_enabled(end + 3 <= Block::LIMIT, egui::Button::new("Add appearance"))
+                        .on_hover_text("Keep this path and add white tint and neutral shape outputs.")
+                        .on_disabled_hover_text("Free three blocks to add appearance.")
+                        .clicked()
+                {
+                    match self.original.with_blocks(&self.blocks).and_then(|draft| draft.with_appearance()).and_then(|next| next.blocks()) {
+                        Ok(blocks) => {
+                            self.blocks = blocks;
+                            self.selected = self.blocks.len() - 1;
+                            self.import_error = None;
+                            self.solo = false;
+                            changed = true;
+                        }
+                        Err(e) => self.import_error = Some(e),
+                    }
                 }
             });
             if ui.add_enabled(!changed && self.selected > 0 && self.can_swap(self.selected - 1), egui::Button::new("Earlier")).clicked() {
@@ -216,15 +237,26 @@ impl Workspace {
                     .iter()
                     .copied()
                     .filter(|t| Combine::Replace.supports(target, t.operation))
-                    .filter(|t| {
-                        t.create("studio.example.source")
-                            .and_then(|draft| draft.blocks())
-                            .is_ok_and(|blocks| !blocks.is_empty() && (target == Reference::Portrait || !blocks.iter().any(|b| b.op == Op::Position)))
+                    .filter_map(|t| {
+                        let blocks = t.create("studio.example.source").and_then(|draft| draft.blocks()).ok()?;
+                        let multi = blocks.last()?.op == Op::Outputs;
+                        if (multi && target != t.operation) || (target != Reference::Portrait && blocks.iter().any(|b| b.op == Op::Position)) {
+                            return None;
+                        }
+                        Some((t, multi))
                     })
                     .collect()
             });
-            for (mode, title) in [(Combine::Replace, "Replace blocks"), (Combine::Then, "Run after"), (Combine::Blend, "Blend outputs")] {
-                if (mode != Combine::Replace && self.blocks.is_empty()) || !mode.supports(target, target) {
+            for (mode, title) in [
+                (Combine::Replace, "Replace blocks"),
+                (Combine::Then, "Run after"),
+                (Combine::Blend, "Blend outputs"),
+                (Combine::Appearance, "Copy appearance"),
+            ] {
+                if (mode == Combine::Blend && self.blocks.last().is_some_and(|b| b.op == Op::Outputs))
+                    || (mode != Combine::Replace && self.blocks.is_empty())
+                    || !mode.supports(target, target)
+                {
                     continue;
                 }
                 ui.menu_button(title, |ui| {
@@ -232,7 +264,13 @@ impl Workspace {
                         choice = Some((mode, None));
                         ui.close();
                     }
-                    for template in programs.iter().filter(|t| mode.supports(target, t.operation)) {
+                    for (template, multi) in programs.iter() {
+                        if !mode.supports(target, template.operation)
+                            || (mode == Combine::Blend && *multi)
+                            || (mode == Combine::Appearance && !*multi)
+                        {
+                            continue;
+                        }
                         let label = format!("{} · {}", template.operation.name(), template.name);
                         if ui.button(label).on_hover_text(template.description).clicked() {
                             choice = Some((mode, Some(*template)));
@@ -282,9 +320,10 @@ impl Workspace {
         changed |= self.branch_tools(ui);
         if !self.blocks.is_empty() {
             let (prior, tail) = self.blocks.split_at_mut(self.selected);
-            let position = self.original.settings.operation() == Reference::Portrait;
+            let op = self.original.settings.operation();
+            let last = tail.len() == 1;
             ui.separator();
-            changed |= ui.push_id(("block", self.selected), |ui| properties(ui, prior, &mut tail[0], position)).inner;
+            changed |= ui.push_id(("block", self.selected), |ui| properties(ui, prior, &mut tail[0], op, last)).inner;
         }
         changed
     }
@@ -351,7 +390,7 @@ impl Workspace {
     }
 }
 
-fn properties(ui: &mut Ui, prior: &[Block], b: &mut Block, position: bool) -> bool {
+fn properties(ui: &mut Ui, prior: &[Block], b: &mut Block, target: Reference, last: bool) -> bool {
     let mut changed = false;
     let old = b.op;
     ui.horizontal_wrapped(|ui| {
@@ -359,7 +398,10 @@ fn properties(ui: &mut Ui, prior: &[Block], b: &mut Block, position: bool) -> bo
         changed |= ui.add(egui::TextEdit::singleline(&mut b.name).char_limit(32).desired_width(140.0)).changed();
         egui::ComboBox::from_id_salt("operator").selected_text(b.op.name()).show_ui(ui, |ui| {
             for &op in Op::ALL {
-                if (op == Op::Position && !position) || (prior.is_empty() && !op.ports().is_empty()) {
+                if (op == Op::Outputs && (!last || !matches!(target, Reference::Beacon | Reference::Formation)))
+                    || (op == Op::Position && target != Reference::Portrait)
+                    || (prior.is_empty() && !op.ports().is_empty())
+                {
                     continue;
                 }
                 ui.selectable_value(&mut b.op, op, op.name()).on_hover_text(op.help());
@@ -387,6 +429,13 @@ fn properties(ui: &mut Ui, prior: &[Block], b: &mut Block, position: bool) -> bo
         changed = true;
     }
     ui.weak(b.op.help());
+    if b.op == Op::Outputs {
+        ui.weak(if target == Reference::Formation {
+            "Shape = size fraction, pitch, roll. Aim the last two at 0.5 for no extra rotation."
+        } else {
+            "Shape = size, streak and ring fractions. Use 1 for the full setting."
+        });
+    }
     for (i, label) in b.op.ports().iter().enumerate() {
         let input = &mut b.inputs[i];
         let selected = prior.get(usize::from(*input)).map_or("Choose…", |p| p.name.as_str());
