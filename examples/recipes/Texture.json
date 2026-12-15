@@ -1,0 +1,9 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.texture",
+  "version": [1, 0, 0],
+  "api": [1, 0],
+  "settings": {
+    "Portrait": { "radius": 2, "detail_gain": 1.35, "tone_gain": 1.02 }
+  }
+}

@@ -1,5 +1,5 @@
 use craft_plugin_review::glow::{MAX_PACKAGE_BYTES, Package, SCHEMA_ID};
-use craft_plugin_review::{Review, SDK_PIN as SDK, reference::Reference};
+use craft_plugin_review::{Review, SDK_PIN as SDK, recipe::Recipe, reference::Reference};
 use std::{
     env,
     fs::{self, File},
@@ -14,8 +14,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str =
-    "Usage: craft-ext new glow --id <owned-id> | build | test --expect glow-a | pack | reference <beacon|dialogue|portrait> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext new <beacon|portrait|dialogue> --id <owned-id> | pack <recipe.json> | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <beacon|dialogue|portrait> | inspect <artifact>";
 
 fn main() -> ExitCode {
     match run() {
@@ -36,6 +35,21 @@ fn run() -> Result<()> {
     match args.as_slice() {
         ["--help" | "-h"] => line(USAGE),
         ["new", "glow", "--id", id] => project::new(id),
+        ["new", name, "--id", id] => {
+            let (entry, _) = operation(name)?;
+            let recipe = Recipe::new(id, [1, 0, 0], entry.defaults())?;
+            let file = format!("{id}.json");
+            publish(Path::new(&file), &serde_json::to_vec_pretty(&recipe)?, false)?;
+            line(&format!("Edit {file}, then run craft-ext pack {file}"))
+        }
+        ["pack", path] => {
+            let recipe = Recipe::parse(&bounded(Path::new(path), MAX_PACKAGE_BYTES)?)?;
+            let bytes = recipe.pack()?;
+            let file = Path::new(path).with_extension("craftplugin");
+            let status = Review::default().import(&bytes)?;
+            publish(&file, &bytes, false)?;
+            line(&format!("{} · {} · digest {} · Off", display(&file)?, status.id, status.digest))
+        }
         ["build"] => project::command(project::Command::Build),
         ["test", "--expect", "glow-a"] => project::command(project::Command::Test),
         ["pack"] => project::command(project::Command::Pack),
@@ -95,13 +109,17 @@ fn sync_dir(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn reference(name: &str) -> Result<()> {
-    let (entry, file) = match name {
+fn operation(name: &str) -> Result<(Reference, &'static str)> {
+    Ok(match name {
         "beacon" => (Reference::Beacon, "Beacon.craftplugin"),
         "dialogue" => (Reference::Dialogue, "Dialogue.craftplugin"),
         "portrait" => (Reference::Portrait, "Portrait.craftplugin"),
         _ => return Err(USAGE.into()),
-    };
+    })
+}
+
+fn reference(name: &str) -> Result<()> {
+    let (entry, file) = operation(name)?;
     let bytes = entry.bytes();
     let mut review = Review::default();
     let status = review.import(&bytes)?;
@@ -115,16 +133,20 @@ fn inspect(path: &Path) -> Result<()> {
     }
     let invalid = "Artifact is invalid. Choose an intact package and inspect it again.";
     let bytes = bounded(path, MAX_PACKAGE_BYTES).map_err(|_| invalid)?;
-    if let Ok(entry) = Reference::read(&bytes) {
-        let status = Review::default().import(&bytes)?;
-        let (host, action) = match entry {
-            Reference::Beacon => ("EffectCraft", "Add a light around an animated point or a nearby highlight"),
-            Reference::Dialogue => ("FilmCraft", "Review two-camera picture cuts while keeping the master audio"),
-            Reference::Portrait => ("PhotoCraft", "Retouch detail and tone inside a selection"),
-        };
+    let mut review = Review::default();
+    let status = review.import(&bytes)?;
+    if let Some(entry) = review.operation() {
+        let offer = review.offer(entry)?;
+        let [major, minor, patch] = status.version;
         return line(&format!(
-            "OFF — {host} · {action}\nID {} · digest {} · SDK pin {SDK}\nSchema {} · bundled operation only · no guest code or extra grants",
-            status.id, status.digest, status.schema
+            "OFF — {} · {}\nID {} · version {major}.{minor}.{patch} · digest {}\nSchema {} · no guest code or extra grants\n{}\n{:?}",
+            entry.host(),
+            entry.name(),
+            status.id,
+            status.digest,
+            status.schema,
+            offer.permission,
+            offer.settings
         ));
     }
     let p = Package::read(&bytes, SDK).map_err(|_| invalid)?;

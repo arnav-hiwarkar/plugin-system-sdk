@@ -46,3 +46,38 @@ fn changing_the_line_or_package_retires_the_previous_match() {
     session.clear();
     assert!(session.status().is_none());
 }
+
+#[test]
+fn recipe_pairs_negotiate_their_own_adapter_and_old_consent_never_returns() {
+    use craft_plugin_review::{recipe::Recipe, reference::Reference};
+    macro_rules! pair {
+        ($name:literal, $entry:ident) => {
+            (
+                include_bytes!(concat!("../../../../examples/recipes/", $name, ".json")).as_slice(),
+                include_bytes!(concat!("../../../../examples/recipes/", $name, ".craftplugin")).as_slice(),
+                Reference::$entry,
+            )
+        };
+    }
+    for (source, bytes, entry) in [pair!("Arctic", Beacon), pair!("Roundtable", Dialogue), pair!("Texture", Portrait)] {
+        let recipe = Recipe::parse(source).unwrap();
+        assert_eq!(recipe.pack().unwrap(), bytes);
+        let mut review = Review::default();
+        assert!(!review.import(bytes).unwrap().enabled);
+        for host in [Reference::Beacon, Reference::Dialogue, Reference::Portrait] {
+            assert_eq!(review.offer(host).is_ok(), entry == host);
+        }
+        let offer = review.offer(entry).unwrap();
+        assert_ne!(offer.settings, entry.defaults());
+        let grant = review.enable(&offer, 7).unwrap();
+        assert_eq!(grant.check(&review, &7).unwrap(), recipe.settings);
+        assert!(grant.check(&review, &8).is_err());
+        assert!(grant.finish(&review, &7).is_err());
+        let old = review.enable(&offer, 7).unwrap();
+        review.import(bytes).unwrap();
+        assert!(review.enable(&offer, 7).is_err());
+        assert!(old.finish(&review, &7).is_err());
+        let fresh = review.offer(entry).unwrap();
+        review.enable(&fresh, 7).unwrap().finish(&review, &7).unwrap();
+    }
+}

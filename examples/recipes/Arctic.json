@@ -1,0 +1,12 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.arctic",
+  "version": [1, 0, 0],
+  "api": [1, 0],
+  "settings": {
+    "Beacon": {
+      "search": 72, "threshold": 0.75, "radius": 88.0, "intensity": 2.2,
+      "color": [0.34, 0.63, 1.0], "streak": 0.9, "angle_degrees": -12.0, "ring": 0.12
+    }
+  }
+}

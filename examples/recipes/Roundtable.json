@@ -1,0 +1,9 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.roundtable",
+  "version": [1, 0, 0],
+  "api": [1, 0],
+  "settings": {
+    "Dialogue": { "hold_windows": 18, "confirm_windows": 6, "margin_db": 4.5 }
+  }
+}
