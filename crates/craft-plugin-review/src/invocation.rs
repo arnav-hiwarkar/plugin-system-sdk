@@ -105,6 +105,7 @@ pub struct Capabilities {
     pub outputs: bool,
     pub raster: bool,
     pub reference: bool,
+    pub second_reference: bool,
     pub uv: bool,
     pub neighbors: bool,
     pub offset_samples: bool,
@@ -131,6 +132,7 @@ impl Capabilities {
         outputs: true,
         raster: true,
         reference: true,
+        second_reference: true,
         uv: true,
         neighbors: true,
         offset_samples: true,
@@ -165,6 +167,7 @@ impl Capabilities {
             variations: recipe.is_some_and(|r| !r.variations.is_empty()),
             raster: field.is_some_and(craft_field::Field::uses_raster),
             reference: field.is_some_and(craft_field::Field::uses_reference),
+            second_reference: field.is_some_and(craft_field::Field::uses_second_reference),
             uv: field.is_some_and(|f| f.nodes.contains(&craft_field::Node::Uv)),
             neighbors: field.is_some_and(craft_field::Field::uses_neighbors),
             offset_samples: field.is_some_and(|f| f.nodes.iter().any(|n| matches!(n, craft_field::Node::Offset(_)))),
@@ -203,6 +206,9 @@ impl Capabilities {
         }
         if required.variations && !self.variations {
             return Err("This adapter cannot present named variations.".into());
+        }
+        if required.second_reference && !self.second_reference {
+            return Err("This editor cannot supply two reference layers.".into());
         }
         if required.reference && !self.reference {
             return Err("Choose an editor that supports an explicit second layer.".into());
@@ -383,6 +389,12 @@ impl Review {
         }
         let required = capabilities.negotiate(&import.package)?;
         let permission = match (wanted, required.field_v1) {
+            (Reference::Portrait, _) if required.second_reference && required.offset_samples => {
+                "Read the selection on the target and two chosen reference layers, including target offsets up to 64 pixels per axis. Apply changes only target color."
+            }
+            (Reference::Portrait, _) if required.second_reference => {
+                "Read the selection on the target and two chosen reference layers. Apply changes only target color. Both references and target opacity stay unchanged."
+            }
             (Reference::Portrait, _) if required.reference && required.offset_samples => {
                 "Read selected target and reference colors, including target offsets up to 64 pixels on each axis. Apply edits target color only. Reference pixels and target opacity stay unchanged."
             }

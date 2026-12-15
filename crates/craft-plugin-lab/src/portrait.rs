@@ -124,13 +124,14 @@ impl Output {
 }
 
 /// Immutable input for one held native target. Moving it to a worker prevents concurrent edits.
-/// Small selections retain up to 32 MiB across previews, including the last separated low band.
+/// Small selections retain up to 32 MiB across previews, including the last separated low band, plus at most 16 MiB of read-only donors.
 pub struct Selection {
     width: usize,
     pixels: Vec<[u8; 4]>,
     coverage: Vec<u8>,
     low: LowBand,
     reference: Option<Vec<[u8; 4]>>,
+    second_reference: Option<Vec<[u8; 4]>>,
 }
 
 #[derive(Default)]
@@ -146,6 +147,7 @@ pub struct PixelInputs<'a> {
     pub selection: &'a [u8],
     pub brush: Option<&'a [u8]>,
     pub reference: Option<&'a [[u8; 4]]>,
+    pub second_reference: Option<&'a [[u8; 4]]>,
 }
 
 /// A trusted host backend. Return masked straight RGBA8 or None to defer to the CPU.
@@ -160,6 +162,7 @@ struct Input<'a> {
     mask: &'a [u8],
     low: Option<&'a mut LowBand>,
     reference: Option<&'a [[u8; 4]]>,
+    second_reference: Option<&'a [[u8; 4]]>,
 }
 
 impl Selection {
@@ -167,15 +170,33 @@ impl Selection {
         if width == 0 || !pixels.len().is_multiple_of(width) || pixels.len() != coverage.len() {
             return Err("Source and selection must have the same extent.");
         }
-        Ok(Self { width, pixels, coverage, low: LowBand::default(), reference: None })
+        Ok(Self { width, pixels, coverage, low: LowBand::default(), second_reference: None, reference: None })
     }
 
     /// Consume the exact reviewed layer crop. It never participates in mask, mean or offset reads.
     pub fn with_reference(mut self, pixels: Vec<[u8; 4]>) -> Result<Self, &'static str> {
-        if pixels.len() != self.pixels.len() || pixels.is_empty() || pixels.capacity() > craft_field::Field::MAX_REFERENCE_PIXELS {
+        if self.reference.is_some()
+            || pixels.len() != self.pixels.len()
+            || pixels.is_empty()
+            || pixels.capacity() > craft_field::Field::MAX_REFERENCE_PIXELS
+        {
             return Err("Choose matching target and reference crops of at most 4194304 pixels.");
         }
         self.reference = Some(pixels);
+        Ok(self)
+    }
+
+    /// The two read-only inputs share the same 16 MiB donor allowance.
+    pub fn with_second_reference(mut self, pixels: Vec<[u8; 4]>) -> Result<Self, &'static str> {
+        let limit = craft_field::Field::MAX_TWO_REFERENCES;
+        if self.reference.as_ref().is_none_or(|p| p.capacity() > limit)
+            || self.second_reference.is_some()
+            || pixels.len() != self.pixels.len()
+            || pixels.capacity() > limit
+        {
+            return Err("Choose two matching reference crops of at most 2097152 pixels each.");
+        }
+        self.second_reference = Some(pixels);
         Ok(self)
     }
 
@@ -241,6 +262,7 @@ impl Selection {
                 source: &self.pixels,
                 mask: &self.coverage,
                 reference: self.reference.as_deref(),
+                second_reference: self.second_reference.as_deref(),
                 low: reuse.then_some(&mut self.low),
             },
             paint,
@@ -296,7 +318,7 @@ impl Pass {
         grade: Option<&craft_field::grade::Grade>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Output, &'static str> {
-        self.evaluate(Input { accelerator: None, width, source, mask, reference: None, low: None }, paint, grade, cancelled)
+        self.evaluate(Input { accelerator: None, width, source, mask, second_reference: None, reference: None, low: None }, paint, grade, cancelled)
     }
 
     fn evaluate(
@@ -306,8 +328,10 @@ impl Pass {
         grade: Option<&craft_field::grade::Grade>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Output, &'static str> {
-        let Input { accelerator, width, source, mask, reference, low: cache } = input;
-        if reference.is_some() != self.field.as_ref().is_some_and(craft_field::Field::uses_reference) {
+        let Input { accelerator, width, source, mask, reference, second_reference, low: cache } = input;
+        if second_reference.is_some() != self.field.as_ref().is_some_and(craft_field::Field::uses_second_reference)
+            || reference.is_some() != self.field.as_ref().is_some_and(craft_field::Field::uses_reference)
+        {
             return Err("Supply the reference layer requested at review.");
         }
         if grade.is_some() && (self.field.is_some() || self.detail_gain != 1.0 || self.tone_gain != 1.0) {
@@ -325,12 +349,13 @@ impl Pass {
         if cancelled() {
             return Err("Preview cancelled.");
         }
-        let result = if let (Some(backend), Some(field)) = (accelerator, &self.field)
-            && self.detail_gain == 1.0
-            && self.tone_gain == 1.0
-            && let Some(plan) = field.rgba8_compute(width, height)?
-        {
-            let pixels = PixelInputs { source, selection: mask, brush: paint.map(|m| m.data()), reference };
+        let plan = match (accelerator, grade, &self.field) {
+            (Some(_), Some(grade), None) => grade.rgba8_compute(width, height),
+            (Some(_), None, Some(field)) if self.detail_gain == 1.0 && self.tone_gain == 1.0 => field.rgba8_compute(width, height)?,
+            _ => None,
+        };
+        let result = if let (Some(backend), Some(plan)) = (accelerator, plan) {
+            let pixels = PixelInputs { source, selection: mask, brush: paint.map(|m| m.data()), reference, second_reference };
             backend.preview(&plan, pixels, &cancelled).filter(|b| b.len() == plan.byte_len())
         } else {
             None
@@ -340,7 +365,7 @@ impl Pass {
         }
         let accelerated = result.is_some();
         let mut kernel = self.field.as_ref().filter(|_| !accelerated).map(|f| f.prepare_portrait(width, height)).transpose()?;
-        let source_needed = !accelerated && kernel.as_ref().is_none_or(|k| k.needs_source());
+        let source_needed = grade.is_none() && !accelerated && kernel.as_ref().is_none_or(|k| k.needs_source());
         let low_needed = (self.detail_gain != self.tone_gain && source_needed) || kernel.as_ref().is_some_and(|k| k.needs_mean());
         let selected_only = self.field.as_ref().is_some_and(craft_field::Field::uses_raster);
         let read = |i: usize| {
@@ -381,7 +406,12 @@ impl Pass {
             }
             if let Some(k) = &mut kernel {
                 if selected_only {
-                    k.portrait_with_reference(y, &mut row, craft_field::RasterRow { source, selection: mask, mean: low, brush }, reference)?;
+                    k.portrait_with_layers(
+                        y,
+                        &mut row,
+                        craft_field::RasterRow { source, selection: mask, mean: low, brush },
+                        [reference, second_reference],
+                    )?;
                 } else {
                     k.row(y, &mut row)?;
                 }

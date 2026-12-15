@@ -98,10 +98,20 @@ impl Renderer {
         } else {
             None
         };
+        let layer2 = if let Some(other) = input.second_reference {
+            Some(self.upload(bytes, stop, |i| if selected(i) && other[i][3] != 0 { other[i] } else { [0; 4] })?)
+        } else {
+            None
+        };
         let weights = self.upload(bytes, stop, |i| [input.selection[i], input.brush.map_or(255, |b| b[i]), 0, 0])?;
         let dst = buffer(n, Usage::STORAGE | Usage::COPY_SRC);
         let params = buffer(plan.uniforms().len() as u64, Usage::UNIFORM | Usage::COPY_DST);
         queue.write_buffer(&params, 0, plan.uniforms());
+        let lattice = plan.lattice().map(|bytes| {
+            let b = buffer(bytes.len() as u64, Usage::STORAGE | Usage::COPY_DST);
+            queue.write_buffer(&b, 0, bytes);
+            b
+        });
         let readback = buffer(n, Usage::MAP_READ | Usage::COPY_DST);
         let mut entries = vec![
             wgpu::BindGroupEntry { binding: 4, resource: weights.as_entire_binding() },
@@ -111,6 +121,12 @@ impl Renderer {
         ];
         if let Some(b) = &layer {
             entries.push(wgpu::BindGroupEntry { binding: 3, resource: b.as_entire_binding() });
+        }
+        if let Some(b) = &layer2 {
+            entries.push(wgpu::BindGroupEntry { binding: 5, resource: b.as_entire_binding() });
+        }
+        if let Some(b) = &lattice {
+            entries.push(wgpu::BindGroupEntry { binding: 6, resource: b.as_entire_binding() });
         }
         let group =
             device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &pipeline.get_bind_group_layout(0), entries: &entries });
@@ -180,6 +196,8 @@ impl PixelAccelerator for Gpu {
         if input.source.len() != n
             || input.selection.len() != n
             || input.brush.is_some_and(|b| b.len() != n)
+            || input.second_reference.is_some() != plan.second_reference()
+            || input.second_reference.is_some_and(|r| r.len() != n)
             || input.reference.is_some() != plan.reference()
             || input.reference.is_some_and(|r| r.len() != n)
             || stop()

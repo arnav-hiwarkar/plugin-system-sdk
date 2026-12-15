@@ -233,20 +233,30 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
     };
     let [w, h] = size;
 
+    #[cfg(feature = "gpu-preview")]
+    let backend = view.gpu.then_some(&craft_pixel_gpu::Gpu as &dyn craft_plugin_lab::portrait::PixelAccelerator);
+    #[cfg(not(feature = "gpu-preview"))]
+    let backend = None;
     let (after, caption) = match recipe.settings {
         Settings::Grade { .. } => {
             let grade = recipe.grade()?;
-            let mut after = Vec::with_capacity(input.len() * 4);
-            for row in input.chunks_exact(w) {
-                if cancelled() {
-                    return Err("Preview cancelled.".into());
-                }
-                for &[r, g, b, a] in row {
-                    after.extend_from_slice(&grade.rgb8([r, g, b]));
-                    after.push(a);
-                }
-            }
-            (after, "17³ table · numeric SDR RGB".to_string())
+            let pass = Pass { radius: 1, detail_gain: 1.0, tone_gain: 1.0, field: None };
+            let mask = vec![255; input.len()];
+            let mut selection = Selection::from_rgba8(w, input, mask)?;
+            let out = selection.render_using(&pass, None, Some(&grade), backend, cancelled)?;
+            let mode = if out.accelerated {
+                "GPU · experimental"
+            } else if backend.is_some() {
+                "CPU fallback"
+            } else {
+                "CPU"
+            };
+            return Ok(Output::Picture {
+                size: out.size,
+                before: out.before,
+                after: out.thumbnail,
+                caption: format!("17³ table · numeric SDR RGB · {mode}"),
+            });
         }
         Settings::Portrait { radius, detail_gain, tone_gain } => {
             let paint = view.paint.then(|| paint(&recipe, view, size, generated, cancelled)).transpose()?;
@@ -268,17 +278,34 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
             } else {
                 None
             };
-            #[cfg(feature = "gpu-preview")]
-            let backend = view.gpu.then_some(&craft_pixel_gpu::Gpu as &dyn craft_plugin_lab::portrait::PixelAccelerator);
-            #[cfg(not(feature = "gpu-preview"))]
-            let backend = None;
             let mask = vec![255; input.len()];
             let mut selection = Selection::from_rgba8(w, input, mask)?;
             if let Some(other) = layer {
                 selection = selection.with_reference(other)?;
             }
+            let triple = pass.field.as_ref().is_some_and(|f| f.uses_second_reference());
+            if triple {
+                let extra = match media {
+                    Some(Media::Pair { second: Some(p), .. }) => p.pixels.clone(),
+                    None => (0..w * h)
+                        .map(|i| {
+                            let (x, y) = (i % w, i / w);
+                            let t = if (x / 28 + y / 28) % 2 == 0 { [68, 208, 143] } else { [183, 74, 188] };
+                            [t[0], t[1], t[2], (88 + 167 * y / (h - 1)) as u8]
+                        })
+                        .collect(),
+                    _ => return Err("Choose a target and two reference images together.".into()),
+                };
+                selection = selection.with_second_reference(extra)?;
+            }
             let out = selection.render_using(&pass, paint.as_ref(), None, backend, cancelled)?;
-            let layers = if paired { "two layers" } else { "RGB8" };
+            let layers = if triple {
+                "three layers"
+            } else if paired {
+                "two layers"
+            } else {
+                "RGB8"
+            };
             let mode = if out.accelerated {
                 "GPU · experimental"
             } else if backend.is_some() {

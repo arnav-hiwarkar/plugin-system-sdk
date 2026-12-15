@@ -8,7 +8,9 @@ pub struct ComputePlan {
     code: String,
     uniforms: [u8; 16 * (MAX_NODES + 1)],
     size: [u32; 2],
+    lattice: Option<Vec<u8>>,
     reference: bool,
+    second_reference: bool,
 }
 
 impl ComputePlan {
@@ -24,8 +26,14 @@ impl ComputePlan {
     pub fn workgroups(&self) -> [u32; 2] {
         self.size.map(|n| n.div_ceil(8))
     }
+    pub fn lattice(&self) -> Option<&[u8]> {
+        self.lattice.as_deref()
+    }
     pub fn reference(&self) -> bool {
         self.reference
+    }
+    pub fn second_reference(&self) -> bool {
+        self.second_reference
     }
     pub fn byte_len(&self) -> usize {
         self.size[0] as usize * self.size[1] as usize * 4
@@ -41,10 +49,14 @@ impl Field {
             return Ok(None);
         }
         let reference = self.uses_reference();
+        let second_reference = self.uses_second_reference();
         let mut source = String::with_capacity(4096);
         source.push_str(include_str!("compute.wgsl"));
         if reference {
             source.push_str("@group(0) @binding(3) var<storage,read> layer:array<u32>;\n");
+        }
+        if second_reference {
+            source.push_str("@group(0) @binding(5) var<storage,read> layer2:array<u32>;\n");
         }
         source.push_str(
             r#"
@@ -65,6 +77,9 @@ fn shade(@builtin(global_invocation_id) id: vec3u) {
         if reference {
             source.push_str("    let other = unpack4x8unorm(layer[i]);\n");
         }
+        if second_reference {
+            source.push_str("    let other2 = unpack4x8unorm(layer2[i]);\n");
+        }
         let size = [width as u32, height as u32];
         let mut uniforms = [0; 16 * (MAX_NODES + 1)];
         uniforms[..4].copy_from_slice(&size[0].to_le_bytes());
@@ -80,6 +95,8 @@ fn shade(@builtin(global_invocation_id) id: vec3u) {
                 Offset(a) => format!("displace(vec2i(id.xy),original.rgb,v{a}.xy)"),
                 Slope => "gradient(vec2i(id.xy),original.rgb)".into(),
                 Reference => "mix(original.rgb,other.rgb,vec3f(other.a))".into(),
+                SecondReference => "mix(original.rgb,other2.rgb,vec3f(other2.a))".into(),
+                SecondAlpha => "vec3f(other2.a)".into(),
                 RefAlpha => "vec3f(other.a)".into(),
                 Position => "vec3f((2.0*center-size)*vec2f(1.0,-1.0)/min(size.x,size.y),0.0)".into(),
                 Uv => "vec3f(center/size,0.0)".into(),
@@ -138,6 +155,30 @@ fn shade(@builtin(global_invocation_id) id: vec3u) {
             self.nodes.len() - 1
         )
         .map_err(|_| "Cannot close shader.")?;
-        Ok(Some(ComputePlan { code: source, uniforms, size, reference }))
+        Ok(Some(ComputePlan { lattice: None, code: source, uniforms, size, reference, second_reference }))
+    }
+}
+
+impl crate::grade::Grade {
+    /// Upload only the baked red-fastest table, with vec4 alignment. No author shader text.
+    pub fn rgba8_compute(&self, width: usize, height: usize) -> Option<ComputePlan> {
+        if !(1..=8192).contains(&width)
+            || !(1..=8192).contains(&height)
+            || width * height > Field::MAX_REFERENCE_PIXELS
+            || self.table.len() != 17 * 17 * 17
+        {
+            return None;
+        }
+        let size = [width as u32, height as u32];
+        let mut uniforms = [0; 16 * (MAX_NODES + 1)];
+        uniforms[..4].copy_from_slice(&size[0].to_le_bytes());
+        uniforms[4..8].copy_from_slice(&size[1].to_le_bytes());
+        let mut bytes = Vec::with_capacity(self.table.len() * 16);
+        for &[r, g, b] in &self.table {
+            for v in [r, g, b, 0.0] {
+                bytes.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        Some(ComputePlan { code: include_str!("grade.wgsl").into(), uniforms, size, reference: false, second_reference: false, lattice: Some(bytes) })
     }
 }

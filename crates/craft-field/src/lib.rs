@@ -76,6 +76,8 @@ pub enum Node {
     Time,
     Reference,
     RefAlpha,
+    SecondReference,
+    SecondAlpha,
     Uv,
     Previous,
     Next,
@@ -97,7 +99,17 @@ impl Node {
     fn reads_raster(self) -> bool {
         matches!(
             self,
-            Self::Original | Self::Mean | Self::Detail | Self::Slope | Self::Coverage | Self::Offset(_) | Self::Reference | Self::RefAlpha | Self::Uv
+            Self::Original
+                | Self::Mean
+                | Self::Detail
+                | Self::Slope
+                | Self::Coverage
+                | Self::Offset(_)
+                | Self::Reference
+                | Self::SecondReference
+                | Self::RefAlpha
+                | Self::SecondAlpha
+                | Self::Uv
         )
     }
 
@@ -111,6 +123,7 @@ impl Node {
             Offset(_) => 6,
             Meter | Tones | Shot => 7,
             Time => 8,
+            SecondReference | SecondAlpha => 12,
             Reference | RefAlpha | Uv => 9,
             Previous | Next | PreviousTones | NextTones => 10,
             Polar(_) | Cartesian(_) | Fold(_) | Fractal(_) | Median(..) | Curve(..) => 11,
@@ -121,8 +134,8 @@ impl Node {
     /// Admission units per sample. Pre-v3 instructions keep their original cost.
     pub fn cost(self) -> usize {
         match self {
-            Self::Distance(..) | Self::Coverage | Self::RefAlpha | Self::Uv => 2,
-            Self::Reference => 4,
+            Self::Distance(..) | Self::Coverage | Self::RefAlpha | Self::SecondAlpha | Self::Uv => 2,
+            Self::Reference | Self::SecondReference => 4,
             Self::Mean | Self::Detail => 5,
             Self::Slope => 9,
             Self::Reflect(..) => 3,
@@ -143,8 +156,8 @@ impl Node {
     fn inputs(self) -> ([u8; 3], usize) {
         use Node::*;
         match self {
-            Source | Position | Original | Mean | Detail | Slope | Coverage | Meter | Tones | Shot | Time | Reference | RefAlpha | Uv | Previous
-            | Next | PreviousTones | NextTones | Constant(_) => ([0; 3], 0),
+            Source | Position | Original | Mean | Detail | Slope | Coverage | Meter | Tones | Shot | Time | Reference | RefAlpha
+            | SecondReference | SecondAlpha | Uv | Previous | Next | PreviousTones | NextTones | Constant(_) => ([0; 3], 0),
             Sqrt(a) | Abs(a) | Sin(a) | Normalize(a) | X(a) | Y(a) | Z(a) | Cos(a) | Floor(a) | Fract(a) | Length(a) | Hash(a) | Noise(a)
             | Polar(a) | Cartesian(a) | Fold(a) | Fractal(a) | Offset(a) => ([a, 0, 0], 1),
             Add(a, b)
@@ -212,13 +225,18 @@ pub struct FrameSignals {
 #[derive(Clone, Copy)]
 enum Context<'a> {
     Plain,
-    Raster(RasterRow<'a>, Option<&'a [[u8; 4]]>),
+    Raster(RasterRow<'a>, [Option<&'a [[u8; 4]]>; 2]),
     Measurements(&'a [FrameSignals]),
     Time(f32),
 }
 
 impl Field {
     pub const MAX_REFERENCE_PIXELS: usize = 4 * 1024 * 1024;
+
+    pub const MAX_TWO_REFERENCES: usize = Self::MAX_REFERENCE_PIXELS / 2;
+    pub fn uses_second_reference(&self) -> bool {
+        self.nodes.iter().any(|n| matches!(n, Node::SecondReference | Node::SecondAlpha))
+    }
 
     pub fn uses_reference(&self) -> bool {
         self.nodes.iter().any(|n| matches!(n, Node::Reference | Node::RefAlpha))
@@ -250,6 +268,9 @@ impl Field {
         }
         if !(1..=MAX_NODES).contains(&self.nodes.len()) {
             return Err("A field needs 1 to 64 nodes.");
+        }
+        if self.uses_second_reference() && !self.uses_reference() {
+            return Err("Use the first reference before requesting a second one.");
         }
         if self.version < 12 && self.nodes.len() > 32 {
             return Err("More than 32 blocks require field v12.");
@@ -289,6 +310,7 @@ impl Field {
         for (slot, &node) in self.nodes.iter().enumerate() {
             if node.version() > self.version {
                 return Err(match node.version() {
+                    12 => "A second reference requires field version 12.",
                     11 => "Extended math requires field version 11.",
                     10 => "Adjacent frame signals require field version 10.",
                     9 => "Reference pixels and UV require field version 9.",
@@ -341,7 +363,13 @@ impl Field {
             version: self.version,
             nodes: self.nodes.len(),
             work_per_sample,
-            max_samples: (MAX_WORK / work_per_sample).min(if self.uses_reference() { Self::MAX_REFERENCE_PIXELS } else { 8192 * 8192 }),
+            max_samples: (MAX_WORK / work_per_sample).min(if self.uses_second_reference() {
+                Self::MAX_TWO_REFERENCES
+            } else if self.uses_reference() {
+                Self::MAX_REFERENCE_PIXELS
+            } else {
+                8192 * 8192
+            }),
         })
     }
 
@@ -417,6 +445,7 @@ impl Field {
             needs_mean: info.reads_mean,
             raster: self.uses_raster(),
             reference: self.uses_reference(),
+            second_reference: self.uses_second_reference(),
             active: layout.active,
             nodes: &self.nodes,
             width,
@@ -432,6 +461,7 @@ impl Field {
 pub struct Kernel<'a> {
     raster: bool,
     reference: bool,
+    second_reference: bool,
     needs_mean: bool,
     needs_source: bool,
     active: u64,
@@ -490,8 +520,21 @@ impl Kernel<'_> {
         inputs: RasterRow<'_>,
         reference: Option<&[[u8; 4]]>,
     ) -> Result<(), &'static str> {
-        if reference.is_some() != self.reference || reference.is_some_and(|p| p.len() != self.width * self.height) {
-            return Err("Supply the reviewed reference layer only, at the same extent as the target.");
+        self.portrait_with_layers(y, pixels, inputs, [reference, None])
+    }
+
+    /// Only reviewed donors may be supplied. They share the selected target extent.
+    pub fn portrait_with_layers(
+        &mut self,
+        y: usize,
+        pixels: &mut [Vector],
+        inputs: RasterRow<'_>,
+        reference: [Option<&[[u8; 4]]>; 2],
+    ) -> Result<(), &'static str> {
+        if reference.map(|r| r.is_some()) != [self.reference, self.second_reference]
+            || reference.iter().flatten().any(|p| p.len() != self.width * self.height)
+        {
+            return Err("Supply exactly the reviewed references at the same extent as the target.");
         }
         if !inputs.valid(self.width, self.height, self.needs_mean) {
             return Err("Selection, mean and brush inputs must match the raster.");
@@ -539,8 +582,12 @@ impl Kernel<'_> {
                         let Context::Raster(raster, _) = context else { return Err("Missing Portrait raster.") };
                         raster.read(node, y, left, self.width, out)?;
                     }
-                    Reference | RefAlpha => {
-                        let Context::Raster(raster, Some(layer)) = context else {
+                    Reference | RefAlpha | SecondReference | SecondAlpha => {
+                        let index = usize::from(matches!(node, SecondReference | SecondAlpha));
+                        let Context::Raster(raster, layers) = context else {
+                            return Err("Missing Portrait raster.");
+                        };
+                        let Some(layer) = layers[index] else {
                             return Err("Missing selected reference layer.");
                         };
                         raster.reference(layer, node, y * self.width + left, out);

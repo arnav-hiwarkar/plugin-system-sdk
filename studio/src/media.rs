@@ -14,7 +14,7 @@ use std::{
 
 pub enum Media {
     Photo(Picture),
-    Pair { target: Picture, reference: Picture },
+    Pair { target: Picture, reference: Picture, second: Option<Picture> },
     Sequence(sequence::Sequence),
     Mics(craft_plugin_lab::dialogue::Tracks),
 }
@@ -118,14 +118,16 @@ impl SampleMedia {
         }
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, operation: Reference, pair: bool) -> bool {
+    pub fn show(&mut self, ui: &mut egui::Ui, operation: Reference, pair: bool, triple: bool) -> bool {
         if operation == Reference::Formation {
             ui.weak("Generated sample. No project access.");
             return false;
         }
         let audio = operation == Reference::Dialogue;
         let sequence = operation == Reference::Pulse;
-        let label = if pair {
+        let label = if triple {
+            "Choose target and two references…"
+        } else if pair {
             "Choose target and reference…"
         } else if sequence {
             "Choose frame sequence…"
@@ -170,14 +172,31 @@ impl SampleMedia {
                     else {
                         return;
                     };
+                    let second = if triple {
+                        let Some(path) = rfd::FileDialog::new()
+                            .set_title("Choose second read-only reference")
+                            .add_filter("PNG or JPEG", &["png", "jpg", "jpeg"])
+                            .pick_file()
+                        else {
+                            return;
+                        };
+                        if path == target || path == reference || target == reference {
+                            self.error = Some("Choose three distinct images.".into());
+                            return;
+                        }
+                        Some(path)
+                    } else {
+                        None
+                    };
                     PreviewTask::start_interruptible(
                         move |stop| {
                             let target = load(&target, &stop, false)?;
                             let reference = load(&reference, &stop, true)?;
-                            if target.size != reference.size {
-                                return Err("Choose two images with matching preview dimensions after orientation.".into());
+                            let second = second.map(|path| load(&path, &stop, true)).transpose()?;
+                            if target.size != reference.size || second.as_ref().is_some_and(|p| p.size != target.size) {
+                                return Err("Choose images with matching preview dimensions after orientation.".into());
                             }
-                            Ok(Media::Pair { target, reference })
+                            Ok(Media::Pair { target, reference, second })
                         },
                         move || wake.request_repaint(),
                     )
@@ -208,9 +227,10 @@ impl SampleMedia {
             ui.colored_label(ui.visuals().error_fg_color, e.as_str());
         }
         match self.current.as_deref() {
-            Some(Media::Pair { target, .. }) => {
+            Some(Media::Pair { target, second, .. }) => {
+                let donors = if second.is_some() { "two read-only references" } else { "one read-only reference" };
                 let [w, h] = target.size;
-                ui.weak(format!("Target and read-only reference · {w} × {h} · target over gray, reference alpha preserved. Excluded from exports."));
+                ui.weak(format!("Target and {donors} · {w} × {h} · target over gray, reference alpha preserved. Excluded from exports."));
             }
             Some(Media::Photo(photo)) => {
                 let [w, h] = photo.size;
@@ -225,6 +245,9 @@ impl SampleMedia {
             }
             Some(Media::Mics(_)) => {
                 ui.weak("Local microphones · left A, right B · complete 100 ms windows. Only levels remain in memory.");
+            }
+            None if triple => {
+                ui.weak("Generated target and two patterned references. Choose three matching images to replace them.");
             }
             None if pair => {
                 ui.weak("Generated target and striped reference. Choose two local images of matching dimensions to replace them.");

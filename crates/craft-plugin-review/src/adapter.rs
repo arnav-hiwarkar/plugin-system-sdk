@@ -103,6 +103,7 @@ impl Adapter {
             tool_defaults: (layer && revision >= 4) || (dialogue && revision >= 3),
             raster: photo,
             reference: photo && revision >= 4,
+            second_reference: photo && revision >= 6,
             uv: photo && revision >= 4,
             neighbors: clip && revision >= 4,
             offset_samples: photo && revision >= 2,
@@ -160,6 +161,9 @@ impl Offer {
                     (Surface::Clip, Pulse) => "Select a 3–360 frame Rec.709 clip at the playhead.",
                     (Surface::Clip, _) => "Select a Rec.709 clip at the playhead.",
                     (Surface::DialoguePicker, _) => "Select a two-camera clip with aligned microphones in a 48 kHz sequence.",
+                    (Surface::Selection, Portrait) if self.required.second_reference => {
+                        "Select target pixels and choose two distinct read-only RGB8 references before enabling."
+                    }
                     (Surface::Selection, Portrait) if self.required.reference => {
                         "Select target pixels and choose a second RGB8 reference layer before enabling."
                     }

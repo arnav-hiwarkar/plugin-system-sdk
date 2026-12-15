@@ -480,7 +480,8 @@ impl Studio {
     fn showcase(&mut self, ui: &mut Ui) {
         let operation = self.draft.settings.operation();
         ui.heading(format!("Sample · {}", operation.host()));
-        if self.media.show(ui, operation, self.artifact.as_ref().is_ok_and(|a| a.reference)) {
+        if self.media.show(ui, operation, self.artifact.as_ref().is_ok_and(|a| a.reference), self.artifact.as_ref().is_ok_and(|a| a.second_reference))
+        {
             self.view.held = 1;
             self.queue(ui.ctx());
             return;
@@ -495,7 +496,7 @@ impl Studio {
         let mut changed =
             widgets::sample_settings(ui, &mut self.view, operation, &artifact.brushes, artifact.inputs.is_some_and(|info| info.reads_time));
         #[cfg(feature = "gpu-preview")]
-        if operation == Reference::Portrait {
+        if matches!(operation, Reference::Portrait | Reference::Grade) {
             changed |= ui
                 .checkbox(&mut self.view.gpu, "Try GPU for this sample")
                 .on_hover_text("Host-generated math only. Unsupported inputs and errors use the CPU.")

@@ -122,7 +122,7 @@ impl RasterRow<'_> {
             }
             let donor = layer[j];
             let a = f32::from(donor[3]) * UNIT;
-            if node == Node::RefAlpha {
+            if matches!(node, Node::RefAlpha | Node::SecondAlpha) {
                 *value = [a; 3];
             } else if donor[3] == 0 {
                 *value = std::array::from_fn(|c| f32::from(target[c]) * UNIT);

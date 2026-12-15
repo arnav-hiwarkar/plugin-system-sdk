@@ -11,7 +11,7 @@ macro_rules! operators {
             pub const ALL: &'static [Self] = &[Self::Source,Self::Position,Self::Value,Self::Vector,Self::Slider,Self::Color,$(Self::$reader),+,$(Self::$op),+];
 
             pub fn portrait_only(self)->bool {
-                matches!(self, Self::Position | Self::Uv | Self::Reference | Self::RefAlpha | Self::Offset | Self::Original | Self::Mean | Self::Detail | Self::Slope | Self::Coverage)
+                matches!(self, Self::Position | Self::Uv | Self::Reference | Self::RefAlpha | Self::SecondReference | Self::SecondAlpha | Self::Offset | Self::Original | Self::Mean | Self::Detail | Self::Slope | Self::Coverage)
             }
 
             pub fn formation_only(self) -> bool {
@@ -79,6 +79,8 @@ operators! {
     readers {
         Uv "uv" "Normalized pixel center within the selection bounds. X runs right and Y runs down.",
         Reference "reference" "Color of the explicitly selected second layer over the original target, using reference alpha.",
+        SecondReference "second" "Second read-only donor over the original target. Requires reference or refalpha.",
+        SecondAlpha "secondalpha" "Opacity of the second donor within the selection. Requires reference or refalpha.",
         RefAlpha "refalpha" "Opacity of the selected reference layer, zero outside the selected target.",
         Previous "previous" "Mean RGB one frame earlier in the same shot. Repeat the current frame at a boundary.",
         Next "next" "Mean RGB one frame later in the same shot. Repeat the current frame at a boundary.",

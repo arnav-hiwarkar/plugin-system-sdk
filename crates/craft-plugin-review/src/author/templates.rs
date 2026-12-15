@@ -167,6 +167,7 @@ impl Template {
             (required.lut, "cube lut"),
             (required.frame_signals, "frame measurements"),
             (required.reference, "reference layer compositing"),
+            (required.second_reference, "second read-only reference"),
             (required.uv, "canvas uv"),
             (required.neighbors, "neighbors temporal"),
             (required.tool_defaults, "native tool defaults"),

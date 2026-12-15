@@ -12,7 +12,7 @@ const LAST: f32 = (EDGE - 1) as f32;
 
 #[derive(Debug)]
 pub struct Grade {
-    table: Vec<[f32; 3]>,
+    pub(super) table: Vec<[f32; 3]>,
 }
 
 fn input(i: usize) -> [f32; 3] {

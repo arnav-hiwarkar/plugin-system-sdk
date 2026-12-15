@@ -12,6 +12,7 @@ pub struct Artifact {
     pub field: Option<String>,
     pub inputs: Option<craft_plugin_review::recipe::FieldInfo>,
     pub reference: bool,
+    pub second_reference: bool,
     pub budget: Option<craft_plugin_review::PortraitBudget>,
     pub permission: &'static str,
     pub source: Vec<u8>,
@@ -43,6 +44,7 @@ impl Artifact {
             colors: offer.colors,
             permission: offer.permission,
             reference: offer.required.reference,
+            second_reference: offer.required.second_reference,
             brushes,
         })
     }
