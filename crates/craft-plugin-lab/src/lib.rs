@@ -8,7 +8,7 @@ pub mod grade;
 pub mod mend;
 #[cfg(feature = "portrait")]
 pub mod portrait;
-#[cfg(feature = "lab")]
+#[cfg(feature = "scene")]
 pub mod scene;
 #[cfg(feature = "lab")]
 pub mod swarm;

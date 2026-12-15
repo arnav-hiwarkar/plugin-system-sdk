@@ -1,0 +1,52 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.helix",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    6
+  ],
+  "settings": {
+    "Formation": {
+      "shape": "Sphere",
+      "count": 18,
+      "size": 0.11,
+      "spread": 0.74,
+      "depth": 0.6,
+      "twist": 225,
+      "start": [
+        0.12,
+        0.8,
+        0.85
+      ],
+      "end": [
+        0.96,
+        0.32,
+        0.08
+      ],
+      "metallic": 0.45,
+      "roughness": 0.36
+    }
+  },
+  "program": [
+    "t = source",
+    "turns = slider 1.5 0.25 4 Turns",
+    "tau = value 6.2831855",
+    "phase = mul t turns",
+    "angle = mul phase tau",
+    "quarter = vector 1.5707964 0 0",
+    "offset = add angle quarter",
+    "orbit = sin offset",
+    "radius = vector 0.46 0.46 0",
+    "disk = mul orbit radius",
+    "axis = vector 0 0 1",
+    "rise = mul axis t",
+    "point = add disk rise",
+    "center = vector 0.5 0.5 0",
+    "result = add point center"
+  ]
+}

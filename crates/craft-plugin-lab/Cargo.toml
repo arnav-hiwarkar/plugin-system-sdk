@@ -11,7 +11,8 @@ workspace = true
 
 [features]
 default = ["lab"]
-lab = ["beacon", "dialogue", "portrait", "dep:craft-glow-host"]
+scene = []
+lab = ["scene", "beacon", "dialogue", "portrait", "dep:craft-glow-host"]
 beacon = []
 dialogue = []
 portrait = ["dep:craft-brush-pack"]

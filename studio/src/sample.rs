@@ -16,12 +16,14 @@ pub const H: usize = 216;
 pub const WINDOWS: usize = 200;
 
 pub enum Output {
+    Scene(Vec<u8>),
     Picture { before: Vec<u8>, after: Vec<u8>, caption: String },
     Shots { levels: Vec<[f32; 2]>, cuts: Vec<dialogue::Cut> },
 }
 
 #[derive(Clone, Copy)]
 pub struct View {
+    pub orbit: f32,
     pub time: usize,
     pub brush: usize,
     pub pressure: f32,
@@ -30,7 +32,7 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        Self { time: 16, brush: 0, pressure: 1.0, paint: false }
+        Self { orbit: 0.0, time: 16, brush: 0, pressure: 1.0, paint: false }
     }
 }
 
@@ -133,6 +135,10 @@ fn paint(recipe: &Recipe, view: View, cancelled: impl Fn() -> bool) -> Result<cr
 
 pub fn render(recipe: Recipe, view: View, stop: &AtomicBool) -> Result<Output, String> {
     let cancelled = || stop.load(Ordering::Relaxed);
+    if let Settings::Formation(layout) = recipe.settings {
+        let image = craft_plugin_lab::scene::formation::sample(&layout, recipe.field.as_ref(), view.orbit)?;
+        return Ok(Output::Scene(image.rgb.into_flattened()));
+    }
     if let Settings::Dialogue { hold_windows, confirm_windows, margin_db } = recipe.settings {
         return shots(&recipe, hold_windows, confirm_windows, margin_db, cancelled);
     }
@@ -195,7 +201,7 @@ pub fn render(recipe: Recipe, view: View, stop: &AtomicBool) -> Result<Output, S
             let after = frame.into_iter().flat_map(|p| p.map(|v| (v * 255.0).round() as u8)).collect();
             (after, format!("Light at {x}, {y} · linear channels clipped for display"))
         }
-        Settings::Dialogue { .. } => return Err("Select the microphone preview.".into()),
+        Settings::Formation(_) | Settings::Dialogue { .. } => return Err("Choose the appropriate sample.".into()),
     };
     Ok(Output::Picture { before: input.into_flattened(), after, caption })
 }

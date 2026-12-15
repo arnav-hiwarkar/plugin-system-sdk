@@ -5,9 +5,13 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 5];
+pub const API: [u16; 2] = [1, 6];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, PackFile};
-pub use craft_field::{Field, Node, grade::Grade};
+pub use craft_field::{
+    Field, Node,
+    formation::{Formation, Instance, Solid},
+    grade::Grade,
+};
 
 /// A declaration can be edited in JSON or built from the typed SDK. Only validated bytes cross into review.
 #[derive(Debug, Serialize, Deserialize)]
@@ -73,6 +77,9 @@ impl Recipe {
         if major != API[0] || minor > API[1] {
             return Err(format!("Recipe requires API {major}.{minor}. This kit supports {}.{}.", API[0], API[1]));
         }
+        if minor < 6 && matches!(self.settings, Settings::Formation(_)) {
+            return Err("3D placement requires recipe API 1.6.".into());
+        }
         if minor < 5 && matches!(self.settings, Settings::Mend { .. }) {
             return Err("Selected donor repair requires recipe API 1.5.".into());
         }
@@ -119,6 +126,7 @@ impl Settings {
                 (5..=100).contains(&hold_windows) && (1..=hold_windows).contains(&confirm_windows) && (0.0..=24.0).contains(&margin_db)
             }
             Settings::Mend { reach, texture, strength } => (1..=128).contains(&reach) && unit(texture) && unit(strength),
+            Settings::Formation(layout) => return layout.validate().map_err(str::to_owned),
             Settings::Grade { contrast, saturation, strength } => unit(strength) && [contrast, saturation].iter().all(|v| (0.0..=2.0).contains(v)),
             Settings::Portrait { radius, detail_gain, tone_gain } => {
                 (1..=8).contains(&radius) && (0.0..=2.0).contains(&detail_gain) && (0.0..=2.0).contains(&tone_gain)

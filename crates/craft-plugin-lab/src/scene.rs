@@ -3,6 +3,8 @@
 //! Limits: no clipping (a vertex nearer than `NEAR` or farther than `FAR` is refused), no
 //! textures, shadows, anti-aliasing or smooth normals; one sample per pixel centre.
 
+pub mod formation;
+
 pub const NEAR: f32 = 0.1;
 pub const FAR: f32 = 100.0;
 const MAX_SIDE: usize = 256;

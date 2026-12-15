@@ -22,6 +22,7 @@ Use `craft-ext guide` to read this page from the terminal.
 
 | Starter | Example | Author controls |
 |---|---|---|
+| `formation` | [Helix](../examples/recipes/Helix.json) | Turns controls the 3D path through 18 native spheres |
 | `grade` | [Harbor](../examples/recipes/Harbor.json) | Cool shadows and warm highlights in a shared RGB transform |
 | `mend` | [Dust](../examples/recipes/Dust.json) | Donor lift, dust-speck and hairline brushes |
 | `portrait` | [Prism](../examples/recipes/Prism.json) | Shadow lift and split tone mix ink and paper colors |
@@ -176,9 +177,26 @@ selection and brush coverage determine patch alpha. One pass allows 262144 paint
 pixels, 32 × 1024² donor probes and up to 384 PhotoCraft tiles. Choose a smaller
 repair if a limit is reached. This is a local repair tool for spots and scratches.
 
-## API 1.5
+## Native 3D formations
 
-The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. `version` is the author's release triple.
+Choose **Formation** in Studio or use `craft-ext new formation --id studio.example.coil --controls`.
+The [Helix program](../examples/recipes/Helix.json) uses the same vector instructions as
+image and microphone programs. Each result places one solid. The number of solids,
+their geometry, size, spans, rotation, endpoint colors and material are typed settings.
+Without a field the kit uses a ring with alternating depth. Studio uses a low-polygon
+perspective preview for layout. It does not simulate the editor's materials, lights or camera.
+
+Use **Effect → Plugin Package…** in an existing Advanced 3D composition with a
+single visible unlocked effect-capable layer selected at the playhead. Review
+the count and primitive type. After consent, adjust the spacing or controls
+and check the private composition frame. Apply creates a block of editable
+primitive layers above the selection with the same in and out points. One Undo
+removes the block. The package cannot switch the renderer, read a model file,
+open a texture or change a camera.
+
+## API 1.6
+
+The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested
 minor must be supported. API 1.0 supports settings. 1.1 adds Portrait fields and brush
 packs. 1.2 adds motion and audio fields plus Sin and Div. 1.3 adds up to eight sliders.
@@ -194,6 +212,7 @@ characters outside the kit's reserved namespaces.
 
 | Settings variant | Required controls and units |
 |---|---|
+| Formation | `shape` Cube, Sphere, Cylinder or Cone. `count` 1–24. `size` 0.005–0.5, `spread` and `depth` 0–1 in fractions of the shorter side. `twist` ±720 degrees. `start` and `end` RGB triples, `metallic` and `roughness` in [0, 1] |
 | Mend | `reach` 1–128 pixels, `texture` and `strength` 0–1 |
 | Grade | `contrast` and `saturation` 0–2, `strength` 0–1 |
 | Beacon | `search` 0–512 px (0 is manual), `threshold` and `intensity` 0–16, `radius` 0.5–512 px, `color` three unit channels, `streak` and `ring` 0–1, `angle_degrees` −360 to 360 |
@@ -220,6 +239,7 @@ earlier nodes. The last register supplies the result. Intermediate components cl
 
 | Adapter | Source | Result |
 |---|---|---|
+| Formation | [t, t, t] where t is instance index / (count − 1), or 0.5 for a single solid | Normalized xyz, centered at (0.5, 0.5, 0.5) and scaled by spread and depth |
 | Mend | Estimated donor RGB in normalized layer encoding | RGB for the sparse repair layer before brush alpha |
 | Grade | A normalized RGB lattice point after saturation and contrast | Corrected RGB for the table, before the strength mix |
 | Beacon | [t, t, t] for 65 samples across the layer, t from 0 to 1 | [x, y, intensity multiplier]. Light Position offsets the normalized path. At least two frames are needed |
