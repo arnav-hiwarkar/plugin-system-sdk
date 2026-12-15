@@ -10,6 +10,7 @@ pub use author::{
     cube::{MAX_CUBE_BYTES, read_cube},
     curve::Cubic,
     templates::Template,
+    transition::Transition,
 };
 mod carrier;
 mod controls;

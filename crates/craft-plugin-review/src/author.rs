@@ -6,6 +6,7 @@ pub mod combine;
 pub mod cube;
 pub mod curve;
 pub mod templates;
+pub mod transition;
 mod variations;
 use crate::reference::Reference;
 use crate::{

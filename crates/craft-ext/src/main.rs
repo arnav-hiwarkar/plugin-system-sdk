@@ -1,6 +1,8 @@
 use craft_ext::{bounded, publish, sync_dir};
 use craft_plugin_review::glow::{MAX_PACKAGE_BYTES, Package, SCHEMA_ID};
-use craft_plugin_review::{Combine, Cubic, Draft, MAX_CUBE_BYTES, Review, SDK_PIN as SDK, Template, recipe::Recipe, reference::Reference};
+use craft_plugin_review::{
+    Combine, Cubic, Draft, MAX_CUBE_BYTES, Review, SDK_PIN as SDK, Template, Transition, recipe::Recipe, reference::Reference,
+};
 use std::{
     env,
     io::{self, Write},
@@ -13,7 +15,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
 
 fn main() -> ExitCode {
     match run() {
@@ -78,6 +80,23 @@ fn run() -> Result<()> {
             };
             publish(&file, &bytes, false)?;
             line(&format!("{} · {} · digest {} · Off", display(&file)?, status.id, status.digest))
+        }
+        ["transition", path, "--from", from, "--to", to, mode, "--id", id] => {
+            let mode = match *mode {
+                "--slider" => Transition::Slider,
+                "--linear" => Transition::Linear,
+                "--smooth" => Transition::Smooth,
+                _ => return Err(USAGE.into()),
+            };
+            let mut draft = Draft::read(&bounded(Path::new(path), MAX_PACKAGE_BYTES)?)?;
+            if draft.id == *id {
+                return Err("Choose a new ID for the transition.".into());
+            }
+            draft.id = id.to_string();
+            draft.version = [1, 0, 0];
+            let next = draft.transition(from, to, mode)?;
+            write_recipe(id, &next.source()?)?;
+            line("Saved one editable program. The original choices remain in the input file.")
         }
         ["variations", path, action, name] | ["variations", path, action @ "--add", name, _] => {
             let path = Path::new(path);

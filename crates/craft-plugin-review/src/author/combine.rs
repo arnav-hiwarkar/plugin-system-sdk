@@ -37,7 +37,7 @@ fn unique(text: &str, limit: usize, used: impl Fn(&str) -> bool) -> String {
     value
 }
 
-fn push(blocks: &mut Vec<Block>, mut block: Block) -> u8 {
+pub(super) fn push(blocks: &mut Vec<Block>, mut block: Block) -> u8 {
     block.name = unique(&block.name, 32, |name| blocks.iter().any(|b| b.name == name));
     if !block.label.is_empty() {
         block.label = unique(&block.label, 32, |label| blocks.iter().any(|b| b.label.eq_ignore_ascii_case(label)));
