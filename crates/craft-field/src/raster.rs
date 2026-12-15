@@ -67,3 +67,44 @@ impl RasterRow<'_> {
         Ok(())
     }
 }
+
+impl RasterRow<'_> {
+    pub const MAX_OFFSET: f32 = 64.0;
+
+    pub(super) fn offset(&self, width: usize, height: usize, x: usize, y: usize, [dx, dy, _]: Vector) -> Vector {
+        let index = y * width + x;
+        let [r, g, b, alpha] = self.source[index];
+        if alpha == 0 || self.selection[index] == 0 {
+            return [0.0; 3];
+        }
+        let base = [r, g, b].map(f32::from);
+        let dx = dx.clamp(-Self::MAX_OFFSET, Self::MAX_OFFSET);
+        let dy = -dy.clamp(-Self::MAX_OFFSET, Self::MAX_OFFSET);
+        let x0 = dx.floor();
+        let y0 = dy.floor();
+        let (fx, fy) = (dx - x0, dy - y0);
+        let mut value = base;
+        for (row, wy) in [(y0 as isize, 1.0 - fy), (y0 as isize + 1, fy)] {
+            if wy == 0.0 {
+                continue;
+            }
+            let Some(sy) = y.checked_add_signed(row).filter(|&v| v < height) else { continue };
+            for (col, wx) in [(x0 as isize, 1.0 - fx), (x0 as isize + 1, fx)] {
+                if wx == 0.0 || (row == 0 && col == 0) {
+                    continue;
+                }
+                let Some(sx) = x.checked_add_signed(col).filter(|&v| v < width) else { continue };
+                let j = sy * width + sx;
+                let coverage = u16::from(self.selection[j]) * u16::from(self.source[j][3]);
+                if coverage == 0 {
+                    continue;
+                }
+                let weight = wx * wy * (f32::from(coverage) * (1.0 / 65025.0));
+                for c in 0..3 {
+                    value[c] += weight * (f32::from(self.source[j][c]) - base[c]);
+                }
+            }
+        }
+        value.map(|v| (v * (1.0 / 255.0)).clamp(0.0, 1.0))
+    }
+}

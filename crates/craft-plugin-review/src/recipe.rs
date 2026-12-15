@@ -5,7 +5,7 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 17];
+pub const API: [u16; 2] = [1, 18];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
     Appearance, Field, FieldInfo, Node, RasterRow,
@@ -111,6 +111,9 @@ impl Recipe {
             return Err("Color grades require recipe API 1.4.".into());
         }
         if let Some(field) = &self.field {
+            if field.version == 6 && minor < 18 {
+                return Err("Selected offset samples require recipe API 1.18.".into());
+            }
             if field.version == 4 {
                 match self.settings {
                     Settings::Pulse { .. } if minor >= 15 => {}

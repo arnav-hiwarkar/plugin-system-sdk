@@ -9,6 +9,7 @@ pub enum Adapter {
     FilmClipV1,
     FilmDialogueV1,
     PhotoSelectionV1,
+    PhotoSelectionV2,
 }
 
 impl Adapter {
@@ -18,24 +19,26 @@ impl Adapter {
             Self::EffectLayerV1 => &[Beacon, Grade, Formation, Drift],
             Self::FilmClipV1 => &[Grade, Pulse],
             Self::FilmDialogueV1 => &[Dialogue],
-            Self::PhotoSelectionV1 => &[Portrait, Grade, Mend],
+            Self::PhotoSelectionV1 | Self::PhotoSelectionV2 => &[Portrait, Grade, Mend],
         }
     }
 
     pub fn capabilities(self) -> Capabilities {
         use Adapter::*;
+        let photo = matches!(self, PhotoSelectionV1 | PhotoSelectionV2);
         Capabilities {
             field_v1: true,
             field_v2: true,
             field_v3: true,
             variations: true,
             sliders: true,
-            colors: matches!(self, EffectLayerV1 | FilmClipV1 | PhotoSelectionV1),
-            lut: matches!(self, EffectLayerV1 | FilmClipV1 | PhotoSelectionV1),
+            colors: photo || matches!(self, EffectLayerV1 | FilmClipV1),
+            lut: photo || matches!(self, EffectLayerV1 | FilmClipV1),
             outputs: matches!(self, EffectLayerV1 | FilmClipV1),
-            raster: self == PhotoSelectionV1,
-            mask_paint: matches!(self, EffectLayerV1 | PhotoSelectionV1),
-            pressure: self == PhotoSelectionV1,
+            raster: photo,
+            offset_samples: self == PhotoSelectionV2,
+            mask_paint: photo || self == EffectLayerV1,
+            pressure: photo,
         }
     }
 }
@@ -64,7 +67,7 @@ impl Offer {
         use Adapter::*;
         use Reference::*;
         let op = self.settings.operation();
-        [EffectLayerV1, FilmClipV1, FilmDialogueV1, PhotoSelectionV1]
+        [EffectLayerV1, FilmClipV1, FilmDialogueV1, PhotoSelectionV2]
             .into_iter()
             .filter(|adapter| adapter.operations().contains(&op))
             .map(|adapter| {
@@ -72,7 +75,7 @@ impl Offer {
                     EffectLayerV1 => ("EffectCraft", "Effect → Plugin Package…"),
                     FilmClipV1 => ("FilmCraft", "Clip → Color Grade Plugin…"),
                     FilmDialogueV1 => ("FilmCraft", "Clip → Multi-Camera → Dialogue…"),
-                    PhotoSelectionV1 => ("PhotoCraft", "Filter → Plugins → Plugin Package…"),
+                    PhotoSelectionV1 | PhotoSelectionV2 => ("PhotoCraft", "Filter → Plugins → Plugin Package…"),
                 };
                 let selection = match (adapter, op) {
                     (EffectLayerV1, Formation) => "Select a layer in an Advanced 3D composition.",
@@ -83,8 +86,8 @@ impl Offer {
                     (FilmClipV1, Pulse) => "Select a 3–360 frame Rec.709 clip at the playhead.",
                     (FilmClipV1, _) => "Select a Rec.709 clip at the playhead.",
                     (FilmDialogueV1, _) => "Select a two-camera clip with aligned microphones in a 48 kHz sequence.",
-                    (PhotoSelectionV1, Mend) => "Select the repair and opaque surroundings on a plain RGB8 root layer.",
-                    (PhotoSelectionV1, _) => "Select pixels on an unlocked RGB8 layer.",
+                    (PhotoSelectionV1 | PhotoSelectionV2, Mend) => "Select the repair and opaque surroundings on a plain RGB8 root layer.",
+                    (PhotoSelectionV1 | PhotoSelectionV2, _) => "Select pixels on an unlocked RGB8 layer.",
                 };
                 let compatible = adapter.capabilities().check(self.required).map_err(|reason| match (adapter, op) {
                     (EffectLayerV1, Beacon) if self.required.pressure => format!("{reason} Bake the brush pack at a fixed pressure."),

@@ -144,6 +144,7 @@ pub fn guide(ui: &mut Ui, operation: Reference) {
     ui.label("API 1.13 · distance · box · segment · diffuse · reflect · spin · noise");
     if operation == Reference::Portrait {
         ui.label("API 1.16 · original · mean · detail · slope · coverage");
+        ui.label("API 1.18 · offset delta · sample selected RGB at a signed displacement in pixels, right and up, limited to 64 on each axis.");
     } else if operation == Reference::Pulse {
         ui.label("API 1.15 · outputs weights color tone · color sets temperature, tint and saturation. Tone sets contrast, highlights and shadows. Neutral is 0.5.");
     } else if matches!(operation, Reference::Beacon | Reference::Formation) {

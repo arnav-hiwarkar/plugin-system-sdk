@@ -11,7 +11,7 @@ macro_rules! operators {
             pub const ALL: &'static [Self] = &[Self::Source,Self::Position,Self::Value,Self::Vector,Self::Slider,Self::Color,$(Self::$reader),+,$(Self::$op),+];
 
             pub fn portrait_only(self)->bool {
-                matches!(self,Self::Position $(| Self::$reader)+)
+                matches!(self,Self::Position | Self::Offset $(| Self::$reader)+)
             }
 
             pub fn name(self) -> &'static str {
@@ -75,6 +75,7 @@ operators! {
         Slope "slope" "Surface normal from brightness differences. Multiply x and y to vary relief.",
         Coverage "coverage" "Selection, brush coverage and original opacity as three unit values.",
     }
+    Offset "offset" (delta) "Sample selected original RGB up to 64 pixels right and up per axis. Missing coverage keeps the current color."
     X "x" (input) "Extract red or x and repeat it.",
     Y "y" (input) "Extract green or y and repeat it.",
     Z "z" (input) "Extract blue or z and repeat it.",

@@ -97,6 +97,7 @@ pub struct Capabilities {
     pub field_v3: bool,
     pub outputs: bool,
     pub raster: bool,
+    pub offset_samples: bool,
     pub variations: bool,
     pub sliders: bool,
     pub colors: bool,
@@ -112,6 +113,7 @@ impl Capabilities {
         field_v3: true,
         outputs: true,
         raster: true,
+        offset_samples: true,
         variations: true,
         sliders: true,
         colors: true,
@@ -134,6 +136,7 @@ impl Capabilities {
             outputs: field.is_some_and(craft_field::Field::has_outputs),
             variations: recipe.is_some_and(|r| !r.variations.is_empty()),
             raster: field.is_some_and(craft_field::Field::uses_raster),
+            offset_samples: field.is_some_and(|f| f.version == 6),
             lut: recipe.is_some_and(|r| r.lut.is_some()),
             colors: recipe.is_some_and(|r| !r.colors.is_empty()),
             sliders: recipe.is_some_and(|r| !r.sliders.is_empty()),
@@ -159,6 +162,9 @@ impl Capabilities {
         }
         if required.raster && !self.raster {
             return Err("This adapter cannot supply selected raster inputs.".into());
+        }
+        if required.offset_samples && !self.offset_samples {
+            return Err("This adapter cannot sample offset colors from the selection.".into());
         }
         if required.outputs && !self.outputs {
             return Err("This adapter cannot apply multiple field outputs.".into());
@@ -307,6 +313,9 @@ impl Review {
         }
         let required = capabilities.negotiate(&import.package)?;
         let permission = match (wanted, required.field_v1) {
+            (Reference::Portrait, _) if required.offset_samples => {
+                "Sample original colors inside the selection up to 64 pixels away on each axis. Apply changes selected color under the brush mask and preserves opacity."
+            }
             (Reference::Portrait, _) if required.raster => {
                 "Preview selected RGB, local pixel differences and coverage. Apply changes color inside the selection and brush mask. Opacity stays unchanged."
             }

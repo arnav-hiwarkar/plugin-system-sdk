@@ -63,9 +63,14 @@ pub enum Node {
     Detail,
     Slope,
     Coverage,
+    Offset(u8),
 }
 
 impl Node {
+    fn reads_raster(self) -> bool {
+        matches!(self, Self::Original | Self::Mean | Self::Detail | Self::Slope | Self::Coverage | Self::Offset(_))
+    }
+
     pub fn version(self) -> u16 {
         use Node::*;
         match self {
@@ -73,6 +78,7 @@ impl Node {
             Distance(..) | BoxDistance(..) | Segment(..) | Diffuse(..) | Reflect(..) | Spin(..) | Noise(_) => 3,
             Outputs(..) => 4,
             Original | Mean | Detail | Slope | Coverage => 5,
+            Offset(_) => 6,
             _ => 1,
         }
     }
@@ -88,6 +94,7 @@ impl Node {
             Self::Segment(..) => 5,
             Self::Spin(..) => 6,
             Self::Noise(_) => 12,
+            Self::Offset(_) => 16,
             _ => 1,
         }
     }
@@ -96,9 +103,8 @@ impl Node {
         use Node::*;
         match self {
             Source | Position | Original | Mean | Detail | Slope | Coverage | Constant(_) => ([0; 3], 0),
-            Sqrt(a) | Abs(a) | Sin(a) | Normalize(a) | X(a) | Y(a) | Z(a) | Cos(a) | Floor(a) | Fract(a) | Length(a) | Hash(a) | Noise(a) => {
-                ([a, 0, 0], 1)
-            }
+            Sqrt(a) | Abs(a) | Sin(a) | Normalize(a) | X(a) | Y(a) | Z(a) | Cos(a) | Floor(a) | Fract(a) | Length(a) | Hash(a) | Noise(a)
+            | Offset(a) => ([a, 0, 0], 1),
             Add(a, b)
             | Div(a, b)
             | Sub(a, b)
@@ -147,7 +153,7 @@ pub struct Appearance {
 
 impl Field {
     pub fn uses_raster(&self) -> bool {
-        self.nodes.iter().any(|n| matches!(n, Node::Original | Node::Mean | Node::Detail | Node::Slope | Node::Coverage))
+        self.nodes.iter().any(|n| n.reads_raster())
     }
 
     pub fn has_outputs(&self) -> bool {
@@ -155,11 +161,14 @@ impl Field {
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
-        if !matches!(self.version, 1..=5) {
-            return Err("This host supports field versions 1 through 5.");
+        if !matches!(self.version, 1..=6) {
+            return Err("This host supports field versions 1 through 6.");
         }
         if !(1..=MAX_NODES).contains(&self.nodes.len()) {
             return Err("A field needs 1 to 32 nodes.");
+        }
+        if self.version == 6 && (!self.nodes.iter().any(|n| matches!(n, Node::Offset(_))) || self.has_outputs()) {
+            return Err("Field v6 requires a selected offset sample and one RGB output.");
         }
         if self.version == 5 && (!self.uses_raster() || self.has_outputs()) {
             return Err("Field v5 requires raster inputs and one RGB output.");
@@ -170,6 +179,7 @@ impl Field {
         for (slot, &node) in self.nodes.iter().enumerate() {
             if node.version() > self.version {
                 return Err(match node.version() {
+                    6 => "Offset samples require field version 6.",
                     5 => "Raster inputs require field version 5.",
                     4 => "Multiple outputs require field version 4.",
                     3 => "This operation requires field version 3.",
@@ -354,7 +364,6 @@ impl Kernel<'_> {
                 let node = self.nodes[index];
                 use Node::*;
                 let (inputs, outputs) = self.registers.split_at_mut(layout.slot(index as u8));
-                // The first span is always the widest. Invariant registers survive all later spans and rows.
                 let invariant = layout.varying & (1 << index) == 0;
                 let len = if invariant { 1 } else { src.len() };
                 let out = &mut outputs[0][..len];
@@ -370,6 +379,12 @@ impl Kernel<'_> {
                 match node {
                     Outputs(..) => return Err("Outputs must be terminal."),
                     Original | Mean | Detail | Slope | Coverage => raster.ok_or("Missing Portrait raster.")?.read(node, y, left, self.width, out)?,
+                    Offset(delta) => {
+                        let raster = raster.ok_or("Missing Portrait raster.")?;
+                        for (i, value) in out.iter_mut().enumerate() {
+                            *value = raster.offset(self.width, self.height, left + i, y, read(delta, i));
+                        }
+                    }
                     Source => out.copy_from_slice(src),
                     Position => map(out, |i| [((2 * (left + i) + 1) as f32 - self.width as f32) * self.scale, fy, 0.0]),
                     Constant(v) => out.fill(v),

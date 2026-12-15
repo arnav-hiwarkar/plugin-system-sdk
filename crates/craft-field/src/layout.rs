@@ -19,11 +19,7 @@ impl Layout {
                 continue;
             }
             let (args, len) = node.inputs();
-            // Track variation by logical index even when another node does the work.
-            // A rotation may depend on an aliased angle or axis.
-            if matches!(node, Node::Source | Node::Position | Node::Original | Node::Mean | Node::Detail | Node::Slope | Node::Coverage)
-                || args[..len].iter().any(|&r| plan.varying & (1 << r) != 0)
-            {
+            if matches!(node, Node::Source | Node::Position) || node.reads_raster() || args[..len].iter().any(|&r| plan.varying & (1 << r) != 0) {
                 plan.varying |= 1 << i;
             }
             let mut values = [0_u32; 3];
@@ -34,7 +30,6 @@ impl Layout {
                     *out = u32::from(plan.slots[usize::from(arg)]);
                 }
             }
-            // Same operator and ordered inputs. Never reorder floating-point expressions.
             let key = Some((std::mem::discriminant(&node), values));
             let keep = independent & (1 << i) != 0;
             let prior = if keep { None } else { keys[..plan.count].iter().position(|prior| *prior == key) };
