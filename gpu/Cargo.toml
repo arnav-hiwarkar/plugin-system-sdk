@@ -11,8 +11,12 @@ license = "MIT OR Apache-2.0"
 [lints.rust]
 unsafe_code = "forbid"
 
+[features]
+default = ["raster"]
+raster = ["dep:craft-plugin-lab"]
+
 [dependencies]
 craft-field = { path = "../crates/craft-field" }
-craft-plugin-lab = { path = "../crates/craft-plugin-lab", default-features = false, features = ["portrait"] }
+craft-plugin-lab = { path = "../crates/craft-plugin-lab", default-features = false, features = ["portrait"], optional = true }
 wgpu = { version = "30", default-features = false, features = ["std", "metal", "vulkan", "wgsl"] }
 pollster = "1"

@@ -1,12 +1,16 @@
 //! A native host backend for the kit's bounded pixel programs.
 mod optics;
+#[cfg(feature = "raster")]
 use craft_field::ComputePlan;
+#[cfg(feature = "raster")]
 use craft_plugin_lab::portrait::{PixelAccelerator, PixelInputs, PixelWorkspace};
 use pollster::block_on;
+#[cfg(feature = "raster")]
+use std::sync::atomic::AtomicUsize;
 use std::{
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, Ordering},
         mpsc,
     },
     time::{Duration, Instant},
@@ -18,26 +22,33 @@ struct Renderer {
     queue: Queue,
     pipelines: std::collections::VecDeque<(String, wgpu::ComputePipeline)>,
     busy: Arc<AtomicBool>,
+    #[cfg(feature = "raster")]
     identity: Arc<()>,
 }
 
+#[cfg(feature = "raster")]
 const MAX_RETAINED: usize = 48 * 1024 * 1024;
+#[cfg(feature = "raster")]
 static RETAINED: AtomicUsize = AtomicUsize::new(0);
 
+#[cfg(feature = "raster")]
 struct Reservation(usize);
 
+#[cfg(feature = "raster")]
 impl Reservation {
     fn claim(bytes: usize) -> Option<Self> {
         RETAINED.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| used.checked_add(bytes).filter(|&next| next <= MAX_RETAINED)).ok()?;
         Some(Self(bytes))
     }
 }
+#[cfg(feature = "raster")]
 impl Drop for Reservation {
     fn drop(&mut self) {
         RETAINED.fetch_sub(self.0, Ordering::Relaxed);
     }
 }
 
+#[cfg(feature = "raster")]
 struct Buffers {
     device: Arc<()>,
     source: wgpu::Buffer,
@@ -70,7 +81,14 @@ impl Renderer {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = block_on(instance.request_adapter(&Default::default())).ok()?;
         let (device, queue) = block_on(adapter.request_device(&Default::default())).ok()?;
-        Some(Self { device, queue, pipelines: Default::default(), busy: Arc::new(AtomicBool::new(false)), identity: Arc::new(()) })
+        Some(Self {
+            device,
+            queue,
+            pipelines: Default::default(),
+            busy: Arc::new(AtomicBool::new(false)),
+            #[cfg(feature = "raster")]
+            identity: Arc::new(()),
+        })
     }
 
     fn prepare(&mut self, shader: &str) -> Option<()> {
@@ -103,6 +121,7 @@ impl Renderer {
         Some(())
     }
 
+    #[cfg(feature = "raster")]
     fn upload(&self, bytes: usize, stop: &dyn Fn() -> bool, pixel: impl Fn(usize) -> [u8; 4]) -> Option<wgpu::Buffer> {
         let b =
             self.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: bytes as u64, usage: Usage::STORAGE, mapped_at_creation: true });
@@ -128,6 +147,7 @@ impl Renderer {
         Some(b)
     }
 
+    #[cfg(feature = "raster")]
     fn allocate(&self, plan: &ComputePlan, input: &PixelInputs<'_>, stop: &dyn Fn() -> bool) -> Option<Buffers> {
         let device = &self.device;
         let bytes = plan.byte_len();
@@ -202,6 +222,7 @@ impl Renderer {
         readback.unmap();
         output
     }
+    #[cfg(feature = "raster")]
     fn run(&self, plan: &ComputePlan, input: PixelInputs<'_>, cache: &mut Option<Buffers>, retain: bool, stop: &dyn Fn() -> bool) -> Option<Vec<u8>> {
         let (device, queue) = (&self.device, &self.queue);
         let (_, pipeline) = self.pipelines.front()?;
@@ -323,6 +344,7 @@ impl Renderer {
 /// One shared native device. A busy device or unavailable operation defers to the CPU.
 pub struct Gpu;
 
+#[cfg(feature = "raster")]
 impl PixelAccelerator for Gpu {
     fn optics(
         &self,
@@ -350,6 +372,7 @@ impl Gpu {
         craft_field::optics::Comparison::new(optics::dispatch)
     }
 
+    #[cfg(feature = "raster")]
     fn dispatch(plan: &ComputePlan, input: PixelInputs<'_>, cache: &mut Option<Buffers>, retain: bool, stop: &dyn Fn() -> bool) -> Option<Vec<u8>> {
         let n = plan.byte_len() / 4;
         if input.source.len() != n
