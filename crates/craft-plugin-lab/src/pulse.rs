@@ -1,4 +1,4 @@
-use craft_field::{Field, Node};
+use craft_field::{Appearance, Field, Node};
 
 pub const MAX_FRAMES: usize = 360;
 pub const MAX_SIDE: usize = 192;
@@ -83,9 +83,54 @@ pub struct Pulse {
     pub strength: f32,
 }
 
+/// Editable grading channels in native units. Saturation is a percentage, exposure is in stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Channel {
+    Exposure,
+    Temperature,
+    Tint,
+    Saturation,
+    Contrast,
+    Highlights,
+    Shadows,
+}
+
+impl Channel {
+    const COLOR: [Self; 6] = [Self::Temperature, Self::Tint, Self::Saturation, Self::Contrast, Self::Highlights, Self::Shadows];
+
+    pub fn neutral(self) -> f32 {
+        if self == Self::Saturation { 100.0 } else { 0.0 }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Exposure => "Exposure",
+            Self::Temperature => "Temperature",
+            Self::Tint => "Tint",
+            Self::Saturation => "Saturation",
+            Self::Contrast => "Contrast",
+            Self::Highlights => "Highlights",
+            Self::Shadows => "Shadows",
+        }
+    }
+}
+
 pub struct Curve {
     pub stops: Vec<f32>,
     pub boundaries: Vec<usize>,
+    color: Vec<f32>,
+}
+
+impl Curve {
+    /// Exposure first, followed by the six optional tracks. Each slice covers every frame.
+    pub fn tracks(&self) -> impl Iterator<Item = (Channel, &[f32])> {
+        std::iter::once((Channel::Exposure, self.stops.as_slice()))
+            .chain(Channel::COLOR.into_iter().zip(self.color.chunks_exact(self.stops.len().max(1))))
+    }
+
+    pub fn has_changes(&self) -> bool {
+        self.tracks().any(|(channel, values)| values.iter().any(|v| (v - channel.neutral()).abs() >= 0.0001))
+    }
 }
 
 impl Pulse {
@@ -132,6 +177,7 @@ impl Pulse {
             }
             start = end;
         }
+        let mut color = Vec::new();
         if let Some(field) = field {
             if field.nodes.contains(&Node::Position) {
                 return Err("Pulse takes brightness, correction size and time.");
@@ -143,7 +189,21 @@ impl Pulse {
                     [readings[i].exposure.exp2().clamp(0.0, 1.0), (v.abs() / self.max_stops).min(1.0), i as f32 / (readings.len() - 1) as f32]
                 })
                 .collect();
-            field.prepare(input.len(), 1)?.row(0, &mut input)?;
+            if field.has_outputs() {
+                let mut extra = vec![Appearance { tint: [0.5; 3], shape: [0.5; 3] }; input.len()];
+                field.series(&mut input, &mut extra)?;
+                color.reserve_exact(Channel::COLOR.len() * input.len());
+                for (c, channel) in Channel::COLOR.into_iter().enumerate() {
+                    let base = channel.neutral();
+                    for (primary, sample) in input.iter().zip(&extra) {
+                        let v = if c < 3 { sample.tint[c] } else { sample.shape[c - 3] };
+                        let delta = if primary[2] < 0.5 { 0.0 } else { (v - 0.5) * 200.0 * self.strength };
+                        color.push(base + delta);
+                    }
+                }
+            } else {
+                field.prepare(input.len(), 1)?.row(0, &mut input)?;
+            }
             for (delta, [lift, lower, gate]) in stops.iter_mut().zip(input) {
                 *delta *= if gate < 0.5 {
                     0.0
@@ -157,6 +217,6 @@ impl Pulse {
         for v in &mut stops {
             *v *= self.strength;
         }
-        Ok(Curve { stops, boundaries })
+        Ok(Curve { stops, boundaries, color })
     }
 }

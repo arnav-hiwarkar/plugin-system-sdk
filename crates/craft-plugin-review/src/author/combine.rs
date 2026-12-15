@@ -17,7 +17,7 @@ impl Combine {
     pub fn supports(self, target: Reference, donor: Reference) -> bool {
         use Reference::*;
         if self == Self::Appearance {
-            return target == donor && matches!(target, Formation | Beacon);
+            return target == donor && matches!(target, Formation | Beacon | Pulse);
         }
         let rgb = |op| matches!(op, Portrait | Grade | Mend);
         let motion = |op| matches!(op, Formation | Beacon | Drift);
@@ -64,26 +64,31 @@ fn normalized(blocks: &mut Vec<Block>, index: u8, bounds: &mut Option<[u8; 2]>) 
 }
 
 impl Draft {
-    /// Preserve the existing path and add a white tint and neutral shape controls.
+    /// Keep the primary output and append two neutral outputs for the selected adapter.
     pub fn with_appearance(&self) -> Result<Self, String> {
         let mut blocks = self.blocks()?;
-        let Some(path) = blocks.last() else { return Err("Start with a path program.".into()) };
+        let Some(path) = blocks.last() else { return Err("Start with a path or exposure program.".into()) };
         if path.op == Op::Outputs {
             return Err("This program already has appearance outputs.".into());
         }
         let shape = match self.settings.operation() {
             Reference::Formation => [1.0, 0.5, 0.5],
             Reference::Beacon => [1.0; 3],
-            _ => return Err("Appearance outputs require a Formation or Beacon path.".into()),
+            Reference::Pulse => [0.5; 3],
+            _ => return Err("Choose a Formation, Beacon or Pulse program.".into()),
         };
         let first = (blocks.len() - 1) as u8;
-        let mut color = Block::new("tint", Op::Value);
-        if blocks.iter().filter(|b| b.op == Op::Color).count() < 4 && blocks.iter().filter(|b| matches!(b.op, Op::Color | Op::Slider)).count() < 8 {
+        let pulse = self.settings.operation() == Reference::Pulse;
+        let mut color = Block::new(if pulse { "balance" } else { "tint" }, Op::Value);
+        if !pulse
+            && blocks.iter().filter(|b| b.op == Op::Color).count() < 4
+            && blocks.iter().filter(|b| matches!(b.op, Op::Color | Op::Slider)).count() < 8
+        {
             color.op = Op::Color;
             color.label = "Tint multiplier".into();
         }
-        color.value = [1.0; 3];
-        let mut style = Block::new("shape", Op::Vector);
+        color.value = if pulse { [0.5; 3] } else { [1.0; 3] };
+        let mut style = Block::new(if pulse { "tone" } else { "shape" }, Op::Vector);
         style.value = shape;
         let mut output = Block::new("result", Op::Outputs);
         output.inputs = [first, push(&mut blocks, color), push(&mut blocks, style)];

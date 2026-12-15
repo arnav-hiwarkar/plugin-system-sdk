@@ -188,10 +188,10 @@ impl Workspace {
                     changed = true;
                 } else if !multi
                     && end > 0
-                    && matches!(self.original.settings.operation(), Reference::Beacon | Reference::Formation)
+                    && matches!(self.original.settings.operation(), Reference::Beacon | Reference::Formation | Reference::Pulse)
                     && ui
                         .add_enabled(end + 3 <= Block::LIMIT, egui::Button::new("Add appearance"))
-                        .on_hover_text("Keep this path and add white tint and neutral shape outputs.")
+                        .on_hover_text("Keep the first output and add two neutral outputs.")
                         .on_disabled_hover_text("Free three blocks to add appearance.")
                         .clicked()
                 {
@@ -398,7 +398,7 @@ fn properties(ui: &mut Ui, prior: &[Block], b: &mut Block, target: Reference, la
         changed |= ui.add(egui::TextEdit::singleline(&mut b.name).char_limit(32).desired_width(140.0)).changed();
         egui::ComboBox::from_id_salt("operator").selected_text(b.op.name()).show_ui(ui, |ui| {
             for &op in Op::ALL {
-                if (op == Op::Outputs && (!last || !matches!(target, Reference::Beacon | Reference::Formation)))
+                if (op == Op::Outputs && (!last || !matches!(target, Reference::Beacon | Reference::Formation | Reference::Pulse)))
                     || (op == Op::Position && target != Reference::Portrait)
                     || (prior.is_empty() && !op.ports().is_empty())
                 {
@@ -432,11 +432,14 @@ fn properties(ui: &mut Ui, prior: &[Block], b: &mut Block, target: Reference, la
     if b.op == Op::Outputs {
         ui.weak(if target == Reference::Formation {
             "Shape = size fraction, pitch, roll. Aim the last two at 0.5 for no extra rotation."
+        } else if target == Reference::Pulse {
+            "Color = temperature, tint, saturation. Tone = contrast, highlights, shadows. Neutral is 0.5 in every channel."
         } else {
             "Shape = size, streak and ring fractions. Use 1 for the full setting."
         });
     }
-    for (i, label) in b.op.ports().iter().enumerate() {
+    let ports = if b.op == Op::Outputs && target == Reference::Pulse { &["weights", "color", "tone"][..] } else { b.op.ports() };
+    for (i, label) in ports.iter().enumerate() {
         let input = &mut b.inputs[i];
         let selected = prior.get(usize::from(*input)).map_or("Choose…", |p| p.name.as_str());
         ui.horizontal(|ui| {

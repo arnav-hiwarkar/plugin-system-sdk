@@ -14,7 +14,7 @@ const H: usize = 216;
 const WINDOWS: usize = 200;
 
 pub enum Output {
-    Exposure { values: Vec<f32>, stops: Vec<f32>, boundaries: Vec<usize> },
+    Exposure { values: Vec<f32>, curve: craft_plugin_lab::pulse::Curve },
     Scene(Vec<u8>),
     Picture { size: [usize; 2], before: Vec<u8>, after: Vec<u8>, caption: String },
     Shots { levels: Vec<[f32; 2]>, cuts: Vec<dialogue::Cut> },
@@ -173,7 +173,7 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
             levels.push(Reading::measure(8, 6, &pixels)?);
         }
         let curve = Pulse { radius, max_stops, cut, strength }.correct(&levels, recipe.field.as_ref())?;
-        return Ok(Output::Exposure { values, stops: curve.stops, boundaries: curve.boundaries });
+        return Ok(Output::Exposure { values, curve });
     }
     if let Settings::Formation(layout) = recipe.settings {
         let image = craft_plugin_lab::scene::formation::sample(&layout, recipe.field.as_ref(), view.orbit)?;

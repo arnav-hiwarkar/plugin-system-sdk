@@ -137,10 +137,16 @@ pub fn guide(ui: &mut Ui, operation: Reference) {
         "value · vector · color · slider · source · abs · sqrt · normalize · sin · add · sub · mul · div · min · max · step · dot · cross · mix",
     );
     ui.label("API 1.9 · x · y · z · join · length · cos · floor · fract · hash · rotate · smooth");
+    ui.label("API 1.13 · distance · box · segment · diffuse · reflect · spin · noise");
+    if operation == Reference::Pulse {
+        ui.label("API 1.15 · outputs weights color tone · color sets temperature, tint and saturation. Tone sets contrast, highlights and shadows. Neutral is 0.5.");
+    } else if matches!(operation, Reference::Beacon | Reference::Formation) {
+        ui.label("API 1.14 · outputs path tint shape · add appearance in Edit blocks.");
+    }
 }
 
 pub enum Display {
-    Exposure { values: Vec<f32>, stops: Vec<f32>, boundaries: Vec<usize> },
+    Exposure { values: Vec<f32>, curve: craft_plugin_lab::pulse::Curve },
     Scene(TextureHandle),
     Images { before: TextureHandle, after: TextureHandle, caption: String },
     Timeline { levels: Vec<[f32; 2]>, cuts: Vec<Cut> },
@@ -149,7 +155,7 @@ pub enum Display {
 impl Display {
     pub fn load(ctx: &egui::Context, output: Output) -> Self {
         match output {
-            Output::Exposure { values, stops, boundaries } => Self::Exposure { values, stops, boundaries },
+            Output::Exposure { values, curve } => Self::Exposure { values, curve },
             Output::Scene(bytes) => {
                 let image = egui::ColorImage::from_rgb([256, 256], &bytes);
                 Self::Scene(ctx.load_texture("Formation", image, egui::TextureOptions::LINEAR))
@@ -166,9 +172,11 @@ impl Display {
 
     pub fn show(&self, ui: &mut Ui, split: &mut f32) {
         match self {
-            Self::Exposure { values, stops, boundaries } => {
+            Self::Exposure { values, curve } => {
+                let stops = &curve.stops;
+                let boundaries = &curve.boundaries;
                 let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 200.0), egui::Sense::hover());
-                let x = |i: usize| area.left() + area.width() * i as f32 / 119.0;
+                let x = |i: usize| area.left() + area.width() * i as f32 / (values.len() - 1) as f32;
                 let point = |i: usize, delta: f32| pos2(x(i), area.top() + area.height() * ((-values[i] - delta - 1.0) / 6.0).clamp(0.0, 1.0));
                 let ink = ui.visuals().text_color();
                 for i in 1..values.len() {
@@ -181,6 +189,24 @@ impl Display {
                 }
                 ui.label("120 frames · two shots with a fade and flicker");
                 ui.small("Thin line shows measured light. Teal shows the correction. Vertical lines mark detected cuts.");
+                for (channel, track) in curve.tracks().skip(1) {
+                    ui.horizontal(|ui| {
+                        ui.add_sized([104.0, 32.0], egui::Label::new(channel.label()));
+                        let (rect, hover) = ui.allocate_exact_size(vec2(ui.available_width().max(1.0), 32.0), egui::Sense::hover());
+                        let y = rect.center().y;
+                        let step = rect.width() / track.len() as f32;
+                        ui.painter().hline(rect.x_range(), y, (1.0, ink.gamma_multiply(0.3)));
+                        let point = |i: usize| pos2(rect.left() + (i as f32 + 0.5) * step, y - (track[i] - channel.neutral()) * 0.15);
+                        for i in 1..track.len() {
+                            ui.painter().line_segment([point(i - 1), point(i)], (1.5, ink));
+                        }
+                        if let Some(pos) = hover.hover_pos() {
+                            let i = (((pos.x - rect.left()) / step) as usize).min(track.len() - 1);
+                            ui.painter().circle_filled(point(i), 3.0, ui.visuals().selection.stroke.color);
+                            hover.on_hover_text(format!("Frame {} · {} {:.2}", i + 1, channel.label(), track[i]));
+                        }
+                    });
+                }
             }
             Self::Scene(texture) => {
                 let side = ui.available_width().min(384.0);

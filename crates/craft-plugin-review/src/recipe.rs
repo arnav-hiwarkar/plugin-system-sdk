@@ -5,7 +5,7 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 14];
+pub const API: [u16; 2] = [1, 15];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
     Appearance, Field, FieldInfo, Node,
@@ -108,8 +108,13 @@ impl Recipe {
             return Err("Color grades require recipe API 1.4.".into());
         }
         if let Some(field) = &self.field {
-            if field.version == 4 && (minor < 14 || !matches!(self.settings, Settings::Formation(_) | Settings::Beacon { .. })) {
-                return Err("Multiple outputs require Formation or Beacon with recipe API 1.14.".into());
+            if field.version == 4 {
+                match self.settings {
+                    Settings::Pulse { .. } if minor >= 15 => {}
+                    Settings::Pulse { .. } => return Err("Pulse color outputs require recipe API 1.15.".into()),
+                    Settings::Beacon { .. } | Settings::Formation(_) if minor >= 14 => {}
+                    _ => return Err("Use multiple outputs with Formation or Beacon at API 1.14, or Pulse at API 1.15.".into()),
+                }
             }
             if field.version == 3 && minor < 13 {
                 return Err("Vector fields v3 require recipe API 1.13.".into());

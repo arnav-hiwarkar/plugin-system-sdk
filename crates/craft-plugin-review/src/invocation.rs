@@ -192,6 +192,9 @@ impl Offer {
                 let limit = info.max_samples.min(craft_brush_pack::MAX_MASK_PIXELS);
                 message.push_str(&format!(" · selection bounds up to {limit} pixels"));
             }
+            Settings::Pulse { .. } if info.version == 4 => {
+                message.push_str(" · exposure, temperature, tint, saturation, contrast, highlights and shadows")
+            }
             Settings::Formation(_) if info.version == 4 => message.push_str(" · position, tint, size, pitch and roll"),
             Settings::Beacon { .. } if info.version == 4 => message.push_str(" · 65 samples of position, intensity, tint, size, streak and ring"),
             Settings::Grade { .. } => message.push_str(" · 4913 RGB samples"),
@@ -286,6 +289,9 @@ impl Review {
         }
         let required = capabilities.negotiate(&import.package)?;
         let permission = match (wanted, required.field_v1) {
+            (Reference::Pulse, _) if required.outputs => {
+                "Measure up to 360 frames. Apply writes editable exposure, color and tone controls to one Color Grading effect on this clip. Audio stays unchanged."
+            }
             (Reference::Grade, _) if required.lut => {
                 "Preview the embedded 17³ RGB table and color adjustments. Apply changes color on this target only."
             }
