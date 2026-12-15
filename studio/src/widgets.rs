@@ -7,7 +7,7 @@ use craft_plugin_review::{
 };
 use eframe::egui::{self, Color32, Rect, TextureHandle, Ui, pos2, vec2};
 
-pub fn parameters(ui: &mut Ui, settings: &mut Settings) -> bool {
+pub fn parameters(ui: &mut Ui, settings: &mut Settings, inputs: Option<craft_plugin_review::recipe::FieldInfo>) -> bool {
     let mut changed = false;
     macro_rules! slider {
         ($name:literal,$value:expr,$range:expr) => {
@@ -73,9 +73,13 @@ pub fn parameters(ui: &mut Ui, settings: &mut Settings) -> bool {
             slider!("Ring", ring, 0.0..=1.0);
         }
         Settings::Portrait { radius, detail_gain, tone_gain } => {
-            slider!("Radius px", radius, 1..=8);
-            slider!("Detail", detail_gain, 0.0..=2.0);
-            slider!("Tone", tone_gain, 0.0..=2.0);
+            if inputs.is_none_or(|info| info.reads_source || info.reads_mean) {
+                slider!("Radius px", radius, 1..=8);
+            }
+            if inputs.is_none_or(|info| info.reads_source) {
+                slider!("Detail", detail_gain, 0.0..=2.0);
+                slider!("Tone", tone_gain, 0.0..=2.0);
+            }
         }
         Settings::Dialogue { hold_windows, confirm_windows, margin_db } => {
             slider!("Hold", &mut *hold_windows, 5..=100);
@@ -138,7 +142,9 @@ pub fn guide(ui: &mut Ui, operation: Reference) {
     );
     ui.label("API 1.9 · x · y · z · join · length · cos · floor · fract · hash · rotate · smooth");
     ui.label("API 1.13 · distance · box · segment · diffuse · reflect · spin · noise");
-    if operation == Reference::Pulse {
+    if operation == Reference::Portrait {
+        ui.label("API 1.16 · original · mean · detail · slope · coverage");
+    } else if operation == Reference::Pulse {
         ui.label("API 1.15 · outputs weights color tone · color sets temperature, tint and saturation. Tone sets contrast, highlights and shadows. Neutral is 0.5.");
     } else if matches!(operation, Reference::Beacon | Reference::Formation) {
         ui.label("API 1.14 · outputs path tint shape · add appearance in Edit blocks.");

@@ -5,10 +5,10 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 15];
+pub const API: [u16; 2] = [1, 16];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
-    Appearance, Field, FieldInfo, Node,
+    Appearance, Field, FieldInfo, Node, RasterRow,
     drift::Drift,
     formation::{Formation, Instance, Solid},
     grade::{Grade, Lut},
@@ -125,6 +125,9 @@ impl Recipe {
             let portrait = matches!(self.settings, Settings::Portrait { .. });
             if minor < 1 || (minor < 2 && (!portrait || field.nodes.iter().any(|n| matches!(n, Node::Div(..) | Node::Sin(_))))) {
                 return Err("Use API 1.1 for pixel fields, 1.2 for motion, microphone weighting, Div or Sin.".into());
+            }
+            if field.uses_raster() && (!portrait || minor < 16) {
+                return Err("Selected raster inputs require Portrait with recipe API 1.16.".into());
             }
             if !portrait && field.nodes.contains(&Node::Position) {
                 return Err("Position is available only for spatial pixel operations. Use Source in this adapter.".into());

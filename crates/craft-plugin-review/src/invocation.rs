@@ -96,6 +96,7 @@ pub struct Capabilities {
     pub field_v2: bool,
     pub field_v3: bool,
     pub outputs: bool,
+    pub raster: bool,
     pub sliders: bool,
     pub colors: bool,
     pub lut: bool,
@@ -109,6 +110,7 @@ impl Capabilities {
         field_v2: true,
         field_v3: true,
         outputs: true,
+        raster: true,
         sliders: true,
         colors: true,
         lut: true,
@@ -128,6 +130,7 @@ impl Capabilities {
             field_v2: field.is_some_and(|f| f.version >= 2),
             field_v3: field.is_some_and(|f| f.version >= 3),
             outputs: field.is_some_and(craft_field::Field::has_outputs),
+            raster: field.is_some_and(craft_field::Field::uses_raster),
             lut: recipe.is_some_and(|r| r.lut.is_some()),
             colors: recipe.is_some_and(|r| !r.colors.is_empty()),
             sliders: recipe.is_some_and(|r| !r.sliders.is_empty()),
@@ -142,6 +145,9 @@ impl Capabilities {
         }
         if required.field_v3 && !self.field_v3 {
             return Err("This adapter lacks vector fields v3 for geometry, lighting and noise.".into());
+        }
+        if required.raster && !self.raster {
+            return Err("This adapter cannot supply selected raster inputs.".into());
         }
         if required.outputs && !self.outputs {
             return Err("This adapter cannot apply multiple field outputs.".into());
@@ -289,6 +295,9 @@ impl Review {
         }
         let required = capabilities.negotiate(&import.package)?;
         let permission = match (wanted, required.field_v1) {
+            (Reference::Portrait, _) if required.raster => {
+                "Preview selected RGB, local pixel differences and coverage. Apply changes color inside the selection and brush mask. Opacity stays unchanged."
+            }
             (Reference::Pulse, _) if required.outputs => {
                 "Measure up to 360 frames. Apply writes editable exposure, color and tone controls to one Color Grading effect on this clip. Audio stays unchanged."
             }

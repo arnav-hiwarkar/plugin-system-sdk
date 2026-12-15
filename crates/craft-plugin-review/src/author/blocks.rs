@@ -2,18 +2,22 @@ use super::{Draft, Node};
 use crate::recipe::API;
 
 macro_rules! operators {
-    ($($op:ident $word:literal ($($arg:ident),+) $help:literal),+ $(,)?) => {
+    (raster { $($reader:ident $keyword:literal $info:literal),+ $(,)? } $($op:ident $word:literal ($($arg:ident),+) $help:literal),+ $(,)?) => {
         /// The author palette. Each operator has a fixed number of input ports.
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum Op { Source, Position, Value, Vector, Slider, Color, $($op),+ }
+        pub enum Op { Source, Position, Value, Vector, Slider, Color, $($reader),+, $($op),+ }
 
         impl Op {
-            pub const ALL: &'static [Self] = &[Self::Source,Self::Position,Self::Value,Self::Vector,Self::Slider,Self::Color,$(Self::$op),+];
+            pub const ALL: &'static [Self] = &[Self::Source,Self::Position,Self::Value,Self::Vector,Self::Slider,Self::Color,$(Self::$reader),+,$(Self::$op),+];
+
+            pub fn portrait_only(self)->bool {
+                matches!(self,Self::Position $(| Self::$reader)+)
+            }
 
             pub fn name(self) -> &'static str {
                 match self {
                     Self::Source => "source", Self::Position => "position", Self::Value => "value",
-                    Self::Vector => "vector", Self::Slider => "slider", Self::Color=>"color", $(Self::$op => $word),+
+                    Self::Vector => "vector", Self::Slider => "slider", Self::Color=>"color", $(Self::$reader=>$keyword,)+ $(Self::$op => $word),+
                 }
             }
 
@@ -25,19 +29,21 @@ macro_rules! operators {
                     Self::Vector => "Three numbers such as RGB or a point in space.",
                     Self::Color => "Expose a labeled RGB color picker in the editor.",
                     Self::Slider => "Expose a bounded number as a control in the editor.",
+                    $(Self::$reader=>$info,)+
                     $(Self::$op => $help),+
                 }
             }
 
             pub fn ports(self) -> &'static [&'static str] {
                 match self {
-                    Self::Source | Self::Position | Self::Value | Self::Vector | Self::Slider | Self::Color => &[],
+                    Self::Source | Self::Position | Self::Value | Self::Vector | Self::Slider | Self::Color $(| Self::$reader)+ => &[],
                     $(Self::$op => &[$(stringify!($arg)),+]),+
                 }
             }
 
             pub(super) fn parse(args: &[&str], get: impl Fn(&str) -> Result<u8,String>) -> Result<Node,String> {
                 match args {
+                    $([$keyword]=>Ok(Node::$reader),)+
                     $([$word,$($arg),+] => Ok(Node::$op($(get($arg)?),+)),)+
                     _ => Err(format!("Unknown operation or wrong number of arguments in {:?}.",args.join(" "))),
                 }
@@ -47,6 +53,7 @@ macro_rules! operators {
                 match node {
                     Node::Source => (Self::Source,[0.0;3]),
                     Node::Position => (Self::Position,[0.0;3]),
+                    $(Node::$reader => (Self::$reader,[0.0;3]),)+
                     Node::Constant([a,b,c]) if a==b && b==c => (Self::Value,[a;3]),
                     Node::Constant(v) => (Self::Vector,v),
                     $(Node::$op($($arg),+) => {
@@ -61,6 +68,13 @@ macro_rules! operators {
 }
 
 operators! {
+    raster {
+        Original "original" "Straight RGB from the selected layer before detail or tone adjustment.",
+        Mean "mean" "Local average RGB weighted by selection and opacity at the current radius.",
+        Detail "detail" "Signed difference between original RGB and the local average.",
+        Slope "slope" "Surface normal from brightness differences. Multiply x and y to vary relief.",
+        Coverage "coverage" "Selection, brush coverage and original opacity as three unit values.",
+    }
     X "x" (input) "Extract red or x and repeat it.",
     Y "y" (input) "Extract green or y and repeat it.",
     Z "z" (input) "Extract blue or z and repeat it.",

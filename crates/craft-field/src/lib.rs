@@ -1,10 +1,12 @@
 //! A finite vector expression over a single pixel and its position.
 //! Each instruction writes one register. Only earlier registers can be read.
-//! There are no calls, jumps, external resources or access to neighboring pixels.
+//! Programs have no loops, external resources or arbitrary pixel addressing.
 
 pub mod drift;
 pub mod formation;
 mod geometry;
+mod raster;
+pub use raster::RasterRow;
 pub mod grade;
 
 use serde::{Deserialize, Serialize};
@@ -55,6 +57,11 @@ pub enum Node {
     Spin(u8, u8, u8),
     Noise(u8),
     Outputs(u8, u8, u8),
+    Original,
+    Mean,
+    Detail,
+    Slope,
+    Coverage,
 }
 
 impl Node {
@@ -64,6 +71,7 @@ impl Node {
             X(_) | Y(_) | Z(_) | Join(..) | Cos(_) | Floor(_) | Fract(_) | Length(_) | Smooth(..) | Rotate(..) | Hash(_) => 2,
             Distance(..) | BoxDistance(..) | Segment(..) | Diffuse(..) | Reflect(..) | Spin(..) | Noise(_) => 3,
             Outputs(..) => 4,
+            Original | Mean | Detail | Slope | Coverage => 5,
             _ => 1,
         }
     }
@@ -71,7 +79,9 @@ impl Node {
     /// Admission units per sample. Pre-v3 instructions keep their original cost.
     pub fn cost(self) -> usize {
         match self {
-            Self::Distance(..) => 2,
+            Self::Distance(..) | Self::Coverage => 2,
+            Self::Mean | Self::Detail => 5,
+            Self::Slope => 9,
             Self::Reflect(..) => 3,
             Self::BoxDistance(..) | Self::Diffuse(..) => 4,
             Self::Segment(..) => 5,
@@ -84,7 +94,7 @@ impl Node {
     fn inputs(self) -> ([u8; 3], usize) {
         use Node::*;
         match self {
-            Source | Position | Constant(_) => ([0; 3], 0),
+            Source | Position | Original | Mean | Detail | Slope | Coverage | Constant(_) => ([0; 3], 0),
             Sqrt(a) | Abs(a) | Sin(a) | Normalize(a) | X(a) | Y(a) | Z(a) | Cos(a) | Floor(a) | Fract(a) | Length(a) | Hash(a) | Noise(a) => {
                 ([a, 0, 0], 1)
             }
@@ -122,6 +132,9 @@ pub struct FieldInfo {
     pub nodes: usize,
     pub work_per_sample: usize,
     pub max_samples: usize,
+    pub reads_source: bool,
+    pub reads_mean: bool,
+    live: u32,
 }
 
 /// Two extra normalized vectors per sample. Each adapter defines the three shape channels.
@@ -132,16 +145,23 @@ pub struct Appearance {
 }
 
 impl Field {
+    pub fn uses_raster(&self) -> bool {
+        self.nodes.iter().any(|n| matches!(n, Node::Original | Node::Mean | Node::Detail | Node::Slope | Node::Coverage))
+    }
+
     pub fn has_outputs(&self) -> bool {
         matches!(self.nodes.last(), Some(Node::Outputs(..)))
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
-        if !matches!(self.version, 1..=4) {
-            return Err("This host supports field versions 1 through 4.");
+        if !matches!(self.version, 1..=5) {
+            return Err("This host supports field versions 1 through 5.");
         }
         if !(1..=MAX_NODES).contains(&self.nodes.len()) {
             return Err("A field needs 1 to 32 nodes.");
+        }
+        if self.version == 5 && (!self.uses_raster() || self.has_outputs()) {
+            return Err("Field v5 requires raster inputs and one RGB output.");
         }
         if self.version == 4 && !self.has_outputs() {
             return Err("Field v4 must end with outputs path tint shape.");
@@ -149,6 +169,7 @@ impl Field {
         for (slot, &node) in self.nodes.iter().enumerate() {
             if node.version() > self.version {
                 return Err(match node.version() {
+                    5 => "Raster inputs require field version 5.",
                     4 => "Multiple outputs require field version 4.",
                     3 => "This operation requires field version 3.",
                     _ => "This operation requires field version 2.",
@@ -169,22 +190,61 @@ impl Field {
     pub fn info(&self) -> Result<FieldInfo, &'static str> {
         self.validate()?;
         let work_per_sample = self.nodes.iter().map(|node| node.cost()).sum::<usize>();
-        Ok(FieldInfo { version: self.version, nodes: self.nodes.len(), work_per_sample, max_samples: (MAX_WORK / work_per_sample).min(8192 * 8192) })
+        let mut live = 1u32 << (self.nodes.len() - 1);
+        let mut reads_source = false;
+        let mut reads_mean = false;
+        for (i, &node) in self.nodes.iter().enumerate().rev() {
+            if live & (1u32 << i) == 0 {
+                continue;
+            }
+            reads_source |= node == Node::Source;
+            reads_mean |= matches!(node, Node::Mean | Node::Detail);
+            if matches!(node, Node::Outputs(..)) {
+                live &= !(1u32 << i);
+            }
+            let (inputs, n) = node.inputs();
+            for &slot in &inputs[..n] {
+                live |= 1u32 << slot;
+            }
+        }
+        Ok(FieldInfo {
+            live,
+            reads_source,
+            reads_mean,
+            version: self.version,
+            nodes: self.nodes.len(),
+            work_per_sample,
+            max_samples: (MAX_WORK / work_per_sample).min(8192 * 8192),
+        })
     }
 
     /// Check the complete pixel and operation budget before reading source content.
     pub fn admit(&self, width: usize, height: usize) -> Result<(), &'static str> {
+        self.admitted(width, height).map(drop)
+    }
+
+    fn admitted(&self, width: usize, height: usize) -> Result<FieldInfo, &'static str> {
         let budget = self.info()?;
         if !(1..=8192).contains(&width) || !(1..=8192).contains(&height) || width * height > budget.max_samples {
             return Err("Field exceeds the pixel or operation limit. Choose a smaller area.");
         }
-        Ok(())
+        Ok(budget)
     }
 
     /// Scratch is at most 24 KiB, reused across spans.
     pub fn prepare(&self, width: usize, height: usize) -> Result<Kernel<'_>, &'static str> {
         if self.has_outputs() {
             return Err("Choose an adapter that accepts path, tint and shape.");
+        }
+        if self.uses_raster() {
+            return Err("Use a Portrait kernel with a selected raster.");
+        }
+        self.kernel(width, height)
+    }
+
+    pub fn prepare_portrait(&self, width: usize, height: usize) -> Result<Kernel<'_>, &'static str> {
+        if self.has_outputs() {
+            return Err("Portrait requires one RGB output.");
         }
         self.kernel(width, height)
     }
@@ -194,32 +254,26 @@ impl Field {
         if path.len() != appearance.len() || !self.has_outputs() || self.nodes.contains(&Node::Position) {
             return Err("Use a non-spatial outputs program with equally sized path and appearance buffers.");
         }
-        self.kernel(path.len(), 1)?.evaluate(0, path, Some(appearance))
+        self.kernel(path.len(), 1)?.evaluate(0, path, Some(appearance), None)
     }
 
     fn kernel(&self, width: usize, height: usize) -> Result<Kernel<'_>, &'static str> {
-        self.admit(width, height)?;
-        let last = self.nodes.len() - 1;
-        let (mut live, registers) = match self.nodes[last] {
-            Node::Outputs(a, b, c) => ((1_u32 << a) | (1_u32 << b) | (1_u32 << c), last),
-            _ => (1_u32 << last, self.nodes.len()),
-        };
+        let info = self.admitted(width, height)?;
+        let live = info.live;
+        let registers = self.nodes.len() - usize::from(self.has_outputs());
         let mut dynamic = 0_u32;
         for (i, &node) in self.nodes.iter().enumerate() {
             let (args, n) = node.inputs();
-            if matches!(node, Node::Source | Node::Position) || args[..n].iter().any(|&r| dynamic & (1_u32 << r) != 0) {
+            if matches!(node, Node::Source | Node::Position | Node::Original | Node::Mean | Node::Detail | Node::Slope | Node::Coverage)
+                || args[..n].iter().any(|&r| dynamic & (1_u32 << r) != 0)
+            {
                 dynamic |= 1_u32 << i;
             }
         }
-        for (i, &node) in self.nodes.iter().enumerate().rev() {
-            if live & (1_u32 << i) != 0 {
-                let (args, n) = node.inputs();
-                for &r in &args[..n] {
-                    live |= 1_u32 << r;
-                }
-            }
-        }
         Ok(Kernel {
+            needs_source: info.reads_source,
+            needs_mean: info.reads_mean,
+            raster: self.uses_raster(),
             active: live,
             repeating: live & dynamic,
             nodes: &self.nodes,
@@ -233,6 +287,9 @@ impl Field {
 
 /// Prepared for one image extent. Evaluate complete rows into private normalized RGB.
 pub struct Kernel<'a> {
+    raster: bool,
+    needs_mean: bool,
+    needs_source: bool,
     active: u32,
     repeating: u32,
     nodes: &'a [Node],
@@ -263,10 +320,34 @@ fn map(out: &mut [Vector], f: impl Fn(usize) -> Vector) {
 impl Kernel<'_> {
     /// The caller supplies a private row. Reject invalid input before modifying it.
     pub fn row(&mut self, y: usize, pixels: &mut [Vector]) -> Result<(), &'static str> {
-        self.evaluate(y, pixels, None)
+        if self.raster {
+            return Err("Provide the selected raster and coverage.");
+        }
+        self.evaluate(y, pixels, None, None)
     }
 
-    fn evaluate(&mut self, y: usize, pixels: &mut [Vector], mut appearance: Option<&mut [Appearance]>) -> Result<(), &'static str> {
+    pub fn needs_source(&self) -> bool {
+        self.needs_source
+    }
+
+    pub fn needs_mean(&self) -> bool {
+        self.needs_mean
+    }
+
+    pub fn portrait_row(&mut self, y: usize, pixels: &mut [Vector], inputs: RasterRow<'_>) -> Result<(), &'static str> {
+        if !inputs.valid(self.width, self.height, self.needs_mean) {
+            return Err("Selection, mean and brush inputs must match the raster.");
+        }
+        self.evaluate(y, pixels, None, Some(inputs))
+    }
+
+    fn evaluate(
+        &mut self,
+        y: usize,
+        pixels: &mut [Vector],
+        mut appearance: Option<&mut [Appearance]>,
+        raster: Option<RasterRow<'_>>,
+    ) -> Result<(), &'static str> {
         if y >= self.height || pixels.len() != self.width || pixels.as_flattened().iter().any(|v| !(0.0..=1.0).contains(v)) {
             return Err("Expected one full row of normalized RGB.");
         }
@@ -293,6 +374,7 @@ impl Kernel<'_> {
                 }
                 match node {
                     Outputs(..) => return Err("Outputs must be terminal."),
+                    Original | Mean | Detail | Slope | Coverage => raster.ok_or("Missing Portrait raster.")?.read(node, y, left, self.width, out)?,
                     Source => out.copy_from_slice(src),
                     Position => map(out, |i| [((2 * (left + i) + 1) as f32 - self.width as f32) * self.scale, fy, 0.0]),
                     Constant(v) => out.fill(v),

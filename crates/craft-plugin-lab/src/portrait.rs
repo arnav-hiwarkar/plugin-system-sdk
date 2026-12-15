@@ -116,6 +116,7 @@ pub struct Selection {
 
 #[derive(Default)]
 struct LowBand {
+    selected_only: bool,
     radius: usize,
     pixels: Vec<[u8; 3]>,
 }
@@ -167,6 +168,9 @@ impl Pass {
             return Err("Use a radius of 1–8 pixels and gains of 0–200%.");
         }
         if let Some(field) = &self.field {
+            if field.has_outputs() {
+                return Err("Portrait requires a single RGB result.");
+            }
             field.admit(width, height)?;
         }
         Ok(())
@@ -225,7 +229,17 @@ impl Pass {
         if cancelled() {
             return Err("Preview cancelled.");
         }
-        let mut kernel = self.field.as_ref().map(|f| f.prepare(width, height)).transpose()?;
+        let mut kernel = self.field.as_ref().map(|f| f.prepare_portrait(width, height)).transpose()?;
+        let source_needed = kernel.as_ref().is_none_or(|k| k.needs_source());
+        let low_needed = (self.detail_gain != self.tone_gain && source_needed) || kernel.as_ref().is_some_and(|k| k.needs_mean());
+        let selected_only = self.field.as_ref().is_some_and(craft_field::Field::uses_raster);
+        let read = |i: usize| {
+            let mut p = source[i];
+            if selected_only {
+                p[3] = ((u16::from(p[3]) * u16::from(mask[i]) + 127) / 255) as u8;
+            }
+            p
+        };
         let step = width.max(height).div_ceil(384);
         let size = [width.div_ceil(step), height.div_ceil(step)];
         let mut thumbnail = Vec::with_capacity(size[0] * size[1] * 4);
@@ -242,15 +256,21 @@ impl Pass {
             let input = &source[start..start + width];
             let coverage = &mask[start..start + width];
             let brush = paint.map(|m| &m.data()[start..start + width]);
-            for (x, (dst, original)) in row.iter_mut().zip(input).enumerate() {
-                *dst = std::array::from_fn(|c| {
-                    let value = f32::from(original[c]);
-                    let mean = if low.is_empty() { value } else { f32::from(low[x][c]) };
-                    ((mean * self.tone_gain + (value - mean) * self.detail_gain) / 255.0).clamp(0.0, 1.0)
-                });
+            if source_needed {
+                for (x, (dst, original)) in row.iter_mut().zip(input).enumerate() {
+                    *dst = std::array::from_fn(|c| {
+                        let value = f32::from(original[c]);
+                        let mean = if low.is_empty() { value } else { f32::from(low[x][c]) };
+                        ((mean * self.tone_gain + (value - mean) * self.detail_gain) / 255.0).clamp(0.0, 1.0)
+                    });
+                }
             }
             if let Some(k) = &mut kernel {
-                k.row(y, &mut row)?;
+                if selected_only {
+                    k.portrait_row(y, &mut row, craft_field::RasterRow { source, selection: mask, mean: low, brush })?;
+                } else {
+                    k.row(y, &mut row)?;
+                }
             }
             for (x, (&[r, g, b, a], &m)) in input.iter().zip(coverage).enumerate() {
                 let original = [r, g, b];
@@ -285,37 +305,32 @@ impl Pass {
             }
             Ok(())
         };
-        if self.detail_gain == self.tone_gain {
+        if !low_needed {
             for y in 0..height {
                 emit(y, &[])?;
             }
         } else if let Some(cache) = cache {
-            if cache.radius == self.radius && cache.pixels.len() == source.len() {
+            if cache.radius == self.radius && cache.selected_only == selected_only && cache.pixels.len() == source.len() {
                 for (y, low) in cache.pixels.chunks_exact(width).enumerate() {
                     emit(y, low)?;
                 }
             } else {
                 cache.radius = 0;
+                cache.selected_only = selected_only;
                 cache.pixels.clear();
                 if cache.pixels.try_reserve_exact(source.len()).is_ok() {
-                    bands(
-                        width,
-                        height,
-                        self.radius,
-                        |i| source[i],
-                        |y, low| {
-                            emit(y, low)?;
-                            cache.pixels.extend_from_slice(low);
-                            Ok::<(), &'static str>(())
-                        },
-                    )?;
+                    bands(width, height, self.radius, read, |y, low| {
+                        emit(y, low)?;
+                        cache.pixels.extend_from_slice(low);
+                        Ok::<(), &'static str>(())
+                    })?;
                     cache.radius = self.radius;
                 } else {
-                    bands(width, height, self.radius, |i| source[i], emit)?;
+                    bands(width, height, self.radius, read, emit)?;
                 }
             }
         } else {
-            bands(width, height, self.radius, |i| source[i], emit)?;
+            bands(width, height, self.radius, read, emit)?;
         }
         if touched == 0 {
             return Err("The mask covers no visible pixels.");

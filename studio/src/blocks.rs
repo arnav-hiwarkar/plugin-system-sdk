@@ -240,7 +240,7 @@ impl Workspace {
                     .filter_map(|t| {
                         let blocks = t.create("studio.example.source").and_then(|draft| draft.blocks()).ok()?;
                         let multi = blocks.last()?.op == Op::Outputs;
-                        if (multi && target != t.operation) || (target != Reference::Portrait && blocks.iter().any(|b| b.op == Op::Position)) {
+                        if (multi && target != t.operation) || (target != Reference::Portrait && blocks.iter().any(|b| b.op.portrait_only())) {
                             return None;
                         }
                         Some((t, multi))
@@ -399,7 +399,7 @@ fn properties(ui: &mut Ui, prior: &[Block], b: &mut Block, target: Reference, la
         egui::ComboBox::from_id_salt("operator").selected_text(b.op.name()).show_ui(ui, |ui| {
             for &op in Op::ALL {
                 if (op == Op::Outputs && (!last || !matches!(target, Reference::Beacon | Reference::Formation | Reference::Pulse)))
-                    || (op == Op::Position && target != Reference::Portrait)
+                    || (op.portrait_only() && target != Reference::Portrait)
                     || (prior.is_empty() && !op.ports().is_empty())
                 {
                     continue;
