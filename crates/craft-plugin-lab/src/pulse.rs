@@ -30,20 +30,70 @@ impl Reading {
         if !(COLUMNS..=MAX_SIDE).contains(&width) || !(ROWS..=MAX_SIDE).contains(&height) || rgba.len() != width * height * 4 {
             return Err("Meter one scaled linear image of 8×6 to 192×192 pixels.");
         }
+        let rows = rgba.chunks_exact(4 * width).map(|row| row.chunks_exact(4).map(|p| [p[0], p[1], p[2], p[3]]));
+        Self::accumulate::<SIGNALS, true>(width, height, rows, || false)
+    }
+
+    /// Analyze a straight 8-bit gray, gray-alpha, RGB or RGBA still without a full linear copy.
+    /// The caller supplies tightly packed rows in display orientation and an sRGB transfer curve.
+    pub fn measure_srgb8_until(
+        width: usize,
+        height: usize,
+        channels: usize,
+        bytes: &[u8],
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Self, &'static str> {
+        if !(COLUMNS..=8192).contains(&width)
+            || !(ROWS..=8192).contains(&height)
+            || width * height > 16 * 1024 * 1024
+            || !(1..=4).contains(&channels)
+            || bytes.len() != width * height * channels
+        {
+            return Err("Use contiguous 8-bit gray or RGB samples, at least 8×6 and at most 16 Mi pixels.");
+        }
+        static LINEAR: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+        let table = LINEAR.get_or_init(|| {
+            std::array::from_fn(|i| {
+                let c = i as f32 / 255.0;
+                if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+            })
+        });
+        let decode = |p: &[u8]| {
+            let a = if channels == 2 || channels == 4 { f32::from(p[channels - 1]) / 255.0 } else { 1.0 };
+            let r = table[usize::from(p[0])] * a;
+            if channels < 3 { [r, r, r, a] } else { [r, table[usize::from(p[1])] * a, table[usize::from(p[2])] * a, a] }
+        };
+        let rows = bytes.chunks_exact(channels * width).map(|row| row.chunks_exact(channels).map(decode));
+        Self::accumulate::<true, false>(width, height, rows, cancelled)
+    }
+
+    fn accumulate<const SIGNALS: bool, const CHECK: bool>(
+        width: usize,
+        height: usize,
+        rows: impl Iterator<Item = impl Iterator<Item = [f32; 4]>>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Self, &'static str> {
         let mut luma = [0.0f64; CELLS];
         let mut weights = [0.0f64; CELLS];
         let mut rgb = [0.0f64; 3];
-        for (y, row) in rgba.chunks_exact(4 * width).enumerate() {
-            let start = y * ROWS / height * COLUMNS;
-            for (x, pixel) in row.chunks_exact(4).enumerate() {
-                if !pixel.iter().all(|v| v.is_finite()) || !(0.0..=1.0).contains(&pixel[3]) {
+        for (y, row) in rows.enumerate() {
+            if cancelled() {
+                return Err("Measurement cancelled.");
+            }
+            let mut cell = y * ROWS / height * COLUMNS;
+            let mut boundary = width;
+            for (x, pixel) in row.enumerate() {
+                if x * COLUMNS >= boundary {
+                    cell += 1;
+                    boundary += width;
+                }
+                if CHECK && (!pixel.iter().all(|v| v.is_finite()) || !(0.0..=1.0).contains(&pixel[3])) {
                     return Err("Cannot meter non-finite color or invalid opacity.");
                 }
                 let alpha = f64::from(pixel[3]);
                 if alpha < 0.05 {
                     continue;
                 }
-                let cell = start + x * COLUMNS / width;
                 let y = 0.2126 * f64::from(pixel[0]) + 0.7152 * f64::from(pixel[1]) + 0.0722 * f64::from(pixel[2]);
                 luma[cell] += y.clamp(0.0, alpha);
                 weights[cell] += alpha;
