@@ -20,7 +20,6 @@ impl RasterRow<'_> {
 
     pub(super) fn read(&self, node: Node, y: usize, left: usize, width: usize, out: &mut [Vector]) -> Result<(), &'static str> {
         let start = y * width + left;
-        const SCALE: f32 = 1.0 / 255.0;
         match node {
             Node::Original => {
                 for (pixel, &[r, g, b, _]) in out.iter_mut().zip(&self.source[start..]) {
@@ -29,24 +28,24 @@ impl RasterRow<'_> {
             }
             Node::Mean => {
                 for (pixel, rgb) in out.iter_mut().zip(&self.mean[left..]) {
-                    *pixel = rgb.map(|v| f32::from(v) * SCALE);
+                    *pixel = rgb.map(|v| f32::from(v) / 255.0);
                 }
             }
             Node::Detail => {
                 for (i, pixel) in out.iter_mut().enumerate() {
                     let p = self.source[start + i];
                     let avg = self.mean[left + i];
-                    *pixel = std::array::from_fn(|c| (f32::from(p[c]) - f32::from(avg[c])) * SCALE);
+                    *pixel = std::array::from_fn(|c| (f32::from(p[c]) - f32::from(avg[c])) / 255.0);
                 }
             }
             Node::Coverage => {
                 for (i, pixel) in out.iter_mut().enumerate() {
                     *pixel =
-                        [self.selection[start + i], self.brush.map_or(255, |r| r[left + i]), self.source[start + i][3]].map(|v| f32::from(v) * SCALE);
+                        [self.selection[start + i], self.brush.map_or(255, |r| r[left + i]), self.source[start + i][3]].map(|v| f32::from(v) / 255.0);
                 }
             }
             Node::Slope => {
-                let luma = |p: [u8; 4]| (0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])) * SCALE;
+                let luma = |p: [u8; 4]| (0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2])) / 255.0;
                 for (i, pixel) in out.iter_mut().enumerate() {
                     let index = start + i;
                     let x = left + i;
@@ -105,14 +104,13 @@ impl RasterRow<'_> {
                 }
             }
         }
-        value.map(|v| (v * (1.0 / 255.0)).clamp(0.0, 1.0))
+        value.map(|v| (v / 255.0).clamp(0.0, 1.0))
     }
 }
 
 impl RasterRow<'_> {
     /// A transparent donor leaves the target color intact. The final mask is applied once by the adapter.
     pub(super) fn reference(&self, layer: &[[u8; 4]], node: Node, start: usize, out: &mut [Vector]) {
-        const UNIT: f32 = 1.0 / 255.0;
         for (i, value) in out.iter_mut().enumerate() {
             let j = start + i;
             let target = self.source[j];
@@ -121,15 +119,19 @@ impl RasterRow<'_> {
                 continue;
             }
             let donor = layer[j];
-            let a = f32::from(donor[3]) * UNIT;
+            let a = f32::from(donor[3]) / 255.0;
             if matches!(node, Node::RefAlpha | Node::SecondAlpha) {
                 *value = [a; 3];
             } else if donor[3] == 0 {
-                *value = std::array::from_fn(|c| f32::from(target[c]) * UNIT);
+                *value = std::array::from_fn(|c| f32::from(target[c]) / 255.0);
             } else {
                 *value = std::array::from_fn(|c| {
-                    let base = f32::from(target[c]);
-                    (base + (f32::from(donor[c]) - base) * a) * UNIT
+                    let next = f32::from(donor[c]) / 255.0;
+                    if donor[3] == 255 {
+                        return next;
+                    }
+                    let base = f32::from(target[c]) / 255.0;
+                    base + (next - base) * a
                 });
             }
         }

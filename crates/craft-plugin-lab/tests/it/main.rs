@@ -149,3 +149,28 @@ fn one_pressure_pack_controls_portrait_detail_and_tracked_light() {
         }
     }
 }
+
+#[test]
+fn portrait_equal_inputs_agree_at_step_edges_and_omit_unselected_thumbnail_pixels() {
+    use craft_field::{Field, Node::*};
+    use craft_plugin_lab::portrait::{Pass, Selection};
+    let input = vec![[3, 3, 3, 255], [55, 24, 18, 255], [73, 73, 73, 255], [7, 7, 7, 255]];
+    for node in [Source, Reference, SecondReference] {
+        let mut held = Selection::from_rgba8(2, input.clone(), vec![255, 0, 255, 255]).unwrap();
+        let mut nodes = vec![Original];
+        if node != Source {
+            nodes.push(Reference);
+            held = held.with_reference(input.clone()).unwrap();
+        }
+        if node == SecondReference {
+            held = held.with_second_reference(input.iter().map(|&[r, g, b, _]| [r, g, b, 91]).collect()).unwrap();
+        }
+        let i = nodes.len() as u8;
+        nodes.extend([node, Step(i, 0), Step(0, i), Min(i + 1, i + 2)]);
+        let pass = Pass { radius: 1, tone_gain: 1.0, detail_gain: 1.0, field: Some(Field { version: 12, nodes }) };
+        let out = held.render(&pass, None, None, || false).unwrap();
+        assert_eq!(out.rgb, [[255; 3], [55, 24, 18], [255; 3], [255; 3]]);
+        assert_eq!(&out.before[4..8], &[0; 4]);
+        assert_eq!(&out.thumbnail[4..8], &[0; 4]);
+    }
+}

@@ -457,9 +457,14 @@ impl Pass {
                 }
                 rgb.push(pixel);
                 if y.is_multiple_of(step) && x.is_multiple_of(step) {
-                    before.extend_from_slice(&[r, g, b, a]);
-                    thumbnail.extend_from_slice(&pixel);
-                    thumbnail.push(a);
+                    if coverage[x] == 0 || a == 0 {
+                        before.extend_from_slice(&[0; 4]);
+                        thumbnail.extend_from_slice(&[0; 4]);
+                    } else {
+                        before.extend_from_slice(&[r, g, b, a]);
+                        thumbnail.extend_from_slice(&pixel);
+                        thumbnail.push(a);
+                    }
                 }
             }
             spans.push(span);

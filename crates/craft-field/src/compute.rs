@@ -65,7 +65,7 @@ fn shade(@builtin(global_invocation_id) id: vec3u) {
     let dims = params.dims.xy;
     if (any(id.xy >= dims)) { return; }
     let i = id.y*dims.x + id.x;
-    let original = unpack4x8unorm(src[i]);
+    let original = rgba(src[i]);
     let selection = weights[i] & 255u;
     let brush = (weights[i] >> 8u) & 255u;
     let mask = (selection*brush + 127u) / 255u;
@@ -75,10 +75,10 @@ fn shade(@builtin(global_invocation_id) id: vec3u) {
 "#,
         );
         if reference {
-            source.push_str("    let other = unpack4x8unorm(layer[i]);\n");
+            source.push_str("    let other = rgba(layer[i]);\n");
         }
         if second_reference {
-            source.push_str("    let other2 = unpack4x8unorm(layer2[i]);\n");
+            source.push_str("    let other2 = rgba(layer2[i]);\n");
         }
         let size = [width as u32, height as u32];
         let mut uniforms = [0; 16 * (MAX_NODES + 1)];
@@ -94,8 +94,8 @@ fn shade(@builtin(global_invocation_id) id: vec3u) {
                 Coverage => "vec3f(f32(selection)/255.0,f32(brush)/255.0,original.a)".into(),
                 Offset(a) => format!("displace(vec2i(id.xy),original.rgb,v{a}.xy)"),
                 Slope => "gradient(vec2i(id.xy),original.rgb)".into(),
-                Reference => "mix(original.rgb,other.rgb,vec3f(other.a))".into(),
-                SecondReference => "mix(original.rgb,other2.rgb,vec3f(other2.a))".into(),
+                Reference => "over(original.rgb,other)".into(),
+                SecondReference => "over(original.rgb,other2)".into(),
                 SecondAlpha => "vec3f(other2.a)".into(),
                 RefAlpha => "vec3f(other.a)".into(),
                 Position => "vec3f((2.0*center-size)*vec2f(1.0,-1.0)/min(size.x,size.y),0.0)".into(),
@@ -151,7 +151,7 @@ fn shade(@builtin(global_invocation_id) id: vec3u) {
         }
         writeln!(
             &mut source,
-            "    dst[i] = pack4x8unorm(vec4f(original.rgb+(saturate(v{})-original.rgb)*(f32(mask)/255.0),original.a));\n}}",
+            "    let bytes = vec3f(vec3u(src[i],src[i]>>8u,src[i]>>16u) & vec3u(255u));\n    let rgb = vec3u(floor(clamp(bytes + (saturate(v{})*255.0-bytes)*(f32(mask)/255.0),vec3f(0.0),vec3f(255.0))+vec3f(0.5)));\n    dst[i] = rgb.r | (rgb.g<<8u) | (rgb.b<<16u) | (src[i] & 0xff000000u);\n}}",
             self.nodes.len() - 1
         )
         .map_err(|_| "Cannot close shader.")?;

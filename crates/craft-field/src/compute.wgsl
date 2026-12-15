@@ -6,6 +6,15 @@ struct Params {
 @group(0) @binding(1) var<storage,read_write> dst: array<u32>;
 @group(0) @binding(2) var<uniform> params: Params;
 
+fn rgba(pixel: u32) -> vec4f {
+    let bytes = vec4u(pixel,pixel>>8u,pixel>>16u,pixel>>24u) & vec4u(255u);
+    return vec4f(bytes) / 255.0;
+}
+
+fn over(base: vec3f, donor: vec4f) -> vec3f {
+    return select(base + (donor.rgb - base)*donor.a, donor.rgb, donor.a == 1.0);
+}
+
 fn safe_div(a: vec3f, b: vec3f) -> vec3f {
     let small = abs(b) < vec3f(1e-8);
     return select(a / select(b,vec3f(1.0),small),vec3f(0.0),small);
@@ -34,7 +43,7 @@ fn turn(p: vec3f, r: f32) -> vec3f {
 fn difference(at: vec2i, base: vec3f) -> vec3f {
     if (any(at < vec2i(0)) || any(at >= vec2i(params.dims.xy))) { return vec3f(0.0); }
     let i = u32(at.y) * params.dims.x + u32(at.x);
-    let p = unpack4x8unorm(src[i]);
+    let p = rgba(src[i]);
     return (p.rgb-base) * (p.a * f32(weights[i] & 255u) / 255.0);
 }
 
