@@ -10,6 +10,11 @@ use std::{
     },
 };
 
+pub enum Media {
+    Photo(Picture),
+    Mics(craft_plugin_lab::dialogue::Tracks),
+}
+
 pub struct Picture {
     pub size: [usize; 2],
     pub pixels: Vec<[u8; 4]>,
@@ -70,19 +75,19 @@ fn load(path: &Path, stop: &AtomicBool) -> Result<Picture, String> {
 }
 
 #[derive(Default)]
-pub struct SampleImage {
-    pub current: Option<Arc<Picture>>,
-    pending: Option<PreviewTask<Picture>>,
+pub struct SampleMedia {
+    pub current: Option<Arc<Media>>,
+    pending: Option<PreviewTask<Media>>,
     error: Option<String>,
 }
 
-impl SampleImage {
+impl SampleMedia {
     pub fn poll(&mut self) -> bool {
         let Some(result) = self.pending.as_ref().and_then(PreviewTask::poll) else { return false };
         self.pending = None;
         match result {
-            Ok(image) => {
-                self.current = Some(Arc::new(image));
+            Ok(media) => {
+                self.current = Some(Arc::new(media));
                 true
             }
             Err(e) => {
@@ -93,10 +98,11 @@ impl SampleImage {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, operation: Reference) -> bool {
-        if matches!(operation, Reference::Dialogue | Reference::Formation | Reference::Pulse) {
+        if matches!(operation, Reference::Formation | Reference::Pulse) {
             ui.weak("Generated sample. No project access.");
             return false;
         }
+        let audio = operation == Reference::Dialogue;
         let mut changed = false;
         ui.horizontal_wrapped(|ui| {
             if self.pending.is_some() {
@@ -104,12 +110,19 @@ impl SampleImage {
                 if ui.button("Cancel load").clicked() {
                     self.pending = None;
                 }
-            } else if ui.button("Choose sample image…").clicked()
-                && let Some(path) = rfd::FileDialog::new().add_filter("PNG or JPEG", &["png", "jpg", "jpeg"]).pick_file()
-            {
+            } else if ui.button(if audio { "Choose paired WAV…" } else { "Choose sample image…" }).clicked() {
+                let picker = rfd::FileDialog::new();
+                let picker =
+                    if audio { picker.add_filter("Stereo PCM16", &["wav"]) } else { picker.add_filter("PNG or JPEG", &["png", "jpg", "jpeg"]) };
+                let Some(path) = picker.pick_file() else { return };
                 self.error = None;
                 let wake = ui.ctx().clone();
-                match PreviewTask::start_interruptible(move |stop| load(&path, &stop), move || wake.request_repaint()) {
+                match PreviewTask::start_interruptible(
+                    move |stop| {
+                        if audio { crate::wave::load(&path, &stop).map(Media::Mics) } else { load(&path, &stop).map(Media::Photo) }
+                    },
+                    move || wake.request_repaint(),
+                ) {
                     Ok(task) => self.pending = Some(task),
                     Err(e) => self.error = Some(e),
                 }
@@ -122,11 +135,20 @@ impl SampleImage {
         if let Some(e) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, e.as_str());
         }
-        if let Some(photo) = &self.current {
-            let [w, h] = photo.size;
-            ui.weak(format!("Local image · {w} × {h} · alpha over gray · no profile conversion. Excluded from exports."));
-        } else {
-            ui.weak("Generated sample. Local preview images stay out of the plugin.");
+        match self.current.as_deref() {
+            Some(Media::Photo(photo)) => {
+                let [w, h] = photo.size;
+                ui.weak(format!("Local image · {w} × {h} · alpha over gray · no profile conversion. Excluded from exports."));
+            }
+            Some(Media::Mics(_)) => {
+                ui.weak("Local microphones · left A, right B · complete 100 ms windows. Only levels remain in memory.");
+            }
+            None if audio => {
+                ui.weak("Generated microphones. Choose 0.5–60 seconds of stereo PCM16 at 48 kHz. One microphone per channel.");
+            }
+            None => {
+                ui.weak("Generated sample. Local preview images stay out of the plugin.");
+            }
         }
         changed
     }

@@ -1,4 +1,4 @@
-use crate::sample::{self, Output, View};
+use crate::sample::{Output, View};
 use craft_plugin_lab::dialogue::{Angle, Cut, WINDOW};
 use craft_plugin_review::{
     Settings,
@@ -225,15 +225,15 @@ impl Display {
 fn timeline(ui: &mut Ui, levels: &[[f32; 2]], cuts: &[Cut]) {
     let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 185.0), egui::Sense::hover());
     let ink = [Color32::from_rgb(41, 165, 179), Color32::from_rgb(233, 152, 83)];
-    let x = |i: usize| area.left() + area.width() * i as f32 / sample::WINDOWS as f32;
+    let x = |i: usize| area.left() + area.width() * i as f32 / levels.len() as f32;
     for (i, pair) in levels.iter().enumerate() {
         for (ch, value) in pair.iter().enumerate() {
             let y = area.top() + 58.0 + ch as f32 * 62.0;
-            ui.painter().rect_filled(Rect::from_min_max(pos2(x(i), y - 200.0 * value), pos2(x(i + 1), y)), 0, ink[ch]);
+            ui.painter().rect_filled(Rect::from_min_max(pos2(x(i), y - 55.0 * value.sqrt()), pos2(x(i + 1), y)), 0, ink[ch]);
         }
     }
     for (index, cut) in cuts.iter().enumerate() {
-        let end = cuts.get(index + 1).map_or(sample::WINDOWS, |next| next.sample / WINDOW);
+        let end = cuts.get(index + 1).map_or(levels.len(), |next| next.sample / WINDOW);
         let ch = usize::from(cut.angle == Angle::Right);
         let rect = Rect::from_min_max(pos2(x(cut.sample / WINDOW), area.bottom() - 44.0), pos2(x(end), area.bottom() - 16.0));
         ui.painter().rect_filled(rect, 2, ink[ch]);
@@ -241,7 +241,7 @@ fn timeline(ui: &mut Ui, levels: &[[f32; 2]], cuts: &[Cut]) {
             ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, ["A", "B"][ch], egui::FontId::proportional(12.0), Color32::BLACK);
         }
     }
-    ui.label(format!("Microphones A and B · 20 seconds · {} shots", cuts.len()));
+    ui.label(format!("Microphones A and B · {:.1} seconds · {} shots", levels.len() as f32 / 10.0, cuts.len()));
     ui.horizontal_wrapped(|ui| {
         for cut in cuts {
             let angle = if cut.angle == Angle::Left { "A" } else { "B" };

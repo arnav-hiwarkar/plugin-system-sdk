@@ -5,8 +5,9 @@ mod blocks;
 mod brushes;
 mod curve;
 mod document;
-mod photo;
+mod media;
 mod sample;
+mod wave;
 mod widgets;
 
 fn main() -> eframe::Result {

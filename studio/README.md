@@ -68,6 +68,12 @@ With Grade, Portrait, Mend, Beacon or Drift, click **Choose sample image…**. C
 
 Use **Stroke X** and **Stroke Y** for Mend or a masked Portrait. A local image receives no synthetic scratch, dimming or search light. **Cancel load** drops a pending read. **Use generated sample** clears the picture. Opening another draft also clears it. Neither the path nor sample pixels enter the source, package, undo records or cube exports.
 
+## Try a microphone rule on your own recording
+
+Open a Dialogue template. Choose **Choose paired WAV…** and a stereo 48 kHz PCM16 WAV with microphone A on the left and B on the right. Use 0.5–60 seconds and at most 12 MiB. The preview uses whole 100 ms windows. The last partial window is ignored. The recording needs to cover at least one full minimum shot. This is a level analysis with no playback.
+
+The two traces show unweighted microphone levels. The strip and time list show proposed cameras. Edit the margin, hold or a program slider to propose new shots from the same measurements. The worker discards file bytes and retains only the two energy measurements per window. Use **Use generated sample** or open another draft to clear them. Source, package and undo records exclude the recording, path and measurements. FilmCraft makes fresh measurements after consent and snaps cuts to sequence frames.
+
 ## More starting points
 
 | Starter | Sample controls | Destination |
@@ -77,7 +83,7 @@ Use **Stroke X** and **Stroke Y** for Mend or a masked Portrait. A local image r
 | Drift | Scrub a particle simulation on a dim frame | EffectCraft |
 | Beacon | Scrub 65 light samples over a dim linear frame | EffectCraft |
 | Pulse | Inspect measured and corrected exposure over two synthetic shots | FilmCraft |
-| Dialogue | Inspect the two synthetic microphone level tracks and proposed shots | FilmCraft |
+| Dialogue | Inspect generated or local microphone levels and proposed shots | FilmCraft |
 | Portrait | Toggle a pressure stroke over an RGB8 selection | PhotoCraft |
 | Mend | Adjust pressure and brush to repair a fine scratch | PhotoCraft |
 

@@ -31,7 +31,7 @@ pub struct Studio {
     job: Option<PreviewTask<sample::Output>>,
     sample: Option<Result<Display, String>>,
     view: View,
-    photo: crate::photo::SampleImage,
+    media: crate::media::SampleMedia,
     split: f32,
 }
 
@@ -55,7 +55,7 @@ impl Studio {
             job: None,
             sample: None,
             view: View::default(),
-            photo: Default::default(),
+            media: Default::default(),
             split: 0.42,
         })
     }
@@ -87,7 +87,7 @@ impl Studio {
     }
 
     fn update_sample(&mut self, ctx: &egui::Context) {
-        if self.photo.poll() {
+        if self.media.poll() {
             self.queue(ctx);
         }
         if let Some(done) = self.job.as_ref().and_then(PreviewTask::poll) {
@@ -102,10 +102,10 @@ impl Studio {
         }
         self.due = None;
         let view = self.view;
-        let photo = self.photo.current.clone();
+        let media = self.media.current.clone();
         let wake = ctx.clone();
         match self.draft.recipe().and_then(|recipe| {
-            PreviewTask::start_interruptible(move |stop| sample::render(recipe, view, photo.as_deref(), &stop), move || wake.request_repaint())
+            PreviewTask::start_interruptible(move |stop| sample::render(recipe, view, media.as_deref(), &stop), move || wake.request_repaint())
         }) {
             Ok(task) => self.job = Some(task),
             Err(e) => self.sample = Some(Err(e)),
@@ -129,7 +129,7 @@ impl Studio {
                 self.editor = None;
                 self.blocks = None;
                 self.history.clear();
-                self.photo = Default::default();
+                self.media = Default::default();
                 self.view = View::default();
                 self.refresh(ctx);
             }
@@ -205,7 +205,7 @@ impl Studio {
                     return;
                 };
                 if restored.settings.operation() != self.draft.settings.operation() {
-                    self.photo = Default::default();
+                    self.media = Default::default();
                 }
                 self.selected = restored.settings.operation();
                 self.draft = restored;
@@ -266,7 +266,7 @@ impl Studio {
             match editor.read(&self.draft) {
                 Ok(draft) => {
                     if draft.settings.operation() != self.draft.settings.operation() {
-                        self.photo = Default::default();
+                        self.media = Default::default();
                     }
                     self.selected = draft.settings.operation();
                     self.draft = draft;
@@ -434,7 +434,7 @@ impl Studio {
     fn showcase(&mut self, ui: &mut Ui) {
         let operation = self.draft.settings.operation();
         ui.heading(format!("Sample · {}", operation.host()));
-        if self.photo.show(ui, operation) {
+        if self.media.show(ui, operation) {
             self.queue(ui.ctx());
             return;
         }
@@ -446,7 +446,7 @@ impl Studio {
             }
         };
         let mut changed = widgets::sample_settings(ui, &mut self.view, operation, &artifact.brushes);
-        if self.photo.current.is_some() && (operation == Reference::Mend || (operation == Reference::Portrait && self.view.paint)) {
+        if self.media.current.is_some() && (operation == Reference::Mend || (operation == Reference::Portrait && self.view.paint)) {
             ui.horizontal_wrapped(|ui| {
                 for (component, name) in self.view.focus.iter_mut().zip(["Stroke X", "Stroke Y"]) {
                     changed |= ui.add(egui::Slider::new(component, 0.0..=1.0).text(name)).changed();

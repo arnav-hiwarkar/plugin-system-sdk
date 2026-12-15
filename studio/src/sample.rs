@@ -1,8 +1,8 @@
-use crate::photo::Picture;
+use crate::media::Media;
 use craft_brush_pack::{EXAMPLE_PACK, KNOWN_CAPABILITIES, Pack, StrokePoint};
 use craft_plugin_lab::{
     beacon::{self, Flare},
-    dialogue::{self, Detector, Levels, Weights},
+    dialogue::{self, Levels, Tracks},
     mend::Mend,
     portrait::Pass,
 };
@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 const W: usize = 384;
 const H: usize = 216;
-pub const WINDOWS: usize = 200;
+const WINDOWS: usize = 200;
 
 pub enum Output {
     Exposure { values: Vec<f32>, stops: Vec<f32>, boundaries: Vec<usize> },
@@ -97,16 +97,12 @@ fn describe(e: impl std::fmt::Debug) -> String {
     format!("Sample preview refused. {e:?}")
 }
 
-fn shots(recipe: &Recipe, hold: usize, confirm: usize, margin: f32, cancelled: impl Fn() -> bool) -> Result<Output, String> {
+fn microphones() -> Result<Tracks, String> {
     use dialogue::WINDOW;
-    let mut detector = Detector::configured(WINDOWS * WINDOW, hold, confirm, margin).map_err(describe)?;
-    let mut weights = recipe.field.as_ref().map(Weights::prepare).transpose()?;
+    let mut tracks = Tracks::new(WINDOWS * WINDOW)?;
     let mut levels = Vec::with_capacity(WINDOWS);
     let mut pcm = vec![0.0; 10 * WINDOW];
     for second in 0..WINDOWS / 10 {
-        if cancelled() {
-            return Err("Preview cancelled.".into());
-        }
         for i in 0..10 {
             let t = second * 10 + i;
             let loud = 0.14 + 0.12 * ((t as f32) * 0.32).sin().abs();
@@ -125,9 +121,9 @@ fn shots(recipe: &Recipe, hold: usize, confirm: usize, margin: f32, cancelled: i
             }
             Levels::read([&pcm, &pcm], pcm.len()).map_err(describe)
         };
-        detector.push_weighted([channel(0)?, channel(1)?], weights.as_mut()).map_err(describe)?;
+        tracks.append([channel(0)?, channel(1)?])?;
     }
-    Ok(Output::Shots { levels, cuts: detector.finish().map_err(describe)? })
+    Ok(tracks)
 }
 
 fn stroke(view: View, size: [usize; 2], generated: bool) -> [Vec<StrokePoint>; 1] {
@@ -155,7 +151,7 @@ fn paint(recipe: &Recipe, view: View, size: [usize; 2], generated: bool, cancell
     brush.coverage_until(size[0], size[1], &stroke(view, size, generated), [0.0, 0.0], cancelled).map_err(describe)
 }
 
-pub fn render(recipe: Recipe, view: View, photo: Option<&Picture>, stop: &AtomicBool) -> Result<Output, String> {
+pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBool) -> Result<Output, String> {
     let cancelled = || stop.load(Ordering::Relaxed);
     if let Settings::Pulse { radius, max_stops, cut, strength } = recipe.settings {
         use craft_plugin_lab::pulse::{Pulse, Reading};
@@ -184,11 +180,19 @@ pub fn render(recipe: Recipe, view: View, photo: Option<&Picture>, stop: &Atomic
         return Ok(Output::Scene(image.rgb.into_flattened()));
     }
     if let Settings::Dialogue { hold_windows, confirm_windows, margin_db } = recipe.settings {
-        return shots(&recipe, hold_windows, confirm_windows, margin_db, cancelled);
+        static DEMO: std::sync::OnceLock<Result<Tracks, String>> = std::sync::OnceLock::new();
+        let tracks = match media {
+            Some(Media::Mics(tracks)) => tracks,
+            Some(Media::Photo(_)) => return Err("Choose a microphone sample.".into()),
+            None => DEMO.get_or_init(microphones).as_ref().map_err(Clone::clone)?,
+        };
+        let cuts = tracks.detect(hold_windows, confirm_windows, margin_db, recipe.field.as_ref(), cancelled)?;
+        return Ok(Output::Shots { levels: tracks.levels().collect(), cuts });
     }
-    let generated = photo.is_none();
-    let (size, mut input) = match photo {
-        Some(p) => (p.size, p.pixels.clone()),
+    let generated = media.is_none();
+    let (size, mut input) = match media {
+        Some(Media::Mics(_)) => return Err("Choose an image sample.".into()),
+        Some(Media::Photo(p)) => (p.size, p.pixels.clone()),
         None => ([W, H], picture()),
     };
     let [w, h] = size;
