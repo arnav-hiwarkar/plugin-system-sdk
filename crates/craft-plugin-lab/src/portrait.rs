@@ -102,6 +102,58 @@ pub struct Output {
     pub touched: usize,
     pub size: [usize; 2],
     pub thumbnail: Vec<u8>,
+    pub before: Vec<u8>,
+}
+
+/// Immutable input for one held native target. Moving it to a worker prevents concurrent edits.
+/// Small selections retain up to 32 MiB across previews, including the last separated low band.
+pub struct Selection {
+    width: usize,
+    pixels: Vec<[u8; 4]>,
+    coverage: Vec<u8>,
+    low: LowBand,
+}
+
+#[derive(Default)]
+struct LowBand {
+    radius: usize,
+    pixels: Vec<[u8; 3]>,
+}
+
+struct Input<'a> {
+    width: usize,
+    source: &'a [[u8; 4]],
+    mask: &'a [u8],
+    low: Option<&'a mut LowBand>,
+}
+
+impl Selection {
+    pub fn from_rgba8(width: usize, pixels: Vec<[u8; 4]>, coverage: Vec<u8>) -> Result<Self, &'static str> {
+        if width == 0 || !pixels.len().is_multiple_of(width) || pixels.len() != coverage.len() {
+            return Err("Source and selection must have the same extent.");
+        }
+        Ok(Self { width, pixels, coverage, low: LowBand::default() })
+    }
+
+    pub fn reusable(&self) -> bool {
+        [self.pixels.capacity(), self.coverage.capacity(), self.low.pixels.capacity()].into_iter().all(|n| n <= 4 * 1024 * 1024)
+    }
+
+    pub fn render(
+        &mut self,
+        pass: &Pass,
+        paint: Option<&craft_brush_pack::Mask>,
+        grade: Option<&craft_field::grade::Grade>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Output, &'static str> {
+        let reuse = self.reusable();
+        pass.evaluate(
+            Input { width: self.width, source: &self.pixels, mask: &self.coverage, low: reuse.then_some(&mut self.low) },
+            paint,
+            grade,
+            cancelled,
+        )
+    }
 }
 
 impl Pass {
@@ -147,6 +199,17 @@ impl Pass {
         grade: Option<&craft_field::grade::Grade>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Output, &'static str> {
+        self.evaluate(Input { width, source, mask, low: None }, paint, grade, cancelled)
+    }
+
+    fn evaluate(
+        &self,
+        input: Input<'_>,
+        paint: Option<&craft_brush_pack::Mask>,
+        grade: Option<&craft_field::grade::Grade>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Output, &'static str> {
+        let Input { width, source, mask, low: cache } = input;
         if grade.is_some() && (self.field.is_some() || self.detail_gain != 1.0 || self.tone_gain != 1.0) {
             return Err("Use either a grade or a portrait pass.");
         }
@@ -166,6 +229,7 @@ impl Pass {
         let step = width.max(height).div_ceil(384);
         let size = [width.div_ceil(step), height.div_ceil(step)];
         let mut thumbnail = Vec::with_capacity(size[0] * size[1] * 4);
+        let mut before = Vec::with_capacity(size[0] * size[1] * 4);
         let mut rgb = Vec::new();
         rgb.try_reserve_exact(source.len()).map_err(|_| "Not enough memory for a preview. Choose a smaller area.")?;
         let mut touched = 0;
@@ -214,6 +278,7 @@ impl Pass {
                 };
                 rgb.push(pixel);
                 if y.is_multiple_of(step) && x.is_multiple_of(step) {
+                    before.extend_from_slice(&[r, g, b, a]);
                     thumbnail.extend_from_slice(&pixel);
                     thumbnail.push(a);
                 }
@@ -224,13 +289,38 @@ impl Pass {
             for y in 0..height {
                 emit(y, &[])?;
             }
+        } else if let Some(cache) = cache {
+            if cache.radius == self.radius && cache.pixels.len() == source.len() {
+                for (y, low) in cache.pixels.chunks_exact(width).enumerate() {
+                    emit(y, low)?;
+                }
+            } else {
+                cache.radius = 0;
+                cache.pixels.clear();
+                if cache.pixels.try_reserve_exact(source.len()).is_ok() {
+                    bands(
+                        width,
+                        height,
+                        self.radius,
+                        |i| source[i],
+                        |y, low| {
+                            emit(y, low)?;
+                            cache.pixels.extend_from_slice(low);
+                            Ok::<(), &'static str>(())
+                        },
+                    )?;
+                    cache.radius = self.radius;
+                } else {
+                    bands(width, height, self.radius, |i| source[i], emit)?;
+                }
+            }
         } else {
             bands(width, height, self.radius, |i| source[i], emit)?;
         }
         if touched == 0 {
             return Err("The mask covers no visible pixels.");
         }
-        Ok(Output { rgb, touched, size, thumbnail })
+        Ok(Output { rgb, touched, size, thumbnail, before })
     }
 }
 
