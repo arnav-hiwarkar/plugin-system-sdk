@@ -144,3 +144,33 @@ fn animated_and_audio_fields_need_an_explicit_signal_adapter() {
         assert!(recipe.pack().is_err());
     }
 }
+
+#[cfg(feature = "author")]
+#[test]
+fn palette_training_is_local_and_its_portable_program_rechecks_admission() {
+    use craft_plugin_review::{Adapter, Swatches, reference::Reference};
+    let samples = Swatches::read(include_bytes!("../../../../examples/learning/Marigold.json")).unwrap();
+    assert!(samples.fit(|| false).is_err());
+    let model = samples.fit(|| true).unwrap();
+    assert!(model.margin([255, 160, 40]) > 0.0);
+    assert!(model.margin([30, 60, 20]) < 0.0);
+    let draft = model.draft("studio.example.training", Reference::Grade).unwrap();
+    let recipe = draft.recipe().unwrap();
+    assert!(recipe.field.as_ref().unwrap().nodes.len() > 32);
+    let mut review = Review::default();
+    assert!(!review.import(&recipe.pack().unwrap()).unwrap().enabled);
+    assert!(review.offer_for(Adapter::PhotoSelectionV5).is_err());
+    assert!(review.offer_for(Adapter::PhotoSelectionV6).is_ok());
+}
+
+#[cfg(feature = "author")]
+#[test]
+fn inserting_a_second_pair_keeps_the_point_and_the_compact_program() {
+    use craft_plugin_review::{Combine, Control, Template};
+    let a = Template::named("Portal").unwrap().create("studio.example.pair").unwrap();
+    let points = |d: &craft_plugin_review::Draft| Control::points(&d.recipe().unwrap().controls().unwrap()).len();
+    assert!(points(&a) > 0);
+    let b = a.combine(&a, Combine::Blend).unwrap();
+    assert_eq!(points(&b), 2 * points(&a));
+    assert_eq!(points(&b.compact().unwrap()), points(&b));
+}

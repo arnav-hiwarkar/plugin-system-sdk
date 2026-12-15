@@ -18,7 +18,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext cpp <template> --id <owned-id> | templates [--for <editor>] [--find <words>] | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve|--gradient] | fork <package> --id <new-id> | pack <recipe.json> [--revision] [--for <effectcraft|filmcraft|photocraft>] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | gradient <recipe.json|package.craftplugin> | gradient <base.json> --apply <gradient.json> <auto|across|down|radius|detail> --id <new-id> | fragments | fragment <source.json> --output <block> --inputs <a,b> --name <name> | insert <source.json> --after <block> --fragment <file|@example> --id <new-id> <input=block>... | iterate <source.json> --after <block> --fragment <file|@example> --feed <input> --passes <1..8> --id <new-id> <input=block>... | focus <portrait.json> --id <new-id> | orbit <formation.json> --id <new-id> | compact <source.json> --id <new-id> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | fit <portrait.json|package.craftplugin> <width> <height> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext learn <swatches.json> <portrait|grade> --id <owned-id> | cpp <template> --id <owned-id> | templates [--for <editor>] [--find <words>] | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve|--gradient] | fork <package> --id <new-id> | pack <recipe.json> [--revision] [--for <effectcraft|filmcraft|photocraft>] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | gradient <recipe.json|package.craftplugin> | gradient <base.json> --apply <gradient.json> <auto|across|down|radius|detail> --id <new-id> | fragments | fragment <source.json> --output <block> --inputs <a,b> --name <name> | insert <source.json> --after <block> --fragment <file|@example> --id <new-id> <input=block>... | iterate <source.json> --after <block> --fragment <file|@example> --feed <input> --passes <1..8> --id <new-id> <input=block>... | focus <portrait.json> --id <new-id> | orbit <formation.json> --id <new-id> | compact <source.json> --id <new-id> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | fit <portrait.json|package.craftplugin> <width> <height> | inspect <artifact>";
 
 fn main() -> ExitCode {
     match run() {
@@ -39,6 +39,13 @@ fn run() -> Result<()> {
     match args.as_slice() {
         ["--help" | "-h"] => line(USAGE),
         ["cpp", template, "--id", id] => cpp::export(template, id),
+        ["learn", file, op, "--id", id] => {
+            use craft_plugin_review::Swatches;
+            let input = bounded(Path::new(file), Swatches::MAX_BYTES)?;
+            let model = Swatches::read(&input)?.fit(|| true)?;
+            let draft = model.draft(id, operation(op)?)?;
+            write_recipe(id, &draft.source()?)
+        }
         ["guide"] => line(include_str!("../../../docs/plugin-author-path.md")),
         ["fit", path, width, height] => {
             let data = bounded(Path::new(path), MAX_PACKAGE_BYTES)?;

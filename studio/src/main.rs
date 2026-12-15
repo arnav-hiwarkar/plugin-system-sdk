@@ -7,6 +7,7 @@ mod curve;
 mod document;
 mod gallery;
 mod gradient;
+mod learning;
 mod media;
 mod presentation;
 mod preview;

@@ -22,6 +22,7 @@ impl Template {
     /// The first template for each operation supplies its default slider starter.
     pub const ALL: &'static [Self] = templates![
         Grade "Harbor" "Cool shadows and warm highlights.",
+        Grade "Marigold" "Recolor blooms using a two-class RGB classifier with eight editable centers.",
         Grade "Press" "Print a color, black or sepia image in whole steps with an optional negative.",
         Grade "Quay" "Preserve the original shadows as a split tone fades in.",
         Grade "Tritone" "Map shadows, midtones and highlights to three editable colors.",

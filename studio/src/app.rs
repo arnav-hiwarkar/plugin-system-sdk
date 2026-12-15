@@ -30,6 +30,7 @@ pub struct Studio {
     closing: bool,
     notice: Option<Result<String, String>>,
     preview: Preview,
+    learner: Option<crate::learning::Learner>,
     gallery: Option<crate::gallery::Gallery>,
     view: View,
     media: crate::media::SampleMedia,
@@ -59,6 +60,7 @@ impl Studio {
             notice: None,
             preview: Preview::new(),
             gallery: None,
+            learner: None,
             view: View::default(),
             media: Default::default(),
             bounds: [1920, 1080],
@@ -196,6 +198,12 @@ impl Studio {
             if ui.button("New").clicked() {
                 match document::starter(self.selected, self.controls) {
                     Ok(draft) => self.request(ui.ctx(), Replace::Switch(draft, true)),
+                    Err(e) => self.notice = Some(Err(e)),
+                }
+            }
+            if ui.button("Learn colors…").clicked() {
+                match crate::learning::Learner::new() {
+                    Ok(learner) => self.learner = Some(learner),
                     Err(e) => self.notice = Some(Err(e)),
                 }
             }
@@ -612,6 +620,20 @@ impl eframe::App for Studio {
                 {
                     self.replace(ui.ctx(), action);
                 }
+                return;
+            }
+            if let Some(learner) = &mut self.learner {
+                use crate::learning::Action;
+                let action = egui::ScrollArea::vertical().id_salt("learn").show(ui, |ui| learner.show(ui)).inner;
+                match action {
+                    Action::Stay => return,
+                    Action::Back => self.learner = None,
+                    Action::Use(draft) => {
+                        self.learner = None;
+                        self.request(ui.ctx(), Replace::Switch(draft, false));
+                    }
+                }
+                ui.ctx().request_repaint();
                 return;
             }
             if let Some(gallery) = &mut self.gallery {
