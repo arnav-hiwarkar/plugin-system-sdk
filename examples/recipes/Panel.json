@@ -1,0 +1,65 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.panel",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    17
+  ],
+  "settings": {
+    "Dialogue": {
+      "hold_windows": 8,
+      "confirm_windows": 3,
+      "margin_db": 1.8
+    }
+  },
+  "program": [
+    "meter = source",
+    "left = x meter",
+    "right = y meter",
+    "loud = max left right",
+    "soft = min left right",
+    "floor = slider 0.015 0 0.2 Minimum level",
+    "active = step floor loud",
+    "bleed = slider 0.72 0.25 1 Overlap limit",
+    "threshold = mul loud bleed",
+    "clear = step soft threshold",
+    "gate = mul clear active",
+    "a = slider 1 0.25 1 Starting mic",
+    "b = slider 1 0.25 1 Alternate mic",
+    "votes = join a b gate"
+  ],
+  "variations": [
+    {
+      "name": "Host lead",
+      "sliders": {
+        "Minimum level": 0.012,
+        "Overlap limit": 0.85,
+        "Starting mic": 1,
+        "Alternate mic": 0.48
+      }
+    },
+    {
+      "name": "Guest lead",
+      "sliders": {
+        "Minimum level": 0.012,
+        "Overlap limit": 0.85,
+        "Starting mic": 0.48,
+        "Alternate mic": 1
+      }
+    },
+    {
+      "name": "Noisy room",
+      "sliders": {
+        "Minimum level": 0.06,
+        "Overlap limit": 0.44,
+        "Starting mic": 1,
+        "Alternate mic": 1
+      }
+    }
+  ]
+}

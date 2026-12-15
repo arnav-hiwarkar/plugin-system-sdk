@@ -59,6 +59,37 @@ Grade, Mend and Portrait share RGB. Beacon, Formation and Drift share normalized
 
 In the SDK use `base.combine(&donor, Combine::Blend)?` or `base.combine_bytes(data, Combine::Then)?`. Choose `Combine::Replace` to replace the field. The CLI starts the new ID at version 1.0.0. The SDK and Studio keep the base identity until you edit it. Choose an ID you own. Duplicate names and control labels gain numbered suffixes. A numbered field with per-channel sliders needs manual JSON editing. The same limits of 32 blocks, 8 controls including at most 4 color pickers, and 64 KiB still apply. The extra normalization and blend blocks count toward those limits.
 
+### Save several variations in one package
+
+Start with [Duet](../examples/recipes/Duet.json), a portable Grade. **Indigo**, **Rosewood** and **Sage** set both color pickers and three sliders together. Each choice replaces all package controls. The user can refine them before the next preview. The reviewed operation, brushes, native settings, selected target and permission stay fixed.
+
+In Studio, open **Package controls → Variations**. Name the current set and click **Capture**. **Use** copies a choice into the current defaults. Change a value and click **Update** to replace that choice. **From source…** copies only the control defaults of another editable source for the same operation. Use **Undo edit** to reverse an edit. Save the source and export once for all choices.
+
+For a CLI example, copy Duet.json to a working folder. Change its defaults in a second file called Autumn.json. Keep control labels and types identical.
+
+```text
+craft-ext variations Duet.json --add Autumn Autumn.json
+craft-ext variations Duet.variations.json --use Autumn
+craft-ext pack Duet.variations.variations.json
+craft-ext inspect Duet.variations.variations.craftplugin
+```
+
+Each command writes a fresh file beside its input. Omit Autumn.json to capture current defaults. Use `--update Autumn` or `--remove Autumn` for an existing name. In Rust use `base.with_variation("Autumn", &other)?`, `base.use_variation("Autumn")?`, `base.update_variation("Autumn")?` or `base.without_variation("Autumn")?`. Each returns a checked draft.
+
+In source, add a top-level `variations` array with up to 12 entries. Use one unique name of 1–32 characters per entry and supply every control by its exact label. Omit empty groups.
+
+```json
+{
+  "name": "Indigo",
+  "sliders": { "Black point": 0.09, "Mix": 1, "White point": 0.85 },
+  "colors": { "Shadows": [0.015, 0.04, 0.17], "Highlights": [0.7, 0.9, 1] }
+}
+```
+
+A different label, type or out-of-range value blocks packing. When working in the block editor, choices follow surviving labels of the same type across reorder or extraction. New controls use their defaults. Removed or renamed controls lose their old values. A choice with no surviving values is removed. **Replace blocks** clears the base choices. Edit all affected entries together in JSON to preserve values during a rename.
+
+Try [Transit](../examples/recipes/Transit.json) for a light with coordinated path and tint or [Impression](../examples/recipes/Impression.json) for outlines. [Panel](../examples/recipes/Panel.json) offers three Dialogue detector settings under **Adjust detection…**. Inspect those controls before recalculating. Recalculation replaces manual camera choices.
+
 ### Extract part of a program
 
 In [Estuary](../examples/recipes/Estuary.json), the `tinted` block mixes two colors by brightness. Preview it in **Edit blocks** by selecting that row and checking **Preview selected block**. This evaluates the branch in the base operation, including its native settings. Select **Extract selected branch** to remove the unrelated blocks and controls, or uncheck the preview box to return to the full program. **Remove unused blocks** keeps only the path to the final result. Keep or cancel the edit as a unit.
@@ -309,9 +340,9 @@ keys. Lights add to the layer in linear color and respect existing opacity. Use
 a visible layer at least two frames long. This is a prescribed flow without
 collisions, emission masks or pressure simulation.
 
-## API 1.16
+## API 1.17
 
-The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. API 1.12 adds an optional embedded 3D table to Grade. API 1.13 adds vector fields v3. API 1.14 adds separate path, tint and shape outputs. API 1.15 extends Pulse with native color tracks. API 1.16 adds selected raster inputs to Portrait. `version` is the author's release triple.
+The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. API 1.12 adds an optional embedded 3D table to Grade. API 1.13 adds vector fields v3. API 1.14 adds separate path, tint and shape outputs. API 1.15 extends Pulse with native color tracks. API 1.16 adds selected raster inputs to Portrait. API 1.17 adds named variations. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested
 minor must be supported. API 1.0 supports settings. 1.1 adds Portrait fields and brush
 packs. 1.2 adds motion and audio fields plus Sin and Div. 1.3 adds up to eight sliders.

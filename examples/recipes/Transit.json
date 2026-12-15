@@ -1,0 +1,115 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.transit",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    17
+  ],
+  "settings": {
+    "Beacon": {
+      "search": 0,
+      "threshold": 0.75,
+      "radius": 92,
+      "intensity": 2.4,
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "streak": 0.8,
+      "angle_degrees": 12,
+      "ring": 0.48
+    }
+  },
+  "program": [
+    "t = source",
+    "a = value 0.14",
+    "b = value 0.86",
+    "x = mix a b t",
+    "offset = slider 0.38 0.25 0.75 Height",
+    "turn = slider 6.2831855 0 18.85 Travel",
+    "angle = mul t turn",
+    "wave = sin angle",
+    "lift = slider 0.17 0 0.23 Lift",
+    "shift = mul wave lift",
+    "y = add offset shift",
+    "one = value 1",
+    "path = join x y one",
+    "colorA = color 0.16 0.74 1 Start",
+    "colorB = color 1 0.37 0.08 Finish",
+    "light = mix colorA colorB t",
+    "flare = slider 0.64 0 1 Streak",
+    "shape = join one flare t",
+    "result = outputs path light shape"
+  ],
+  "variations": [
+    {
+      "name": "Glide",
+      "sliders": {
+        "Height": 0.56,
+        "Travel": 3.14,
+        "Lift": 0.09,
+        "Streak": 1
+      },
+      "colors": {
+        "Start": [
+          1,
+          0.83,
+          0.53
+        ],
+        "Finish": [
+          1,
+          0.21,
+          0.08
+        ]
+      }
+    },
+    {
+      "name": "Switchback",
+      "sliders": {
+        "Height": 0.48,
+        "Travel": 12.57,
+        "Lift": 0.22,
+        "Streak": 0.36
+      },
+      "colors": {
+        "Start": [
+          0.03,
+          0.77,
+          1
+        ],
+        "Finish": [
+          0.83,
+          0.1,
+          1
+        ]
+      }
+    },
+    {
+      "name": "Horizon",
+      "sliders": {
+        "Height": 0.33,
+        "Travel": 0,
+        "Lift": 0,
+        "Streak": 0.7
+      },
+      "colors": {
+        "Start": [
+          0.11,
+          0.48,
+          1
+        ],
+        "Finish": [
+          0.87,
+          0.96,
+          1
+        ]
+      }
+    }
+  ]
+}

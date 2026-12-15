@@ -1,0 +1,95 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.duet",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    17
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "rgb = source",
+    "weights = vector 0.2126 0.7152 0.0722",
+    "brightness = dot rgb weights",
+    "toe = slider 0.08 0 0.45 Black point",
+    "shoulder = slider 0.94 0.55 1 White point",
+    "tone = smooth toe shoulder brightness",
+    "low = color 0.03 0.09 0.23 Shadows",
+    "high = color 1 0.8 0.49 Highlights",
+    "duotone = mix low high tone",
+    "amount = slider 0.75 0 1 Mix",
+    "result = mix rgb duotone amount"
+  ],
+  "variations": [
+    {
+      "name": "Indigo",
+      "sliders": {
+        "Black point": 0.09,
+        "White point": 0.85,
+        "Mix": 1
+      },
+      "colors": {
+        "Shadows": [
+          0.015,
+          0.04,
+          0.17
+        ],
+        "Highlights": [
+          0.7,
+          0.9,
+          1
+        ]
+      }
+    },
+    {
+      "name": "Rosewood",
+      "sliders": {
+        "Black point": 0.05,
+        "White point": 0.97,
+        "Mix": 0.88
+      },
+      "colors": {
+        "Shadows": [
+          0.17,
+          0.04,
+          0.1
+        ],
+        "Highlights": [
+          1,
+          0.79,
+          0.65
+        ]
+      }
+    },
+    {
+      "name": "Sage",
+      "sliders": {
+        "Black point": 0.04,
+        "White point": 0.92,
+        "Mix": 0.62
+      },
+      "colors": {
+        "Shadows": [
+          0.03,
+          0.14,
+          0.1
+        ],
+        "Highlights": [
+          0.9,
+          1,
+          0.72
+        ]
+      }
+    }
+  ]
+}

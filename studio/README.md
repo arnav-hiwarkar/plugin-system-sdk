@@ -33,6 +33,12 @@ Open **Pulse → Daybreak**. Move **Start** and **Finish** and hover the Tempera
 
 Choose **Portrait → Relief** and open a photo sample. Rotate **Light angle** and vary **Relief height**. The `slope` input follows the brightness of the image. Compare that to **Silk**, which smooths the flatter areas. For **Woodcut**, turn on the sample stroke and adjust **Soft brush falloff**. Only the measured channels used by the program need native controls. See [raster inputs](../docs/plugin-author-path.md#use-the-selected-image-in-a-portrait-program).
 
+## Save named variations
+
+Choose **Grade → Duet**. Under **Package controls → Variations**, use **Rosewood** and adjust the two colors. Type a new name and click **Capture**. Compare two choices with **Use**, then leave your preferred defaults on screen and export. **Update** overwrites a stored choice with the current control values. **Remove** deletes just that choice. **Undo edit** reverses either action.
+
+Use **From source…** to capture the default sliders and colors from another compatible JSON file under a new name. Native settings such as layer count and brush packs stay fixed. Choose the same control labels and types. See [variation rules and CLI commands](../docs/plugin-author-path.md#save-several-variations-in-one-package).
+
 ## Follow a calculation
 
 Open **Grade → Estuary**, choose **Edit blocks**, select `luma` and check **Preview selected block**. Try the `tinted` and `graded` rows in turn. Each selection feeds the chosen output through the same native operation. Uncheck the box to restore the whole program. To turn the selection into the new output, choose **Extract selected branch**. The editor removes all rows and controls outside its dependencies. **Remove unused blocks** does the same for the final output. Review the result, then keep the program or cancel.
