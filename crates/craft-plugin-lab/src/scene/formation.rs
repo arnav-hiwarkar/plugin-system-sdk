@@ -59,6 +59,29 @@ pub fn sample_at(layout: &Formation, field: Option<&Field>, orbit: f32, time: f3
         return Err("Choose a view angle within ±180 degrees.".into());
     }
     let points = layout.at(field, time)?;
+    draw(layout, orbit, &points)
+}
+
+pub fn sample_simulation(
+    layout: &Formation,
+    field: Option<&Field>,
+    simulation: craft_field::motion::Simulation,
+    orbit: f32,
+    sample: usize,
+    stopped: impl Fn() -> bool,
+) -> Result<Image, String> {
+    if sample >= Formation::SAMPLES || !(-180.0..=180.0).contains(&orbit) {
+        return Err("Choose a valid orbit and motion sample.".into());
+    }
+    let poses = simulation.poses(layout, field, &stopped)?;
+    if stopped() {
+        return Err("Simulation cancelled.".into());
+    }
+    let n = layout.count as usize;
+    draw(layout, orbit, &poses[sample * n..(sample + 1) * n])
+}
+
+fn draw(layout: &Formation, orbit: f32, points: &[craft_field::formation::Instance]) -> Result<Image, String> {
     let mut triangles = Vec::with_capacity(points.len() * 32);
     let (sin, cos) = orbit.to_radians().sin_cos();
     let mut mesh = Vec::with_capacity(32);

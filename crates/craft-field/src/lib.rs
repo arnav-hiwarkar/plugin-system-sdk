@@ -16,6 +16,7 @@ mod timeline;
 pub use raster::RasterRow;
 pub use timeline::Timeline;
 pub mod grade;
+pub mod motion;
 pub mod optics;
 
 use serde::{Deserialize, Serialize};
