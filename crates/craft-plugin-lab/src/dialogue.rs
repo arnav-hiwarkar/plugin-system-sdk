@@ -77,6 +77,25 @@ fn rms(e: i64) -> f32 {
     ((e as f64 / WINDOW as f64).sqrt() / 32768.0) as f32
 }
 
+/// Which microphones cleared a floor and remained close enough in level to count as overlap.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegionKind {
+    Quiet,
+    Left,
+    Right,
+    Both,
+}
+
+/// Half-open offsets in 48 kHz samples relative to the first measured frame.
+/// Peak is the maximum of the two window RMS levels in dBFS, floored at -120 dBFS.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Region {
+    pub start: usize,
+    pub end: usize,
+    pub kind: RegionKind,
+    pub peak_db: f32,
+}
+
 /// Two microphone energies per 100 ms. At most 600 one-second blocks, with no retained PCM.
 pub struct Tracks {
     windows: usize,
@@ -123,6 +142,59 @@ impl Tracks {
     /// Unweighted RMS for the two preview lanes. Use the measured energies for all detector decisions.
     pub fn levels(&self) -> impl Iterator<Item = [f32; 2]> + '_ {
         self.blocks.iter().flat_map(|[a, b]| (0..a.len).map(move |i| [rms(a.values[i]), rms(b.values[i])]))
+    }
+
+    /// Coalesce consecutive equivalent windows. Omit short runs without merging across the gap.
+    pub fn regions(&self, floor_db: f32, overlap_db: f32, min_windows: usize, cancelled: impl Fn() -> bool) -> Result<Vec<Region>, &'static str> {
+        if self.seen != self.windows {
+            return Err("Measure both microphones through the last window first.");
+        }
+        if !(-90.0..=-6.0).contains(&floor_db) || !(0.0..=24.0).contains(&overlap_db) || !(1..=100).contains(&min_windows) {
+            return Err("Choose a floor from -90 to -6 dBFS, overlap from 0 to 24 dB and 1–100 windows.");
+        }
+        let floor = 10.0f32.powf(floor_db / 20.0);
+        let ratio = 10.0f32.powf(-overlap_db / 20.0);
+        let mut regions = Vec::with_capacity((self.windows / min_windows).min(128));
+        let mut run: Option<Region> = None;
+        let mut peak = 0.0f32;
+        let mut emit = |mut r: Region, p: f32| {
+            if r.end - r.start >= min_windows * WINDOW {
+                r.peak_db = 20.0 * p.max(0.000001).log10();
+                regions.push(r);
+            }
+        };
+        for (i, [a, b]) in self.levels().enumerate() {
+            if i % 10 == 0 && cancelled() {
+                return Err("Microphone analysis cancelled.");
+            }
+            let high = a.max(b);
+            let low = a.min(b);
+            let kind = if high < floor {
+                RegionKind::Quiet
+            } else if low >= floor && low >= high * ratio {
+                RegionKind::Both
+            } else if a > b {
+                RegionKind::Left
+            } else {
+                RegionKind::Right
+            };
+            if run.as_ref().is_some_and(|r| r.kind != kind) {
+                if let Some(r) = run.take() {
+                    emit(r, peak);
+                }
+                peak = 0.0;
+            }
+            let active = run.get_or_insert(Region { start: i * WINDOW, end: 0, kind, peak_db: 0.0 });
+            active.end = (i + 1) * WINDOW;
+            peak = peak.max(high);
+        }
+        if cancelled() {
+            return Err("Microphone analysis cancelled.");
+        }
+        if let Some(r) = run {
+            emit(r, peak);
+        }
+        Ok(regions)
     }
 
     pub fn detect(
