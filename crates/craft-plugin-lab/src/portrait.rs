@@ -16,45 +16,52 @@ pub struct Retouch {
     tone_gain: f32,
 }
 
-fn low_band(width: usize, image: &[[u8; 3]], radius: usize) -> Vec<[u8; 3]> {
+fn low_band(width: usize, image: &[[u8; 3]], alpha: Option<&[u8]>, radius: usize) -> Vec<[u8; 3]> {
     let height = image.len() / width;
     let mut low = Vec::with_capacity(image.len());
-    let mut columns = vec![[0u32; 3]; width];
+    let mut columns = vec![[0u32; 4]; width];
+    let weighted = |i: usize| {
+        let [r, g, b] = image[i].map(u32::from);
+        let weight = alpha.map_or(1, |a| u32::from(a[i]));
+        [r * weight, g * weight, b * weight, weight]
+    };
     let mut bottom = 0;
     for y in 0..height {
         let top = y.saturating_sub(radius);
         if top > 0 {
-            for (sum, pixel) in columns.iter_mut().zip(&image[(top - 1) * width..]) {
-                for c in 0..3 {
-                    sum[c] -= u32::from(pixel[c]);
+            for (x, sum) in columns.iter_mut().enumerate() {
+                let pixel = weighted((top - 1) * width + x);
+                for c in 0..4 {
+                    sum[c] -= pixel[c];
                 }
             }
         }
         while bottom < (y + radius + 1).min(height) {
-            for (sum, pixel) in columns.iter_mut().zip(&image[bottom * width..]) {
-                for c in 0..3 {
-                    sum[c] += u32::from(pixel[c]);
+            for (x, sum) in columns.iter_mut().enumerate() {
+                let pixel = weighted(bottom * width + x);
+                for c in 0..4 {
+                    sum[c] += pixel[c];
                 }
             }
             bottom += 1;
         }
-        let mut row = [0u32; 3];
+        let mut row = [0u32; 4];
         let mut right = 0;
         for x in 0..width {
             let left = x.saturating_sub(radius);
             if left > 0 {
-                for c in 0..3 {
+                for c in 0..4 {
                     row[c] -= columns[left - 1][c];
                 }
             }
             while right < (x + radius + 1).min(width) {
-                for c in 0..3 {
+                for c in 0..4 {
                     row[c] += columns[right][c];
                 }
                 right += 1;
             }
-            let count = ((right - left) * (bottom - top)) as u32;
-            low.push(row.map(|v| ((v + count / 2) / count) as u8));
+            let weight = row[3];
+            low.push(if weight == 0 { image[y * width + x] } else { std::array::from_fn(|c| ((row[c] + weight / 2) / weight) as u8) });
         }
     }
     low
@@ -63,9 +70,16 @@ fn low_band(width: usize, image: &[[u8; 3]], radius: usize) -> Vec<[u8; 3]> {
 impl Retouch {
     /// Compute the low band once. Changing a gain or mask reuses it at full resolution.
     pub fn separate(width: usize, image: &[[u8; 3]], radius: usize) -> Result<Retouch, Refusal> {
+        Self::separate_with_alpha(width, image, None, radius)
+    }
+
+    /// Weight the neighbourhood by opacity so hidden RGB cannot colour visible edges.
+    /// The caller owns alpha and supplies straight RGB. Coverage remains independent.
+    pub fn separate_with_alpha(width: usize, image: &[[u8; 3]], alpha: Option<&[u8]>, radius: usize) -> Result<Retouch, Refusal> {
         use craft_brush_pack::{MAX_MASK_PIXELS, MAX_MASK_SIDE};
         if !(2..=MAX_MASK_SIDE).contains(&width)
             || image.len() > MAX_MASK_PIXELS
+            || alpha.is_some_and(|a| a.len() != image.len())
             || !image.len().is_multiple_of(width)
             || !(2..=MAX_MASK_SIDE).contains(&(image.len() / width))
         {
@@ -76,7 +90,7 @@ impl Retouch {
         }
         Ok(Retouch {
             width,
-            low: low_band(width, image, radius),
+            low: low_band(width, image, alpha, radius),
             original: image.to_vec(),
             mask: vec![0; image.len()],
             detail_gain: 1.0,
