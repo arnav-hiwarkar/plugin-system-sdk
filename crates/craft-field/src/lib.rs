@@ -430,7 +430,7 @@ impl Kernel<'_> {
                 let node = self.nodes[index];
                 use Node::*;
                 let (inputs, outputs) = self.registers.split_at_mut(layout.slot(index as u8));
-                let invariant = layout.varying & (1 << index) == 0;
+                let invariant = layout.per_lane & (1 << index) == 0;
                 let len = if invariant { 1 } else { src.len() };
                 let out = &mut outputs[0][..len];
                 let read = |r: u8, i: usize| inputs[layout.slot(r)][i];
@@ -494,7 +494,7 @@ impl Kernel<'_> {
                     Diffuse(a, b) => map(out, |i| [geometry::diffuse(read(a, i), read(b, i)); 3]),
                     Reflect(a, b) => map(out, |i| geometry::reflect(read(a, i), read(b, i))),
                     Spin(a, b, c) => {
-                        if layout.varying & ((1u32 << b) | (1u32 << c)) == 0 {
+                        if layout.per_lane & ((1u32 << b) | (1u32 << c)) == 0 {
                             let rotation = geometry::Rotation::new(read(b, 0), read(c, 0)[0]);
                             map(out, |i| rotation.apply(read(a, i)));
                         } else {
@@ -503,7 +503,7 @@ impl Kernel<'_> {
                     }
                     Rotate(a, b) => {
                         let rotate = |[x, y, z]: Vector, (s, c): (f32, f32)| [x * c - y * s, x * s + y * c, z];
-                        if layout.varying & (1 << b) == 0 {
+                        if layout.per_lane & (1 << b) == 0 {
                             let angle = read(b, 0)[0].sin_cos();
                             map(out, |i| rotate(read(a, i), angle));
                         } else {

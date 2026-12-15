@@ -8,22 +8,27 @@ pub(super) struct Layout {
     pub count: usize,
     pub active: u32,
     pub varying: u32,
+    pub per_lane: u32,
 }
 
 impl Layout {
     pub fn new(nodes: &[Node], live: u32, independent: u32) -> Self {
-        let mut plan = Self { slots: [0; MAX_NODES], count: 0, active: 0, varying: 0 };
+        let mut plan = Self { slots: [0; MAX_NODES], count: 0, active: 0, varying: 0, per_lane: 0 };
         let mut keys = [None; MAX_NODES];
         for (i, &node) in nodes.iter().enumerate() {
             if live & (1 << i) == 0 {
                 continue;
             }
             let (args, len) = node.inputs();
-            if matches!(node, Node::Source | Node::Position | Node::Time)
-                || node.reads_raster()
-                || node.reads_meter()
-                || args[..len].iter().any(|&r| plan.varying & (1 << r) != 0)
-            {
+            let mut parents = 0u32;
+            for &r in &args[..len] {
+                parents |= 1 << r;
+            }
+            let per_lane = matches!(node, Node::Source | Node::Position) || node.reads_raster() || node.reads_meter() || plan.per_lane & parents != 0;
+            if per_lane {
+                plan.per_lane |= 1 << i;
+            }
+            if per_lane || node == Node::Time || plan.varying & parents != 0 {
                 plan.varying |= 1 << i;
             }
             let mut values = [0_u32; 3];

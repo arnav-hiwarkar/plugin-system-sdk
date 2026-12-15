@@ -246,6 +246,25 @@ impl Workspace {
                 {
                     self.insert(end, Op::Mix);
                     changed = true;
+                } else if end > 0
+                    && self.original.settings.operation() == Reference::Formation
+                    && !self.blocks.iter().any(|b| b.op == Op::Time)
+                    && ui
+                        .add_enabled(end + 8 <= Block::LIMIT, egui::Button::new("Animate orbit"))
+                        .on_hover_text("Rotate the path about its center over the selected layer span. Keep tint and shape.")
+                        .on_disabled_hover_text("Free eight blocks for an orbit.")
+                        .clicked()
+                {
+                    match self.rebuild(&self.blocks).and_then(|draft| draft.with_orbit()).and_then(|next| next.blocks()) {
+                        Ok(blocks) => {
+                            self.blocks = blocks;
+                            self.selected = self.blocks.len() - 1;
+                            self.import_error = None;
+                            self.solo = false;
+                            changed = true;
+                        }
+                        Err(e) => self.import_error = Some(e),
+                    }
                 } else if !multi
                     && end > 0
                     && matches!(self.original.settings.operation(), Reference::Beacon | Reference::Formation | Reference::Pulse)

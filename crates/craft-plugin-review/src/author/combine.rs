@@ -64,6 +64,56 @@ fn normalized(blocks: &mut Vec<Block>, index: u8, bounds: &mut Option<[u8; 2]>) 
 }
 
 impl Draft {
+    /// Rotate the position output of a Formation about its vertical center line.
+    /// Original appearance branches remain independent. The angle is editable in radians.
+    pub fn with_orbit(&self) -> Result<Self, String> {
+        if self.settings.operation() != Reference::Formation {
+            return Err("Choose a Formation path to animate.".into());
+        }
+        let mut blocks = self.blocks()?;
+        if blocks.is_empty() || blocks.len() + 8 > Block::LIMIT {
+            return Err("Start with a path and leave eight free blocks for its orbit.".into());
+        }
+        if blocks.iter().any(|b| b.op == Op::Time) {
+            return Err("This path already uses time. Edit its motion blocks.".into());
+        }
+        let output = if blocks.last().is_some_and(|b| b.op == Op::Outputs) { blocks.pop() } else { None };
+        let path = output.as_ref().map_or((blocks.len() - 1) as u8, |b| b.inputs[0]);
+        let mut center = Block::new("pivot", Op::Value);
+        center.value = [0.5; 3];
+        let center = push(&mut blocks, center);
+        let mut local = Block::new("localPoint", Op::Sub);
+        local.inputs = [path, center, 0];
+        let local = push(&mut blocks, local);
+        let mut axis = Block::new("up", Op::Vector);
+        axis.value = [0.0, 1.0, 0.0];
+        let axis = push(&mut blocks, axis);
+        let time = push(&mut blocks, Block::new("elapsed", Op::Time));
+        let mut sweep = Block::new("sweep", Op::Value);
+        let turn = std::f32::consts::TAU;
+        sweep.value = [turn; 3];
+        if blocks.iter().filter(|b| matches!(b.op, Op::Color | Op::Slider)).count() < 8 {
+            sweep.op = Op::Slider;
+            sweep.label = "Orbit radians".into();
+            sweep.value = [turn, -2.0 * turn, 2.0 * turn];
+        }
+        let sweep = push(&mut blocks, sweep);
+        let mut angle = Block::new("rotation", Op::Mul);
+        angle.inputs = [time, sweep, 0];
+        let angle = push(&mut blocks, angle);
+        let mut spin = Block::new("turned", Op::Spin);
+        spin.inputs = [local, axis, angle];
+        let spin = push(&mut blocks, spin);
+        let mut world = Block::new("moving", Op::Add);
+        world.inputs = [spin, center, 0];
+        let world = push(&mut blocks, world);
+        if let Some(mut output) = output {
+            output.inputs[0] = world;
+            push(&mut blocks, output);
+        }
+        self.with_blocks(&blocks)
+    }
+
     /// Keep the primary output and append two neutral outputs for the selected adapter.
     pub fn with_appearance(&self) -> Result<Self, String> {
         let mut blocks = self.blocks()?;
