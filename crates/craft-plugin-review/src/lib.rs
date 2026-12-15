@@ -14,7 +14,7 @@ mod controls;
 pub use controls::{ColorBinding, ColorControl, Control, Slider};
 mod invocation;
 mod preview;
-pub use invocation::{Cancellation, Capabilities, Grant, Offer, PortraitResources, Settings};
+pub use invocation::{BoundProgram, Cancellation, Capabilities, Grant, Offer, PortraitResources, Settings};
 pub use preview::PreviewTask;
 use std::{fs, io::Read, path::Path, sync::Arc};
 pub mod glow;

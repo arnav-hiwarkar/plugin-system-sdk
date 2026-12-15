@@ -96,12 +96,13 @@ pub struct Capabilities {
     pub field_v2: bool,
     pub sliders: bool,
     pub colors: bool,
+    pub lut: bool,
     pub mask_paint: bool,
     pub pressure: bool,
 }
 
 impl Capabilities {
-    pub const ALL: Self = Self { field_v1: true, field_v2: true, sliders: true, colors: true, mask_paint: true, pressure: true };
+    pub const ALL: Self = Self { field_v1: true, field_v2: true, sliders: true, colors: true, lut: true, mask_paint: true, pressure: true };
 
     fn negotiate(self, package: &crate::ReviewedPackage) -> Result<Self, String> {
         let repair = matches!(package.settings(), Some(Settings::Mend { .. }));
@@ -112,6 +113,7 @@ impl Capabilities {
         let required = Self {
             field_v1: recipe.is_some_and(|r| r.field.is_some()),
             field_v2: recipe.and_then(|r| r.field.as_ref()).is_some_and(|f| f.version == 2),
+            lut: recipe.is_some_and(|r| r.lut.is_some()),
             colors: recipe.is_some_and(|r| !r.colors.is_empty()),
             sliders: recipe.is_some_and(|r| !r.sliders.is_empty()),
             mask_paint: repair || recipe.is_some_and(|r| r.brushes.is_some()),
@@ -128,6 +130,9 @@ impl Capabilities {
         }
         if required.colors && !self.colors {
             return Err("This adapter cannot present package color pickers.".into());
+        }
+        if required.lut && !self.lut {
+            return Err("This adapter cannot use an embedded Grade table.".into());
         }
         if required.mask_paint && !self.mask_paint {
             return Err("This adapter lacks brush masks.".into());
@@ -238,6 +243,9 @@ impl Review {
         }
         let required = capabilities.negotiate(&import.package)?;
         let permission = match (wanted, required.field_v1) {
+            (Reference::Grade, _) if required.lut => {
+                "Preview the embedded 17³ RGB table and color adjustments. Apply changes color on this target only."
+            }
             (Reference::Beacon, _) if required.mask_paint => {
                 "Preview the selected layer and paint a light holdout. Apply saves one editable light, its motion and the painted coverage."
             }
@@ -272,6 +280,23 @@ impl Review {
         }
         let cancellation = Cancellation { import: current.import.clone(), cancelled: Arc::new(AtomicBool::new(false)) };
         Ok(Grant { import: current.import, target, settings: current.settings, cancellation })
+    }
+}
+
+/// Private computation inputs frozen together under one grant. The editor still checks the target before adoption.
+pub struct BoundProgram {
+    settings: Settings,
+    field: Option<craft_field::Field>,
+    lut: Option<crate::recipe::Lut>,
+}
+
+impl BoundProgram {
+    pub fn field(&self) -> Option<&craft_field::Field> {
+        self.field.as_ref()
+    }
+
+    pub fn grade(&self) -> Result<crate::recipe::Grade, String> {
+        self.settings.bake_grade(self.field(), self.lut.as_ref())
     }
 }
 
@@ -315,16 +340,23 @@ impl<T: PartialEq> Grant<T> {
         }
     }
 
+    /// Freeze the entire reviewed program, including resources, before sending work to another thread.
+    pub fn program(&self, review: &Review, current: &T, values: &[f32], settings: Settings) -> Result<BoundProgram, String> {
+        if self.check(review, current)?.operation() != settings.operation() {
+            return Err("These controls do not match the enabled operation.".into());
+        }
+        settings.validate()?;
+        let field = self.field_with(review, current, values)?;
+        let lut = match review.0.as_ref().map(|i| &i.package) {
+            Some(crate::ReviewedPackage::Recipe { recipe, .. }) => recipe.lut.clone(),
+            _ => None,
+        };
+        Ok(BoundProgram { settings, field, lut })
+    }
+
     /// Bake only the reviewed grade with the host's current controls.
     pub fn grade(&self, review: &Review, current: &T, values: &[f32], settings: Settings) -> Result<crate::recipe::Grade, String> {
-        if self.check(review, current)?.operation() != Reference::Grade {
-            return Err("Choose a Grade package.".into());
-        }
-        let Settings::Grade { contrast, saturation, strength } = settings else {
-            return Err("Use grade controls.".into());
-        };
-        let field = self.field_with(review, current, values)?;
-        crate::recipe::Grade::bake(field.as_ref(), contrast, saturation, strength).map_err(str::to_string)
+        self.program(review, current, values, settings)?.grade()
     }
 
     /// Resolve only the reviewed pack. No file reads or host defaults are implicit.

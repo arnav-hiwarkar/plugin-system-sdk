@@ -5,13 +5,13 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 11];
+pub const API: [u16; 2] = [1, 12];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
     Field, Node,
     drift::Drift,
     formation::{Formation, Instance, Solid},
-    grade::Grade,
+    grade::{Grade, Lut},
 };
 
 /// A declaration can be edited in JSON or built from the typed SDK. Only validated bytes cross into review.
@@ -31,13 +31,25 @@ pub struct Recipe {
     pub sliders: Vec<crate::Slider>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub colors: Vec<crate::ColorBinding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lut: Option<Lut>,
 }
 
 impl Recipe {
     pub fn new(id: &str, version: [u32; 3], settings: Settings) -> Result<Self, String> {
         let id = ExtensionId::new(id).map_err(|e| e.to_string())?;
-        let recipe =
-            Self { schema: SCHEMA_ID.into(), id, version, api: API, settings, field: None, brushes: None, sliders: Vec::new(), colors: Vec::new() };
+        let recipe = Self {
+            schema: SCHEMA_ID.into(),
+            id,
+            version,
+            api: API,
+            settings,
+            field: None,
+            brushes: None,
+            sliders: Vec::new(),
+            colors: Vec::new(),
+            lut: None,
+        };
         recipe.validate()?;
         Ok(recipe)
     }
@@ -80,6 +92,9 @@ impl Recipe {
         let [major, minor] = self.api;
         if major != API[0] || minor > API[1] {
             return Err(format!("Recipe requires API {major}.{minor}. This kit supports {}.{}.", API[0], API[1]));
+        }
+        if self.lut.is_some() && (minor < 12 || !matches!(self.settings, Settings::Grade { .. })) {
+            return Err("Embedded 3D tables require a Grade recipe using API 1.12 or later.".into());
         }
         if minor < 8 && matches!(self.settings, Settings::Drift(_)) {
             return Err("Drift requires recipe API 1.8.".into());
@@ -125,6 +140,13 @@ impl Recipe {
 }
 
 impl Settings {
+    pub(crate) fn bake_grade(self, field: Option<&Field>, lut: Option<&Lut>) -> Result<Grade, String> {
+        let Self::Grade { contrast, saturation, strength } = self else {
+            return Err("Use grade controls.".into());
+        };
+        Grade::bake_with(field, lut, contrast, saturation, strength).map_err(str::to_owned)
+    }
+
     /// Validate edited native controls against the same ranges as authored packages.
     pub fn validate(self) -> Result<(), String> {
         let unit = |v: f32| (0.0..=1.0).contains(&v);

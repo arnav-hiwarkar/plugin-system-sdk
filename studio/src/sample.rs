@@ -5,10 +5,7 @@ use craft_plugin_lab::{
     mend::Mend,
     portrait::Pass,
 };
-use craft_plugin_review::{
-    Settings,
-    recipe::{Grade, Recipe},
-};
+use craft_plugin_review::{Settings, recipe::Recipe};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const W: usize = 384;
@@ -180,8 +177,8 @@ pub fn render(recipe: Recipe, view: View, stop: &AtomicBool) -> Result<Output, S
     }
     let mut input = picture();
     let (after, caption) = match recipe.settings {
-        Settings::Grade { contrast, saturation, strength } => {
-            let grade = Grade::bake(recipe.field.as_ref(), contrast, saturation, strength)?;
+        Settings::Grade { .. } => {
+            let grade = recipe.grade()?;
             let mut after = Vec::with_capacity(input.len() * 4);
             for row in input.chunks_exact(W) {
                 if cancelled() {

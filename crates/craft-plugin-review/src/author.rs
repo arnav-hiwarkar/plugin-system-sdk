@@ -31,13 +31,15 @@ pub struct Draft {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub colors: Vec<ColorBinding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lut: Option<crate::recipe::Lut>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<Vec<String>>,
 }
 
 impl From<Recipe> for Draft {
     fn from(recipe: Recipe) -> Self {
-        let Recipe { schema, id, version, api, settings, field, brushes, sliders, colors } = recipe;
-        Self { schema, id: id.as_str().into(), version, api, settings, field, brushes, sliders, colors, program: None }
+        let Recipe { schema, id, version, api, settings, field, brushes, sliders, colors, lut } = recipe;
+        Self { schema, id: id.as_str().into(), version, api, settings, field, brushes, sliders, colors, lut, program: None }
     }
 }
 
@@ -64,9 +66,9 @@ impl Draft {
     }
 
     fn lower(self) -> Result<Recipe, String> {
-        let Self { schema, id, version, api, settings, field, brushes, sliders, colors, program } = self;
+        let Self { schema, id, version, api, settings, field, brushes, sliders, colors, lut, program } = self;
         let id = ExtensionId::new(&id).map_err(|e| e.to_string())?;
-        let recipe = Recipe { schema, id, version, api, settings, field, brushes, sliders, colors };
+        let recipe = Recipe { schema, id, version, api, settings, field, brushes, sliders, colors, lut };
         if let Some(lines) = program {
             return recipe.with_program(&lines);
         }
@@ -133,6 +135,12 @@ impl Draft {
 }
 
 impl Recipe {
+    /// Bake the defaults exactly as an enabled Grade with unchanged controls would.
+    pub fn grade(&self) -> Result<crate::recipe::Grade, String> {
+        self.validate()?;
+        self.settings.bake_grade(self.field.as_ref(), self.lut.as_ref())
+    }
+
     /// Start a new identity from a reference or a validated recipe. No consent is transferred.
     pub fn fork(package: &[u8], id: &str) -> Result<Self, String> {
         use crate::ReviewedPackage;
@@ -140,7 +148,7 @@ impl Recipe {
         let settings = imported.settings().ok_or("Choose a reference or recipe package.")?;
         let mut copy = Self::new(id, [1, 0, 0], settings)?;
         if let ReviewedPackage::Recipe { recipe, .. } = imported {
-            let Self { id, field, brushes, sliders, colors, .. } = *recipe;
+            let Self { id, field, brushes, sliders, colors, lut, .. } = *recipe;
             if copy.id == id {
                 return Err("Give the copy a different package ID.".into());
             }
@@ -148,6 +156,7 @@ impl Recipe {
             copy.brushes = brushes;
             copy.sliders = sliders;
             copy.colors = colors;
+            copy.lut = lut;
         }
         copy.validate()?;
         Ok(copy)

@@ -51,7 +51,7 @@ fn run() -> Result<()> {
         ["fork", path, "--id", id] => {
             let bytes = bounded(Path::new(path), MAX_PACKAGE_BYTES)?;
             let copy = Recipe::fork(&bytes, id)?;
-            write_recipe(id, &serde_json::to_vec_pretty(&copy)?)
+            write_recipe(id, &Draft::from(copy).source()?)
         }
         ["new", name, "--id", id, "--curve"] => {
             let entry = operation(name)?;
@@ -100,10 +100,7 @@ fn run() -> Result<()> {
         }
         ["cube", path] => {
             let recipe = Recipe::from_source(&bounded(Path::new(path), MAX_PACKAGE_BYTES)?)?;
-            let craft_plugin_review::Settings::Grade { contrast, saturation, strength } = recipe.settings else {
-                return Err("Choose a grade source JSON file.".into());
-            };
-            let table = craft_plugin_review::recipe::Grade::bake(recipe.field.as_ref(), contrast, saturation, strength)?;
+            let table = recipe.grade()?;
             let file = Path::new(path).with_extension("cube");
             publish(&file, table.cube().as_bytes(), false)?;
             line(display(&file)?)
