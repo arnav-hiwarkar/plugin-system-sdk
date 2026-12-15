@@ -814,6 +814,12 @@ editors. Its per-tile fuel and memory limits do not settle process isolation, wh
 limits, cancellation latency or revocation. Those are prerequisites for any executable
 profile. These packages provide bounded vector math only.
 
+## Estimate a Portrait selection
+
+In Studio choose **Check selection size** below Review and enter the selection bounds. The suggested dimensions preserve the aspect ratio to the nearest pixel, with a minimum of two pixels on each side. This changes only the estimate. In PhotoCraft a refusal for oversized input gives the same recommendation before pixel transfer.
+
+Use `craft-ext fit examples/recipes/Vane.json 1024 1024` or `craft-ext fit examples/recipes/Vane.craftplugin 3840 2160`. A size that exceeds the budget returns a nonzero exit status. Rust authors can call `recipe.portrait_budget()?.estimate([width, height])?`. Read `fits()`, `suggested`, `field_work` and `gpu`. The work estimate counts declared expressions, including unused ones, over the bounding rectangle before painting. It excludes native image access, separation, transfer and UI. GPU eligibility describes default settings only. Neither a fit nor a successful import grants access or guarantees hardware.
+
 ## Host-generated shaders
 
 A host calls `Field::rgba8_compute(width, height)` after review, binding and admission. A valid graph outside the supported subset returns `Ok(None)` for CPU rendering. Invalid input returns an error. The optional craft-pixel-gpu adapter implements the host side for Studio and PhotoCraft. Use straight RGBA8 with neutral detail and tone. Call `selection.render_using(&pass, paint, None, Some(&craft_pixel_gpu::Gpu), cancelled)` after opt-in and check `output.accelerated`. The CPU takes over if the operation or driver is unavailable. The package cannot supply a shader, a binding name or device code.

@@ -32,6 +32,7 @@ pub struct Studio {
     gallery: Option<crate::gallery::Gallery>,
     view: View,
     media: crate::media::SampleMedia,
+    bounds: [u32; 2],
 }
 
 impl Studio {
@@ -58,6 +59,7 @@ impl Studio {
             gallery: None,
             view: View::default(),
             media: Default::default(),
+            bounds: [1920, 1080],
         })
     }
 
@@ -524,6 +526,36 @@ impl Studio {
         } else {
             ui.strong("Review · Off");
             ui.label(artifact.permission);
+            if let Some(budget) = artifact.budget {
+                let bounds = &mut self.bounds;
+                ui.collapsing("Check selection size", |ui| {
+                    ui.weak("Use the bounding rectangle in pixels. This estimate leaves the sample and package unchanged.");
+                    for (value, axis) in bounds.iter_mut().zip(["Width", "Height"]) {
+                        ui.add(egui::Slider::new(value, 2..=65536).logarithmic(true).text(axis));
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        for size in [[1024, 1024], [1920, 1080], [3840, 2160]] {
+                            if ui.button(format!("{} × {}", size[0], size[1])).clicked() {
+                                *bounds = size;
+                            }
+                        }
+                    });
+                    match budget.estimate(*bounds) {
+                        Ok(fit) if fit.fits() => {
+                            ui.label(fit.to_string());
+                        }
+                        Ok(fit) => {
+                            ui.colored_label(ui.visuals().warn_fg_color, fit.to_string());
+                            if ui.button("Use suggested size").clicked() {
+                                *bounds = fit.suggested;
+                            }
+                        }
+                        Err(reason) => {
+                            ui.label(reason);
+                        }
+                    }
+                });
+            }
             for target in &artifact.destinations {
                 match &target.compatible {
                     Ok(()) => {
