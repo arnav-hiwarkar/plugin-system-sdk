@@ -134,6 +134,7 @@ name = "craft-plugin-lab"
 version = "0.1.0"
 dependencies = [
  "craft-brush-pack",
+ "craft-field",
  "craft-glow-host",
 ]
 

@@ -16,13 +16,17 @@ pub struct Retouch {
     tone_gain: f32,
 }
 
-fn low_band(width: usize, image: &[[u8; 3]], alpha: Option<&[u8]>, radius: usize) -> Vec<[u8; 3]> {
-    let height = image.len() / width;
-    let mut low = Vec::with_capacity(image.len());
+fn bands<E>(
+    width: usize,
+    height: usize,
+    radius: usize,
+    read: impl Fn(usize) -> [u8; 4],
+    mut emit: impl FnMut(usize, &[[u8; 3]]) -> Result<(), E>,
+) -> Result<(), E> {
+    let mut low = Vec::with_capacity(width);
     let mut columns = vec![[0u32; 4]; width];
     let weighted = |i: usize| {
-        let [r, g, b] = image[i].map(u32::from);
-        let weight = alpha.map_or(1, |a| u32::from(a[i]));
+        let [r, g, b, weight] = read(i).map(u32::from);
         [r * weight, g * weight, b * weight, weight]
     };
     let mut bottom = 0;
@@ -61,10 +65,128 @@ fn low_band(width: usize, image: &[[u8; 3]], alpha: Option<&[u8]>, radius: usize
                 right += 1;
             }
             let weight = row[3];
-            low.push(if weight == 0 { image[y * width + x] } else { std::array::from_fn(|c| ((row[c] + weight / 2) / weight) as u8) });
+            low.push(if weight == 0 {
+                std::array::from_fn(|c| read(y * width + x)[c])
+            } else {
+                std::array::from_fn(|c| ((row[c] + weight / 2) / weight) as u8)
+            });
         }
+        emit(y, &low)?;
+        low.clear();
     }
-    low
+    Ok(())
+}
+
+fn blend(original: [u8; 3], low: [u8; 3], m: u8, detail_gain: f32, tone_gain: f32) -> [u8; 3] {
+    let w = f32::from(m) / 255.0;
+    let detail = 1.0 + (detail_gain - 1.0) * w;
+    let tone = 1.0 + (tone_gain - 1.0) * w;
+    std::array::from_fn(|c| {
+        let mean = f32::from(low[c]);
+        (mean * tone + (f32::from(original[c]) - mean) * detail).round().clamp(0.0, 255.0) as u8
+    })
+}
+
+/// A single-use render from straight RGBA8. The result contains only RGB. The editor retains alpha.
+#[derive(Debug)]
+pub struct Pass {
+    pub radius: usize,
+    pub detail_gain: f32,
+    pub tone_gain: f32,
+    pub field: Option<craft_field::Field>,
+}
+
+/// The editor can display the small preview and adopt the exact retained output on Apply.
+pub struct Output {
+    pub rgb: Vec<[u8; 3]>,
+    pub touched: usize,
+    pub size: [usize; 2],
+    pub thumbnail: Vec<u8>,
+}
+
+impl Pass {
+    /// Run before reading pixels, and again when consuming the actual buffers.
+    pub fn admit(&self, width: usize, height: usize) -> Result<(), &'static str> {
+        use craft_brush_pack::{MAX_MASK_PIXELS, MAX_MASK_SIDE};
+        if !(2..=MAX_MASK_SIDE).contains(&width) || !(2..=MAX_MASK_SIDE).contains(&height) || width * height > MAX_MASK_PIXELS {
+            return Err("Choose a smaller selection with at least two pixels per side.");
+        }
+        if !(1..=8).contains(&self.radius) || ![self.detail_gain, self.tone_gain].into_iter().all(|v| (0.0..=2.0).contains(&v)) {
+            return Err("Use a radius of 1–8 pixels and gains of 0–200%.");
+        }
+        if let Some(field) = &self.field {
+            field.admit(width, height)?;
+        }
+        Ok(())
+    }
+
+    /// One moving window, one output, row-sized scratch. Interrupted work never produces an Output.
+    pub fn render(&self, width: usize, source: &[[u8; 4]], mask: &[u8], cancelled: impl Fn() -> bool) -> Result<Output, &'static str> {
+        if width == 0 || !source.len().is_multiple_of(width) || mask.len() != source.len() {
+            return Err("Source and coverage must have the same extent.");
+        }
+        let height = source.len() / width;
+        self.admit(width, height)?;
+        let mut kernel = self.field.as_ref().map(|f| f.prepare(width, height)).transpose()?;
+        let step = width.max(height).div_ceil(384);
+        let size = [width.div_ceil(step), height.div_ceil(step)];
+        let mut thumbnail = Vec::with_capacity(size[0] * size[1] * 4);
+        let mut rgb = Vec::new();
+        rgb.try_reserve_exact(source.len()).map_err(|_| "Not enough memory for a preview. Choose a smaller area.")?;
+        let mut touched = 0;
+        let mut row = vec![[0.0; 3]; if kernel.is_some() { width } else { 0 }];
+        let mut emit = |y: usize, low: &[[u8; 3]]| -> Result<(), &'static str> {
+            if cancelled() {
+                return Err("Preview cancelled.");
+            }
+            let start = y * width;
+            let input = &source[start..start + width];
+            let coverage = &mask[start..start + width];
+            for (x, (dst, original)) in row.iter_mut().zip(input).enumerate() {
+                *dst = std::array::from_fn(|c| {
+                    let value = f32::from(original[c]);
+                    let mean = if low.is_empty() { value } else { f32::from(low[x][c]) };
+                    ((mean * self.tone_gain + (value - mean) * self.detail_gain) / 255.0).clamp(0.0, 1.0)
+                });
+            }
+            if let Some(k) = &mut kernel {
+                k.row(y, &mut row)?;
+            }
+            for (x, (&[r, g, b, a], &m)) in input.iter().zip(coverage).enumerate() {
+                let original = [r, g, b];
+                let pixel = if a == 0 || m == 0 {
+                    original
+                } else {
+                    touched += 1;
+                    if kernel.is_some() {
+                        std::array::from_fn(|c| {
+                            let value = f32::from(original[c]);
+                            (value + (row[x][c] * 255.0 - value) * (f32::from(m) / 255.0)).round() as u8
+                        })
+                    } else {
+                        blend(original, low.get(x).copied().unwrap_or(original), m, self.detail_gain, self.tone_gain)
+                    }
+                };
+                rgb.push(pixel);
+                if y.is_multiple_of(step) && x.is_multiple_of(step) {
+                    thumbnail.extend_from_slice(&pixel);
+                    thumbnail.push(a);
+                }
+            }
+            Ok(())
+        };
+        if self.detail_gain == self.tone_gain {
+            for y in 0..height {
+                emit(y, &[])?;
+            }
+        } else {
+            bands(width, height, self.radius, |i| source[i], emit)?;
+        }
+        if touched == 0 {
+            return Err("The mask covers no visible pixels.");
+        }
+        Ok(Output { rgb, touched, size, thumbnail })
+    }
 }
 
 impl Retouch {
@@ -88,14 +210,21 @@ impl Retouch {
         if !(1..=8).contains(&radius) {
             return Err(Refusal::Radius);
         }
-        Ok(Retouch {
+        let mut low = Vec::with_capacity(image.len());
+        bands(
             width,
-            low: low_band(width, image, alpha, radius),
-            original: image.to_vec(),
-            mask: vec![0; image.len()],
-            detail_gain: 1.0,
-            tone_gain: 1.0,
-        })
+            image.len() / width,
+            radius,
+            |i| {
+                let [r, g, b] = image[i];
+                [r, g, b, alpha.map_or(1, |a| a[i])]
+            },
+            |_, row| {
+                low.extend_from_slice(row);
+                Ok::<_, Refusal>(())
+            },
+        )?;
+        Ok(Retouch { width, low, original: image.to_vec(), mask: vec![0; image.len()], detail_gain: 1.0, tone_gain: 1.0 })
     }
 
     pub fn set_mask(&mut self, mask: &[u8]) -> Result<(), Refusal> {
@@ -132,13 +261,7 @@ impl Retouch {
                 if m == 0 {
                     return *original;
                 }
-                let w = f32::from(m) / 255.0;
-                let detail = 1.0 + (self.detail_gain - 1.0) * w;
-                let tone = 1.0 + (self.tone_gain - 1.0) * w;
-                std::array::from_fn(|c| {
-                    let mean = f32::from(low[c]);
-                    (mean * tone + (f32::from(original[c]) - mean) * detail).round().clamp(0.0, 255.0) as u8
-                })
+                blend(*original, *low, m, self.detail_gain, self.tone_gain)
             })
             .collect()
     }

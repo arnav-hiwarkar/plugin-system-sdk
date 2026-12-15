@@ -64,12 +64,18 @@ impl Field {
         Ok(())
     }
 
-    /// Admit a whole job before borrowing native pixels. Scratch is at most 24 KiB, reused across spans.
-    pub fn prepare(&self, width: usize, height: usize) -> Result<Kernel<'_>, &'static str> {
+    /// Check the complete pixel and operation budget before reading source content.
+    pub fn admit(&self, width: usize, height: usize) -> Result<(), &'static str> {
         self.validate()?;
         if !(1..=8192).contains(&width) || !(1..=8192).contains(&height) || width * height > MAX_WORK / self.nodes.len() {
             return Err("Field exceeds the pixel or operation limit. Choose a smaller area.");
         }
+        Ok(())
+    }
+
+    /// Scratch is at most 24 KiB, reused across spans.
+    pub fn prepare(&self, width: usize, height: usize) -> Result<Kernel<'_>, &'static str> {
+        self.admit(width, height)?;
         Ok(Kernel { nodes: &self.nodes, width, height, scale: 1.0 / width.min(height) as f32, registers: vec![[[0.0; 3]; LANES]; self.nodes.len()] })
     }
 }
