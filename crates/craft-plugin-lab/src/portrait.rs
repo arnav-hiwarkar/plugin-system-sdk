@@ -280,6 +280,50 @@ impl Selection {
         self.render_using(pass, paint, grade, None, cancelled)
     }
 
+    /// Mask before every neighborhood read. Use sRGB transfer and linear Rec.709 primaries.
+    pub fn render_optics(&self, stack: &craft_field::optics::Stack, cancelled: impl Fn() -> bool) -> Result<Output, &'static str> {
+        if self.reference.is_some() || self.second_reference.is_some() {
+            return Err("Optics uses the selected target only.");
+        }
+        let width = self.width;
+        craft_field::optics::Stack::admit(width, self.pixels.len() / width)?;
+        let decode = std::array::from_fn::<_, 256, _>(|i| {
+            let v = i as f32 / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        });
+        let frame = stack.render(
+            width,
+            self.pixels.len() / width,
+            1.0,
+            craft_field::optics::Primaries::Rec709,
+            |i| {
+                if self.coverage[i] == 0 {
+                    return [0.0; 4];
+                }
+                let [r, g, b, a] = self.pixels[i];
+                let a = f32::from(a) / 255.0;
+                [decode[r as usize] * a, decode[g as usize] * a, decode[b as usize] * a, a]
+            },
+            &cancelled,
+        )?;
+        Pass { radius: 1, detail_gain: 1.0, tone_gain: 1.0, field: None }.evaluate(
+            Input {
+                accelerator: None,
+                width,
+                source: &self.pixels,
+                mask: &self.coverage,
+                reference: None,
+                second_reference: None,
+                low: None,
+                workspace: None,
+            },
+            None,
+            None,
+            Some(&frame),
+            cancelled,
+        )
+    }
+
     /// Opt into a host backend for this preview only. Apply uses the retained RGB from either path.
     pub fn render_using(
         &mut self,
@@ -303,6 +347,7 @@ impl Selection {
             },
             paint,
             grade,
+            None,
             cancelled,
         )
     }
@@ -363,6 +408,7 @@ impl Pass {
             Input { accelerator: None, width, source, mask, second_reference: None, reference: None, low: None, workspace: None },
             paint,
             grade,
+            None,
             cancelled,
         )
     }
@@ -372,6 +418,7 @@ impl Pass {
         input: Input<'_>,
         paint: Option<&craft_brush_pack::Mask>,
         grade: Option<&craft_field::grade::Grade>,
+        optical: Option<&[[f32; 4]]>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Output, &'static str> {
         let Input { accelerator, width, source, mask, reference, second_reference, low: cache, mut workspace } = input;
@@ -436,7 +483,7 @@ impl Pass {
                 None => field.prepare_portrait(width, height)?,
             }),
         };
-        let source_needed = grade.is_none() && !accelerated && kernel.as_ref().is_none_or(|k| k.needs_source());
+        let source_needed = optical.is_none() && grade.is_none() && !accelerated && kernel.as_ref().is_none_or(|k| k.needs_source());
         let low_needed = (self.detail_gain != self.tone_gain && source_needed) || kernel.as_ref().is_some_and(|k| k.needs_mean());
         let selected_only = self.field.as_ref().is_some_and(craft_field::Field::uses_raster);
         let read = |i: usize| {
@@ -518,8 +565,17 @@ impl Pass {
                     if let Some(bytes) = &result {
                         let i = 4 * (start + x);
                         [bytes[i], bytes[i + 1], bytes[i + 2]]
-                    } else if let Some(grade) = grade {
-                        let color = grade.rgb8(original);
+                    } else if grade.is_some() || optical.is_some() {
+                        let color = if let Some(frame) = optical {
+                            let p = frame[start + x];
+                            std::array::from_fn(|i| {
+                                let v = (p[i] / p[3]).clamp(0.0, 1.0);
+                                let encoded = if v <= 0.0031308 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+                                (encoded * 255.0).round() as u8
+                            })
+                        } else {
+                            grade.ok_or("Missing color transform.")?.rgb8(original)
+                        };
                         if m == 255 {
                             color
                         } else {

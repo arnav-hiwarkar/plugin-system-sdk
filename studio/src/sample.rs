@@ -244,7 +244,18 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
     #[cfg(not(feature = "gpu-preview"))]
     let backend = None;
     let (after, caption) = match recipe.settings {
-        Settings::Grade { .. } => {
+        Settings::Grade { contrast, saturation, strength } => {
+            if let Some(plan) = &recipe.optics {
+                let stack = plan.bind(recipe.field.as_ref(), contrast, saturation, strength)?;
+                let mask = vec![255; input.len()];
+                let out = Selection::from_rgba8(w, input, mask)?.render_optics(&stack, cancelled)?;
+                return Ok(Output::Picture {
+                    size: out.size,
+                    before: out.before,
+                    after: out.thumbnail,
+                    caption: format!("{} optical passes · linear sRGB · CPU", plan.passes.len()),
+                });
+            }
             let grade = recipe.grade()?;
             let pass = Pass { radius: 1, detail_gain: 1.0, tone_gain: 1.0, field: None };
             let mask = vec![255; input.len()];

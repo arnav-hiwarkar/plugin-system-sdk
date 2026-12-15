@@ -48,12 +48,30 @@ pub struct Draft {
     pub tool: Option<crate::recipe::ToolDefaults>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub layout: std::collections::BTreeMap<String, crate::ControlStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub optics: Option<craft_field::optics::Optics>,
 }
 
 impl From<Recipe> for Draft {
     fn from(recipe: Recipe) -> Self {
-        let Recipe { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, layout, tool } = recipe;
-        Self { schema, id: id.as_str().into(), version, api, settings, field, brushes, sliders, colors, lut, variations, layout, tool, program: None }
+        let Recipe { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, layout, optics, tool } = recipe;
+        Self {
+            schema,
+            id: id.as_str().into(),
+            version,
+            api,
+            settings,
+            field,
+            brushes,
+            sliders,
+            colors,
+            lut,
+            variations,
+            layout,
+            optics,
+            tool,
+            program: None,
+        }
     }
 }
 
@@ -96,9 +114,9 @@ impl Draft {
     }
 
     fn lower(self) -> Result<Recipe, String> {
-        let Self { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, layout, tool, program } = self;
+        let Self { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, layout, optics, tool, program } = self;
         let id = ExtensionId::new(&id).map_err(|e| e.to_string())?;
-        let recipe = Recipe { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, layout, tool };
+        let recipe = Recipe { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, layout, optics, tool };
         if let Some(lines) = program {
             return recipe.with_program(&lines);
         }
@@ -192,6 +210,9 @@ impl Recipe {
     /// Bake the defaults exactly as an enabled Grade with unchanged controls would.
     pub fn grade(&self) -> Result<crate::recipe::Grade, String> {
         self.validate()?;
+        if self.optics.is_some() {
+            return Err("A spatial stack cannot be exported as a color table.".into());
+        }
         self.settings.bake_grade(self.field.as_ref(), self.lut.as_ref())
     }
 
@@ -202,7 +223,7 @@ impl Recipe {
         let settings = imported.settings().ok_or("Choose a reference or recipe package.")?;
         let mut copy = Self::new(id, [1, 0, 0], settings)?;
         if let ReviewedPackage::Recipe { recipe, .. } = imported {
-            let Self { id, field, brushes, sliders, colors, lut, variations, layout, tool, .. } = *recipe;
+            let Self { id, field, brushes, sliders, colors, lut, variations, layout, optics, tool, .. } = *recipe;
             if copy.id == id {
                 return Err("Give the copy a different package ID.".into());
             }
@@ -211,6 +232,7 @@ impl Recipe {
             copy.sliders = sliders;
             copy.colors = colors;
             copy.lut = lut;
+            copy.optics = optics;
             copy.variations = variations;
             copy.tool = tool;
             copy.layout = layout;

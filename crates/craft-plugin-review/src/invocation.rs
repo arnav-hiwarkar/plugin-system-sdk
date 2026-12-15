@@ -117,6 +117,7 @@ pub struct Capabilities {
     pub tool_defaults: bool,
     pub colors: bool,
     pub lut: bool,
+    pub optics: bool,
     pub mask_paint: bool,
     pub pressure: bool,
 }
@@ -144,6 +145,7 @@ impl Capabilities {
         tool_defaults: true,
         colors: true,
         lut: true,
+        optics: true,
         mask_paint: true,
         pressure: true,
     };
@@ -173,6 +175,7 @@ impl Capabilities {
             offset_samples: field.is_some_and(|f| f.nodes.iter().any(|n| matches!(n, craft_field::Node::Offset(_)))),
             frame_signals: field.is_some_and(craft_field::Field::uses_meter),
             object_time: field.is_some_and(craft_field::Field::uses_time),
+            optics: recipe.is_some_and(|r| r.optics.is_some()),
             lut: recipe.is_some_and(|r| r.lut.is_some()),
             colors: recipe.is_some_and(|r| !r.colors.is_empty()),
             tool_defaults: recipe.is_some_and(|r| r.tool.is_some()),
@@ -246,6 +249,9 @@ impl Capabilities {
         if required.colors && !self.colors {
             return Err("This adapter cannot present package color pickers.".into());
         }
+        if required.optics && !self.optics {
+            return Err("Spatial optics needs a v7 layer, selection or video adapter.".into());
+        }
         if required.lut && !self.lut {
             return Err("This adapter cannot use an embedded Grade table.".into());
         }
@@ -300,6 +306,7 @@ impl Offer {
             Settings::Formation(_) if required.object_time => message.push_str(" · 33 samples of 3D position"),
             Settings::Formation(_) if required.outputs => message.push_str(" · position, tint, size, pitch and roll"),
             Settings::Beacon { .. } if required.outputs => message.push_str(" · 65 samples of position, intensity, tint, size, streak and ring"),
+            Settings::Grade { .. } if required.optics => message.push_str(" · per-pass controls"),
             Settings::Grade { .. } => message.push_str(" · 4913 RGB samples"),
             _ => {}
         }
@@ -485,6 +492,9 @@ impl Review {
             (Reference::Pulse, _) if required.outputs => {
                 "Measure up to 360 frames. Apply writes editable exposure, color and tone controls to one Color Grading effect on this clip. Audio stays unchanged."
             }
+            (Reference::Grade, _) if required.optics => {
+                "Read neighboring pixels inside this target for up to four linear-light passes. Apply changes color only and preserves alpha."
+            }
             (Reference::Grade, _) if required.lut => {
                 "Preview the embedded 17³ RGB table and color adjustments. Apply changes color on this target only."
             }
@@ -516,6 +526,25 @@ impl Review {
             _ => (Vec::new(), Vec::new(), None, Vec::new(), None),
         };
         let mut summary = field.map(|info| Offer::describe(settings, info, required));
+        if let crate::ReviewedPackage::Recipe { recipe, .. } = &import.package
+            && let Some(plan) = &recipe.optics
+        {
+            use craft_field::optics::Pass;
+            let names = plan
+                .passes
+                .iter()
+                .map(|pass| match pass {
+                    Pass::Bloom { .. } => "Bloom",
+                    Pass::Outline { .. } => "Outline",
+                    Pass::Crt { .. } => "CRT",
+                })
+                .collect::<Vec<_>>()
+                .join(" → ");
+            summary = Some(match summary {
+                Some(info) => format!("{names} · {info}"),
+                None => names,
+            });
+        }
         if let Some(tool) = tool {
             let text = tool.description();
             summary = Some(match summary {
@@ -573,6 +602,7 @@ pub struct BoundProgram {
     settings: Settings,
     field: Option<craft_field::Field>,
     lut: Option<crate::recipe::Lut>,
+    optics: Option<craft_field::optics::Stack>,
 }
 
 impl BoundProgram {
@@ -580,7 +610,13 @@ impl BoundProgram {
         self.field.as_ref()
     }
 
+    pub fn optics(&self) -> Option<&craft_field::optics::Stack> {
+        self.optics.as_ref()
+    }
     pub fn grade(&self) -> Result<crate::recipe::Grade, String> {
+        if self.optics.is_some() {
+            return Err("This package needs a spatial renderer.".into());
+        }
         self.settings.bake_grade(self.field(), self.lut.as_ref())
     }
 }
@@ -635,11 +671,16 @@ impl<T: PartialEq> Grant<T> {
         if let Settings::Formation(layout) = settings {
             layout.admit_motion(field.as_ref().is_some_and(craft_field::Field::uses_time))?;
         }
-        let lut = match review.0.as_ref().map(|i| &i.package) {
-            Some(crate::ReviewedPackage::Recipe { recipe, .. }) => recipe.lut.clone(),
-            _ => None,
+        let (lut, optics) = match review.0.as_ref().map(|i| &i.package) {
+            Some(crate::ReviewedPackage::Recipe { recipe, .. }) => (recipe.lut.clone(), recipe.optics.as_ref()),
+            _ => (None, None),
         };
-        Ok(BoundProgram { settings, field, lut })
+        let optics = match (optics, settings) {
+            (Some(plan), Settings::Grade { contrast, saturation, strength }) => Some(plan.bind(field.as_ref(), contrast, saturation, strength)?),
+            (Some(_), _) => return Err("Choose a Grade package for optics.".into()),
+            (None, _) => None,
+        };
+        Ok(BoundProgram { settings, field, lut, optics })
     }
 
     /// Bake only the reviewed grade with the host's current controls.

@@ -5,13 +5,14 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 26];
+pub const API: [u16; 2] = [1, 27];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
     Appearance, CameraFrame, ComputePlan, Field, FieldInfo, FrameSignals, Node, PlanCost, PortraitPlan, RasterRow, Timeline,
     drift::Drift,
     formation::{Formation, Instance, Solid},
     grade::{Grade, Lut},
+    optics,
 };
 
 /// Optional starting values for host tools. No camera, media, object identifier or authorization is stored.
@@ -80,6 +81,8 @@ pub struct Recipe {
     pub tool: Option<ToolDefaults>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub layout: std::collections::BTreeMap<String, crate::ControlStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub optics: Option<craft_field::optics::Optics>,
 }
 
 impl Recipe {
@@ -96,6 +99,7 @@ impl Recipe {
             sliders: Vec::new(),
             colors: Vec::new(),
             lut: None,
+            optics: None,
             variations: Vec::new(),
             tool: None,
             layout: Default::default(),
@@ -150,6 +154,12 @@ impl Recipe {
                 return Err("Native tool defaults require recipe API 1.23.".into());
             }
             tool.validate(self.settings)?;
+        }
+        if let Some(plan) = &self.optics {
+            if minor < 27 || !matches!(self.settings, Settings::Grade { .. }) || self.lut.is_some() {
+                return Err("Use optics with Grade on API 1.27 or newer, without an embedded LUT.".into());
+            }
+            plan.validate()?;
         }
         if self.lut.is_some() && (minor < 12 || !matches!(self.settings, Settings::Grade { .. })) {
             return Err("Embedded 3D tables require a Grade recipe using API 1.12 or later.".into());

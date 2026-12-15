@@ -11,12 +11,14 @@ pub enum Adapter {
     EffectLayerV4,
     EffectLayerV5,
     EffectLayerV6,
+    EffectLayerV7,
     FilmClipV1,
     FilmClipV2,
     FilmClipV3,
     FilmClipV4,
     FilmClipV5,
     FilmClipV6,
+    FilmClipV7,
     FilmDialogueV1,
     FilmDialogueV2,
     FilmDialogueV3,
@@ -29,6 +31,7 @@ pub enum Adapter {
     PhotoSelectionV4,
     PhotoSelectionV5,
     PhotoSelectionV6,
+    PhotoSelectionV7,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -48,12 +51,14 @@ impl Adapter {
             EffectLayerV3 => (Surface::Layer, 3),
             EffectLayerV4 => (Surface::Layer, 4),
             EffectLayerV6 => (Surface::Layer, 6),
+            EffectLayerV7 => (Surface::Layer, 7),
             EffectLayerV5 => (Surface::Layer, 5),
             FilmClipV1 => (Surface::Clip, 1),
             FilmClipV2 => (Surface::Clip, 2),
             FilmClipV3 => (Surface::Clip, 3),
             FilmClipV4 => (Surface::Clip, 4),
             FilmClipV6 => (Surface::Clip, 6),
+            FilmClipV7 => (Surface::Clip, 7),
             FilmClipV5 => (Surface::Clip, 5),
             FilmDialogueV1 => (Surface::DialoguePicker, 1),
             FilmDialogueV2 => (Surface::DialoguePicker, 2),
@@ -66,6 +71,7 @@ impl Adapter {
             PhotoSelectionV3 => (Surface::Selection, 3),
             PhotoSelectionV4 => (Surface::Selection, 4),
             PhotoSelectionV6 => (Surface::Selection, 6),
+            PhotoSelectionV7 => (Surface::Selection, 7),
             PhotoSelectionV5 => (Surface::Selection, 5),
         }
     }
@@ -101,6 +107,7 @@ impl Adapter {
             discrete: revision >= if dialogue { 2 } else { 3 },
             colors: photo || layer || clip,
             lut: photo || layer || clip,
+            optics: (layer || photo || clip) && revision >= 7,
             outputs: layer || clip || (dialogue && revision >= 6),
             tool_defaults: (layer && revision >= 4) || (dialogue && revision >= 3),
             raster: photo,
@@ -141,7 +148,7 @@ impl Offer {
         use Adapter::*;
         use Reference::*;
         let op = self.settings.operation();
-        [EffectLayerV6, FilmClipV6, FilmDialogueV6, PhotoSelectionV6]
+        [EffectLayerV7, FilmClipV7, FilmDialogueV6, PhotoSelectionV7]
             .into_iter()
             .filter(|adapter| adapter.operations().contains(&op))
             .map(|adapter| {
@@ -156,6 +163,7 @@ impl Offer {
                         "Select a layer at least two frames long in an Advanced 3D composition."
                     }
                     (Surface::Layer, Formation) => "Select a layer in an Advanced 3D composition.",
+                    (Surface::Layer,Grade) if self.required.optics=>"Select one unlocked layer up to 9 Mi pixels in a supported working space.",
                     (Surface::Layer, Grade) => "Select one visible unlocked layer in an SDR composition.",
                     (Surface::Layer, Drift) => "Select one visible unlocked layer at least two frames long.",
                     (Surface::Layer, Beacon) if self.required.field_v1 => "Select one visible unlocked layer at least two frames long.",
