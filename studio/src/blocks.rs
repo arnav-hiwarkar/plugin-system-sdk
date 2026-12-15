@@ -15,6 +15,7 @@ pub struct Workspace {
     pad: Option<crate::curve::Pad>,
     selected: usize,
     dirty: bool,
+    detach: bool,
     solo: bool,
     error: Option<String>,
     import_error: Option<String>,
@@ -31,6 +32,7 @@ impl Workspace {
             selected: blocks.len().saturating_sub(1),
             blocks,
             dirty: false,
+            detach: false,
             solo: false,
             error: None,
             import_error: None,
@@ -40,8 +42,19 @@ impl Workspace {
 
     pub fn curve(draft: &Draft) -> Result<Self, String> {
         let mut workspace = Self::open(draft)?;
+        workspace.detach = craft_plugin_review::Cubic::from_blocks(draft.settings.operation(), &workspace.blocks).is_none();
         workspace.pad = Some(crate::curve::Pad::open(draft.settings.operation(), &workspace.blocks)?);
         Ok(workspace)
+    }
+
+    fn rebuild(&self, blocks: &[Block]) -> Result<Draft, String> {
+        if self.detach && !self.original.variations.is_empty() {
+            let mut base = self.original.clone();
+            base.variations.clear();
+            base.with_blocks(blocks)
+        } else {
+            self.original.with_blocks(blocks)
+        }
     }
 
     fn unique_name(&self) -> String {
@@ -195,7 +208,7 @@ impl Workspace {
                         .on_disabled_hover_text("Free three blocks to add appearance.")
                         .clicked()
                 {
-                    match self.original.with_blocks(&self.blocks).and_then(|draft| draft.with_appearance()).and_then(|next| next.blocks()) {
+                    match self.rebuild(&self.blocks).and_then(|draft| draft.with_appearance()).and_then(|next| next.blocks()) {
                         Ok(blocks) => {
                             self.blocks = blocks;
                             self.selected = self.blocks.len() - 1;
@@ -282,7 +295,7 @@ impl Workspace {
         });
         let Some((mode, template)) = choice else { return false };
         let next = (|| -> Result<Option<Vec<Block>>, String> {
-            let draft = if mode == Combine::Replace { self.original.clone() } else { self.original.with_blocks(&self.blocks)? };
+            let draft = if mode == Combine::Replace { self.original.clone() } else { self.rebuild(&self.blocks)? };
             let combined = if let Some(t) = template {
                 draft.combine(&t.create("studio.example.source")?, mode)?
             } else {
@@ -296,6 +309,7 @@ impl Workspace {
         })();
         match next {
             Ok(Some(blocks)) => {
+                self.detach |= mode == Combine::Replace;
                 self.selected = blocks.len().saturating_sub(1);
                 self.blocks = blocks;
                 true
@@ -311,6 +325,9 @@ impl Workspace {
     fn edit_list(&mut self, ui: &mut Ui) -> bool {
         ui.heading("Program blocks");
         ui.weak("Keep program saves one undoable draft edit. Cancel restores the previous program.");
+        if !self.original.variations.is_empty() {
+            ui.weak("Variations follow matching labels and types. New controls start at their defaults. Removing or renaming a control drops its saved values. Replacing the program clears variations.");
+        }
         let mut changed = self.reuse(ui);
         if let Some(e) = &self.import_error {
             ui.colored_label(ui.visuals().error_fg_color, e.as_str());
@@ -356,9 +373,9 @@ impl Workspace {
             self.import_error = None;
             self.dirty |= changed;
             let preview = match self.inspected() {
-                Some(index) => Block::branch(&self.blocks, index).and_then(|branch| self.original.with_blocks(&branch)),
+                Some(index) => Block::branch(&self.blocks, index).and_then(|branch| self.rebuild(&branch)),
                 None if !self.dirty => Ok(self.original.clone()),
-                None => self.original.with_blocks(&self.blocks),
+                None => self.rebuild(&self.blocks),
             };
             match preview {
                 Ok(draft) => {

@@ -20,6 +20,7 @@ pub struct Studio {
     artifact: Result<Artifact, String>,
     selected: Reference,
     controls: bool,
+    variation_name: String,
     editor: Option<Editor>,
     blocks: Option<crate::blocks::Workspace>,
     saved_source: Option<Vec<u8>>,
@@ -48,6 +49,7 @@ impl Studio {
             draft,
             selected,
             controls: true,
+            variation_name: String::new(),
             editor: None,
             blocks: None,
             redo: Vec::new(),
@@ -169,6 +171,7 @@ impl Studio {
                 self.draft = draft;
                 self.editor = None;
                 self.blocks = None;
+                self.variation_name.clear();
                 self.history.clear();
                 self.redo.clear();
                 self.gesture = None;
@@ -420,6 +423,7 @@ impl Studio {
                     }
                 }
             }
+            changed |= crate::variations::edit(ui, &mut self.draft, &mut self.variation_name, &mut self.notice);
         }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
