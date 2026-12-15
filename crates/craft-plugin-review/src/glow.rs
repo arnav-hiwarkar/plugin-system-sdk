@@ -1,8 +1,8 @@
 //! Pure reader and encoder for the private, data-only Glow1 profile.
 
+use crate::{carrier, compare_receipt, package_digest};
 use craft_ext_core::glow::{Declaration, GlowValidationError, Operand, Operation, Strength, validate_recipe};
 use craft_ext_core::id::ExtensionId;
-use sha2::{Digest, Sha256};
 use std::fmt;
 
 pub const SCHEMA_ID: &str = "craft.glow.strength.1";
@@ -16,9 +16,8 @@ pub enum ReceiptComparison {
     Match,
 }
 
-const MAX_DECLARATION: usize = 65_536;
-const OVERHEAD: usize = 114;
-pub const MAX_PACKAGE_BYTES: usize = MAX_DECLARATION + OVERHEAD;
+pub(crate) const MAX_DECLARATION: usize = 65_536;
+pub const MAX_PACKAGE_BYTES: usize = MAX_DECLARATION + carrier::OVERHEAD;
 const FINISHES: [&str; 3] = ["exact", "EC255", "PC255"];
 
 #[derive(Debug)]
@@ -81,26 +80,18 @@ impl Package {
             data.extend(6u32.to_le_bytes());
             data.extend(payload);
         }
-        let (mut bytes, trailer) = wrapper(&data);
-        bytes.extend(data);
-        bytes.extend(trailer);
-        Self::read(&bytes, sdk_pin)
+        Self::read(&carrier::wrap(&data), sdk_pin)
     }
 
     /// Validate the complete file against a locally supported SDK revision.
     /// This establishes byte identity only. It grants no ownership or activation.
     pub fn read(bytes: &[u8], supported_pin: &str) -> Result<Self, Error> {
-        use GlowValidationError::{Framing, Shape};
-        if !(OVERHEAD + 1..=MAX_PACKAGE_BYTES).contains(&bytes.len()) {
-            return Err(Framing.into());
-        }
-        let (header, rest) = bytes.split_at(38);
-        let (data, trailer) = rest.split_at(bytes.len() - OVERHEAD);
-        let (local, end) = wrapper(data);
-        if header != local || trailer != end {
-            return Err(Framing.into());
-        }
+        let data = carrier::read(bytes, MAX_DECLARATION).ok_or(GlowValidationError::Framing)?;
+        Self::read_member(bytes, data, supported_pin)
+    }
 
+    pub(crate) fn read_member(bytes: &[u8], data: &[u8], supported_pin: &str) -> Result<Self, Error> {
+        use GlowValidationError::{Framing, Shape};
         let mut input = Input(data);
         let shape = input.name()?;
         let id = input.name()?;
@@ -160,14 +151,7 @@ impl Package {
             extra_fields: kind != 1,
         };
         validate_recipe(&declaration, &id, 1.0)?;
-        Ok(Self {
-            bytes: bytes.into(),
-            digest: Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect(),
-            id,
-            version,
-            sdk_pin: supported_pin.to_owned(),
-            finishes,
-        })
+        Ok(Self { bytes: bytes.into(), digest: package_digest(bytes), id, version, sdk_pin: supported_pin.to_owned(), finishes })
     }
 
     pub fn bytes(&self) -> &[u8] {
@@ -181,22 +165,7 @@ impl Package {
     /// This only compares identities. It cannot authenticate the line or grant Enable.
     /// Recheck against the current import and input when handling any queued request.
     pub fn compare_test_line(&self, line: &str) -> ReceiptComparison {
-        use ReceiptComparison::{Invalid, Match, Mismatch};
-        let pair = line.strip_suffix('\n').unwrap_or(line);
-        // 64 hex digits, one space, the schema prefix and at most ten u32 digits.
-        const PREFIX: &str = "craft.glow.strength.";
-        if pair.len() > 64 + 1 + PREFIX.len() + 10 {
-            return Invalid;
-        }
-        let Some((digest, schema)) = pair.split_once(' ') else { return Invalid };
-        if digest.len() != 64 || !digest.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-            return Invalid;
-        }
-        let Some(suffix) = schema.strip_prefix(PREFIX) else { return Invalid };
-        if suffix.starts_with(['0', '+']) || suffix.parse::<u32>().is_err() {
-            return Invalid;
-        }
-        if digest == self.digest() && schema == SCHEMA_ID { Match } else { Mismatch }
+        compare_receipt(line, self.digest(), SCHEMA_ID)
     }
 
     pub fn id(&self) -> &str {
@@ -272,37 +241,6 @@ impl<'a> Input<'a> {
         }
         str::from_utf8(bytes).map_err(|_| GlowValidationError::Framing.into())
     }
-}
-
-fn wrapper(data: &[u8]) -> (Vec<u8>, Vec<u8>) {
-    let n = data.len() as u32;
-    let mut crc = u32::MAX;
-    for &byte in data {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            crc = (crc >> 1) ^ if crc & 1 == 1 { 0xedb88320 } else { 0 };
-        }
-    }
-    let mut common = Vec::new();
-    for word in [10u16, 0, 0, 0, 0x21] {
-        common.extend(word.to_le_bytes());
-    }
-    for word in [!crc, n, n] {
-        common.extend(word.to_le_bytes());
-    }
-    common.extend([8, 0, 0, 0]);
-    let mut local = b"PK\x03\x04".to_vec();
-    local.extend(&common);
-    local.extend(b"craft.v1");
-    let mut trailer = b"PK\x01\x02\x0a\x00".to_vec();
-    trailer.extend(common);
-    trailer.extend([0; 14]);
-    trailer.extend(b"craft.v1PK\x05\x06");
-    trailer.extend([0, 0, 0, 0, 1, 0, 1, 0]);
-    trailer.extend(54u32.to_le_bytes());
-    trailer.extend((38 + n).to_le_bytes());
-    trailer.extend([0, 0]);
-    (local, trailer)
 }
 
 #[cfg(test)]

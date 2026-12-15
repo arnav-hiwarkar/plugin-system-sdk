@@ -1,0 +1,93 @@
+use crate::{SDK_PIN, carrier};
+use serde::Deserialize;
+use std::fmt;
+
+pub const SCHEMA_ID: &str = "craft.reference.1";
+const MAX_DECLARATION: usize = 192;
+pub(crate) const VERSION: [u32; 3] = [1, 0, 0];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub enum Reference {
+    Beacon,
+    Dialogue,
+    Portrait,
+}
+
+#[derive(Debug)]
+pub struct Error(&'static str);
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for Error {}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Profile<'a> {
+    schema: &'a str,
+    sdk_pin: &'a str,
+    operation: Reference,
+    host: &'a str,
+}
+
+impl Reference {
+    pub fn read(bytes: &[u8]) -> Result<Self, Error> {
+        let data = carrier::read(bytes, MAX_DECLARATION).ok_or(Error("Invalid reference package framing."))?;
+        Self::read_member(data)
+    }
+
+    pub(crate) fn read_member(data: &[u8]) -> Result<Self, Error> {
+        if data.len() > MAX_DECLARATION {
+            return Err(Error("Reference declaration is too large."));
+        }
+        let profile: Profile<'_> = serde_json::from_slice(data).map_err(|_| Error("Invalid reference declaration."))?;
+        if profile.schema != SCHEMA_ID {
+            return Err(Error("Unsupported reference schema."));
+        }
+        if profile.sdk_pin != SDK_PIN {
+            return Err(Error("Invalid or unsupported reference SDK revision."));
+        }
+        if profile.host != profile.operation.host() {
+            return Err(Error("Reference operation does not belong to the declared host."));
+        }
+        if data != profile.operation.declaration().as_bytes() {
+            return Err(Error("Reference declaration must use canonical JSON."));
+        }
+        Ok(profile.operation)
+    }
+
+    pub fn bytes(self) -> Vec<u8> {
+        carrier::wrap(self.declaration().as_bytes())
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Beacon => "Beacon",
+            Self::Dialogue => "Dialogue",
+            Self::Portrait => "Portrait",
+        }
+    }
+
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            Self::Beacon => "com.artcraft.beacon",
+            Self::Dialogue => "com.artcraft.dialogue",
+            Self::Portrait => "com.artcraft.portrait",
+        }
+    }
+
+    fn host(self) -> &'static str {
+        match self {
+            Self::Beacon => "effectcraft",
+            Self::Dialogue => "filmcraft",
+            Self::Portrait => "photocraft",
+        }
+    }
+
+    fn declaration(self) -> String {
+        format!(r#"{{"schema":"{SCHEMA_ID}","sdk_pin":"{SDK_PIN}","operation":"{}","host":"{}"}}"#, self.name(), self.host())
+    }
+}
