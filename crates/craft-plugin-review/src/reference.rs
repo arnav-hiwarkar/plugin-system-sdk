@@ -79,7 +79,7 @@ impl Reference {
         }
     }
 
-    fn host(self) -> &'static str {
+    pub fn host(self) -> &'static str {
         match self {
             Self::Beacon => "effectcraft",
             Self::Dialogue => "filmcraft",

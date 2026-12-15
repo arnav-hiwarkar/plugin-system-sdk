@@ -1,6 +1,9 @@
 #![forbid(unsafe_code)]
 
 mod carrier;
+mod invocation;
+pub use invocation::{Grant, Offer, Settings};
+use std::{fs, io::Read, path::Path, sync::Arc};
 pub mod glow;
 pub mod reference;
 
@@ -26,6 +29,7 @@ pub struct Status {
 
 #[derive(Debug)]
 struct Import {
+    identity: Arc<()>,
     package: ReviewedPackage,
     comparison: Option<ReceiptComparison>,
 }
@@ -44,13 +48,30 @@ impl Review {
     pub fn import(&mut self, bytes: &[u8]) -> Result<Status, String> {
         self.clear();
         let package = ReviewedPackage::read(bytes)?;
-        let import = self.0.insert(Import { package, comparison: None });
+        let import = self.0.insert(Import { identity: Arc::new(()), package, comparison: None });
         Ok(import.status())
+    }
+
+    /// Read one file chosen in the native picker. Automation must supply bytes through its own permitted reader.
+    pub fn import_file(&mut self, path: &Path) -> Result<Status, String> {
+        self.clear();
+        let info = fs::symlink_metadata(path).map_err(|e| format!("Cannot open package. {e}"))?;
+        if !info.is_file() || info.len() > glow::MAX_PACKAGE_BYTES as u64 {
+            return Err(format!("Choose a regular .craftplugin file up to {} bytes.", glow::MAX_PACKAGE_BYTES));
+        }
+        let file = fs::File::open(path).map_err(|e| format!("Cannot open package. {e}"))?;
+        let mut bytes = Vec::with_capacity(info.len() as usize);
+        file.take(info.len() + 1).read_to_end(&mut bytes).map_err(|e| format!("Cannot read package. {e}"))?;
+        if bytes.len() as u64 != info.len() {
+            return Err("The file changed. Choose the package again.".into());
+        }
+        self.import(&bytes)
     }
 
     /// Replace the previous comparison, including on blank or malformed input.
     pub fn compare(&mut self, line: &str) -> Result<Status, String> {
         let import = self.0.as_mut().ok_or("Import a package for review first.")?;
+        import.identity = Arc::new(());
         import.comparison = Some(import.package.compare_test_line(line));
         Ok(import.status())
     }
@@ -83,6 +104,13 @@ impl ReviewedPackage {
             return Ok(Self::Reference { operation, digest: package_digest(bytes) });
         }
         Package::read_member(bytes, data, SDK_PIN).map(Self::Glow).map_err(|e| e.to_string())
+    }
+
+    fn settings(&self) -> Option<Settings> {
+        match self {
+            Self::Reference { operation, .. } => Some(operation.defaults()),
+            Self::Glow(_) => None,
+        }
     }
 
     fn receipt_identity(&self) -> (&str, &'static str) {
