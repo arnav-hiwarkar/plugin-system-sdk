@@ -20,6 +20,47 @@ pub enum Refusal {
 
 pub struct Kernel(Module);
 
+fn admit_binary(wasm: &[u8]) -> Result<(), Refusal> {
+    use wasmparser::{Encoding, Parser, Payload::*};
+    if wasm.len() > MAX_MODULE {
+        return Err(Refusal::Module);
+    }
+    let mut bodies = 0;
+    let mut functions = 0;
+    for event in Parser::new(0).parse_all(wasm) {
+        match event.map_err(|_| Refusal::Module)? {
+            Version { encoding: Encoding::Module, .. } | End(_) | CustomSection(_) => {}
+            ImportSection(section) if section.count() != 0 => return Err(Refusal::Imports),
+            ImportSection(_) => {}
+            TypeSection(section) if section.count() <= 512 => {}
+            FunctionSection(section) if section.count() <= 1024 => {
+                functions = section.count();
+            }
+            TableSection(section) if section.count() <= 1 => {}
+            MemorySection(section) if section.count() == 1 => {}
+            ExportSection(section) if section.count() <= 32 => {}
+            GlobalSection(section) if section.count() <= 128 => {}
+            ElementSection(section) if section.count() <= 128 => {}
+            DataSection(section) if section.count() <= 256 => {}
+            DataCountSection { count, .. } if count <= 256 => {}
+            CodeSectionStart { count, .. } if count == functions => {}
+            CodeSectionEntry(body) if body.as_bytes().len() <= 64 * 1024 => {
+                bodies += 1;
+                let mut remaining = 4096u32;
+                for local in body.get_locals_reader().map_err(|_| Refusal::Module)? {
+                    let (count, _) = local.map_err(|_| Refusal::Module)?;
+                    remaining = remaining.checked_sub(count).ok_or(Refusal::Module)?;
+                }
+            }
+            _ => return Err(Refusal::Module),
+        }
+    }
+    if functions == 0 || bodies != functions {
+        return Err(Refusal::Module);
+    }
+    Ok(())
+}
+
 fn valid([r, g, b, a]: Pixel) -> bool {
     (0.0..=1.0).contains(&a) && [r, g, b].into_iter().all(|v| (0.0..=16.0 * a).contains(&v))
 }
@@ -27,11 +68,17 @@ fn valid([r, g, b, a]: Pixel) -> bool {
 impl Kernel {
     /// Compile a development fixture once. No import surface is defined.
     pub fn compile(wasm: &[u8]) -> Result<Self, Refusal> {
-        if wasm.len() > MAX_MODULE {
-            return Err(Refusal::Module);
-        }
+        admit_binary(wasm)?;
         let mut config = Config::new();
-        config.consume_fuel(true).wasm_multi_memory(false).wasm_memory64(false).max_wasm_stack(256 * 1024);
+        config
+            .consume_fuel(true)
+            .wasm_multi_memory(false)
+            .wasm_memory64(false)
+            .max_wasm_stack(256 * 1024)
+            .memory_reservation(MAX_MEMORY as u64)
+            .memory_reservation_for_growth(0)
+            .memory_guard_size(64 * 1024)
+            .memory_init_cow(false);
         let engine = Engine::new(&config).map_err(|_| Refusal::Module)?;
         let module = Module::from_binary(&engine, wasm).map_err(|_| Refusal::Module)?;
         if module.imports().next().is_some() {

@@ -33,7 +33,7 @@ impl Frame {
         if self.len()? != pixels.len() {
             return Err("Wrong pixel count.");
         }
-        let mut bytes = Vec::with_capacity(36 + pixels.len() * 16);
+        let mut bytes = Vec::with_capacity(36 + 16 * self.size[0] as usize);
         bytes.extend(TAG);
         for n in self.size {
             bytes.extend(n.to_le_bytes());
@@ -41,16 +41,20 @@ impl Frame {
         for n in std::iter::once(self.phase).chain(self.controls) {
             bytes.extend(n.to_le_bytes());
         }
-        for &pixel in pixels {
-            let a = pixel[3];
-            if !(0.0..=1.0).contains(&a) || !pixel[..3].iter().all(|v| (0.0..=16.0 * a).contains(v)) {
-                return Err("Invalid premultiplied color.");
+        for line in pixels.chunks_exact(self.size[0] as usize) {
+            for &pixel in line {
+                let a = pixel[3];
+                if !(0.0..=1.0).contains(&a) || !pixel[..3].iter().all(|v| (0.0..=16.0 * a).contains(v)) {
+                    return Err("Invalid premultiplied color.");
+                }
+                for channel in pixel {
+                    bytes.extend(channel.to_le_bytes());
+                }
             }
-            for channel in pixel {
-                bytes.extend(channel.to_le_bytes());
-            }
+            out.write_all(&bytes).map_err(|_| "Incomplete message.")?;
+            bytes.clear();
         }
-        out.write_all(&bytes).and_then(|()| out.flush()).map_err(|_| "Incomplete message.")
+        out.flush().map_err(|_| "Incomplete message.")
     }
 
     pub fn receive(mut input: impl Read) -> Result<(Self, Vec<Pixel>)> {

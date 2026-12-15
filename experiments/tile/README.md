@@ -25,7 +25,7 @@ and defining tests to match the new purpose.
 
 ## What the experiment enforces
 
-The host accepts binary modules up to 256 KiB with no imports. It compiles once and creates a fresh
+The host accepts binary modules up to 256 KiB with no imports or start function. A structural pass caps declarations before compilation, including 1024 functions, 64 KiB per body, 4096 locals per function and one memory. Wasmtime then validates and compiles the binary. It compiles once and creates a fresh
 instance for each tile. The single memory is capped at 2 MiB, one table at 4096 elements, and execution
 gets 50,000 fuel plus 1,000 per pixel. The host copies at most 64 KiB each way, including smaller edge tiles.
 Tests cover denied work before fetch, memory refusal, required termination, stale work, fresh state, bad
@@ -46,12 +46,12 @@ The arguments are progress, center X and Y, opening and depth. Each is a number 
 
 For another local algorithm, use `tile!(window, process)` and accept `(&mut [Pixel], Window) -> bool`. Window gives the tile origin and extent, the full frame size, phase and four unit controls. Its position method returns normalized pixel centers in the full frame. The worker caps both sides at 256 pixels. A full message has a 36-byte header and at most 1 MiB of RGBA data. No project IDs, raw pointers or paths cross the pipes.
 
-This prototype has no OS-level memory limit on compilation, hard sandbox on the native process or authentication of developer build outputs. The guest still has no WASI, imports, network or host calls. The time limit relies on native process termination. Inspect and verify these properties and cancellation before considering editor integration. No editor or package accepts this format.
+The isolated example lowers its own hard and soft limits before compilation on Linux and macOS. It allows four CPU seconds, 32 open descriptors and zero regular-file growth or core dumps, subject to tighter inherited limits. Linux also caps virtual address space at 512 MiB. Guest reservation is 2 MiB with a 64 KiB guard and no extra growth reservation. Other platforms decline this example. The parent waits for readiness before calling the pixel provider. Transfer scratch space is one row plus a header.\n\nThe native worker still lacks OS sandbox confinement, build authentication and a macOS compiler memory ceiling. The guest still has no WASI, imports, network or host calls. The time limit relies on native process termination. Inspect and verify these properties and cancellation before considering editor integration. No editor or package accepts this format.
 
 ## What an editor would still have to prove
 
 The caller supplies a freshness check. The demo always permits its own synthetic data. There is no actual
-grant issuer, package signature, live revocation service, compiler memory budget, OS confinement or native
+grant issuer, package signature, live revocation service, portable compiler memory budget, OS confinement or native
 presentation in this experiment. Fuel limits computation, not wall time or compiler memory. No editor
 accepts this executable. Keep it separate from Glow1. Before connecting any new format, establish host
 consent for the exact build, protect the compiler path, account for peak memory, and make the last check

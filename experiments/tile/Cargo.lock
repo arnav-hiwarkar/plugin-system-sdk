@@ -116,6 +116,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-field"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "craft-glow-host"
 version = "0.1.0"
 
@@ -124,6 +131,7 @@ name = "craft-plugin-lab"
 version = "0.1.0"
 dependencies = [
  "craft-brush-pack",
+ "craft-field",
  "craft-glow-host",
 ]
 
@@ -145,6 +153,8 @@ version = "0.1.0"
 dependencies = [
  "craft-plugin-lab",
  "craft-tile-author",
+ "rustix",
+ "wasmparser",
  "wasmtime",
  "wat",
 ]

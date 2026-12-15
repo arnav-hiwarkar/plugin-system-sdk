@@ -12,10 +12,14 @@ license = "MIT OR Apache-2.0"
 
 [dependencies]
 craft-tile-author = { path = "author" }
+wasmparser = { version = "=0.263.0", default-features = false }
 wasmtime = { version = "=51.0.0", default-features = false, features = ["cranelift", "runtime", "std"] }
 
 [dev-dependencies]
 wat = "=1.263.0"
+
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dev-dependencies]
+rustix = { version = "1.1", features = ["process"] }
 
 [profile.dev]
 debug = 0
