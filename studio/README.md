@@ -21,6 +21,12 @@ Try **Beacon → Lustre → Edit gradient → Load colors…** and choose the fi
 
 Choose **Portrait → Ripple**, change Phase and compare Pool with Lens. **Fringe** offsets red and blue in opposite directions. **Frost** uses a pair of noise values. In **Edit blocks**, connect a vector to **offset**. X and Y are signed source-pixel distances. Positive values sample to the right and up. [Sampling rules and limits](../docs/plugin-author-path.md#sample-nearby-selected-pixels).
 
+## Connect a reusable calculation
+
+Open **Grade → Harbor → Edit blocks**, select **graded** and choose **Fragments… → Examples… → Shelter**. Set **clean** to **rgb** and **styled** to **graded**. Open **Calculation** to inspect the steps. Choose **Insert and preview** to see the new shadow controls. Each step is now an editable block. **Keep program** records the edit. **Cancel** restores the original.
+
+Choose **protected → Fragments… → Save this branch as a fragment** to reuse your own version. Check **rgb** and **graded** as the two inputs and choose a new file. In another program select the block to transform and use **Open fragment…**. The input names now match the checked blocks. Check [more examples and limits](../docs/plugin-author-path.md#reuse-a-calculation-with-named-inputs).
+
 ## Combine two programs
 
 Open **Templates… → Grade → Harbor**. In **Edit blocks → Reuse program… → Blend outputs** choose **Portrait · Prism**. The new **Program blend** slider chooses the balance between the two branches. Keep the program, then move the slider under defaults. The source for [Estuary](../examples/recipes/Estuary.json) shows the resulting connections.

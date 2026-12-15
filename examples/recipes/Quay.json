@@ -1,0 +1,39 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.quay",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    20
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1.08,
+      "saturation": 0.92,
+      "strength": 1
+    }
+  },
+  "program": [
+    "rgb = source",
+    "weights = vector 0.2126 0.7152 0.0722",
+    "luma = dot rgb weights",
+    "cool = vector -0.05 0.05 0.09",
+    "warm = vector 0.08 0.015 -0.07",
+    "shadows = slider 0.7 0 1.5 Cool shadows",
+    "highlights = slider 0.8 0 1.5 Warm highlights",
+    "low = mul cool shadows",
+    "high = mul warm highlights",
+    "offset = mix low high luma",
+    "graded = add rgb offset",
+    "coeff = vector 0.2126 0.7152 0.0722",
+    "level = dot rgb coeff",
+    "toe = slider 0.04 0 0.18 Shadow floor",
+    "knee = slider 0.36 0.2 0.8 Full effect",
+    "mask = smooth toe knee level",
+    "protected = mix rgb graded mask"
+  ]
+}

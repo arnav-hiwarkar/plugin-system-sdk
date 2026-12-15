@@ -1,0 +1,107 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.screenprint",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    20
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 3,
+      "detail_gain": 1,
+      "tone_gain": 1
+    }
+  },
+  "program": [
+    "rgb = original",
+    "high = detail",
+    "edge = length high",
+    "start = slider 0.02 0 0.05 Edge start",
+    "end = slider 0.22 0.06 0.6 Solid edge",
+    "mask = smooth start end edge",
+    "ink = color 0.04 0.08 0.13 Outline",
+    "wash = color 1 0.85 0.6 Wash",
+    "weight = slider 0.55 0 1 Wash mix",
+    "flat = mix rgb wash weight",
+    "bands = slider 6 2 32 Levels",
+    "levels = floor bands",
+    "one = value 1",
+    "intervals = sub levels one",
+    "scaled = mul flat intervals",
+    "half = value 0.5",
+    "rounded = add scaled half",
+    "bin = floor rounded",
+    "terraced = div bin intervals",
+    "result = mix terraced ink mask"
+  ],
+  "variations": [
+    {
+      "name": "Blueprint",
+      "sliders": {
+        "Edge start": 0.01,
+        "Solid edge": 0.17,
+        "Wash mix": 1,
+        "Levels": 6
+      },
+      "colors": {
+        "Outline": [
+          0.89,
+          0.97,
+          1
+        ],
+        "Wash": [
+          0.06,
+          0.21,
+          0.5
+        ]
+      }
+    },
+    {
+      "name": "Charcoal",
+      "sliders": {
+        "Edge start": 0,
+        "Solid edge": 0.25,
+        "Wash mix": 0.95,
+        "Levels": 6
+      },
+      "colors": {
+        "Outline": [
+          0.04,
+          0.035,
+          0.03
+        ],
+        "Wash": [
+          0.94,
+          0.93,
+          0.9
+        ]
+      }
+    },
+    {
+      "name": "Plum",
+      "sliders": {
+        "Edge start": 0.035,
+        "Solid edge": 0.18,
+        "Wash mix": 0.46,
+        "Levels": 6
+      },
+      "colors": {
+        "Outline": [
+          0.35,
+          0.04,
+          0.31
+        ],
+        "Wash": [
+          1,
+          0.76,
+          0.65
+        ]
+      }
+    }
+  ]
+}

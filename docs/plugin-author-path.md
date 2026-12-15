@@ -99,6 +99,49 @@ Grade, Mend and Portrait share RGB. Beacon, Formation and Drift share normalized
 
 In the SDK use `base.combine(&donor, Combine::Blend)?` or `base.combine_bytes(data, Combine::Then)?`. Choose `Combine::Replace` to replace the field. The CLI starts the new ID at version 1.0.0. The SDK and Studio keep the base identity until you edit it. Choose an ID you own. Duplicate names and control labels gain numbered suffixes. A numbered field with per-channel sliders needs manual JSON editing. The same limits of 32 blocks, 8 controls including at most 4 color pickers, and 64 KiB still apply. The extra normalization and blend blocks count toward those limits.
 
+### Reuse a calculation with named inputs
+
+A **fragment** is a local, editable calculation with one vector output. Connect it to an existing block in any operation. The selected block feeds the fragment and its previous consumers receive the new result. Inserting after the final single output makes the new calculation the result. For an `outputs` program select one of the branches that feeds it.
+
+In Studio open **Grade → Harbor → Edit blocks**. Select **graded**, choose **Fragments… → Examples… → Shelter** and connect **clean** to **rgb** and **styled** to **graded**. Inspect **Calculation** and choose **Insert and preview**. Adjust **Shadow floor** and **Full effect**. Choose **Keep program** or **Cancel**. To save your own version select **protected → Fragments… → Save this branch as a fragment** and check **rgb** and **graded** as inputs. Everything upstream of those inputs stays with Harbor. A saved fragment is independent of later changes to your draft.
+
+| Fragment | Start with | Insert after | Connections | Result |
+|---|---|---|---|---|
+| [Shelter](../examples/fragments/Shelter.fragment.json) | Harbor | graded | clean=rgb styled=graded | [Quay](../examples/recipes/Quay.json) protects deep shadows |
+| [Return](../examples/fragments/Return.fragment.json) | Pendulum | time | progress=time | [Rebound](../examples/recipes/Rebound.json) eases the light back to its start |
+| [Ceiling](../examples/fragments/Ceiling.fragment.json) | Panel | gate | signal=loud weight=gate | [Crest](../examples/recipes/Crest.json) ignores votes at or above an RMS limit |
+| [Terrace](../examples/fragments/Terrace.fragment.json) | Impression | flat | value=flat | [Screenprint](../examples/recipes/Screenprint.json) limits the wash to discrete tones |
+
+From a work folder with copies of the editable sources, use the local author CLI after building it.
+
+```sh
+craft-ext fragments
+craft-ext insert Harbor.json --after graded --fragment @Shelter --id studio.example.quay clean=rgb styled=graded
+craft-ext fragment studio.example.quay.json --output protected --inputs rgb,graded --name Shelter
+craft-ext insert Harbor.json --after graded --fragment studio.example.quay.protected.fragment.json --id studio.example.harbor2 rgb=rgb graded=graded
+craft-ext insert Pendulum.json --after time --fragment @Return --id studio.example.rebound progress=time
+craft-ext insert Panel.json --after gate --fragment @Ceiling --id studio.example.crest signal=loud weight=gate
+craft-ext insert Impression.json --after flat --fragment @Terrace --id studio.example.screenprint value=flat
+craft-ext pack studio.example.screenprint.json --for photocraft
+```
+
+The source schema is `craft.fragment.1`. A file contains `name`, `inputs` and a named `program` alongside `schema`. Choose 1–8 distinct named vector inputs. Every input and every calculation must feed the final line. Inputs and calculations together must fit within 32 blocks and 16 KiB. Use math, constants, sliders and color controls. Pass any source, raster read, microphone measurement, frame signal or layer time through an input. Fragments cannot open files, call other fragments or request access to editor data.
+
+```rust
+use craft_plugin::author::{Draft, Fragment};
+
+fn shape(draft: &Draft) -> Result<Draft, String> {
+    let ease = Fragment::new("Ease", &["progress"], &[
+        "low = value 0", "high = value 1", "phase = smooth low high progress",
+    ])?;
+    ease.insert(draft, "time", &[("progress", "time")])
+}
+```
+
+Use `Fragment::extract(&draft, "Shelter", "protected", &["rgb", "graded"])` to export a branch. Use `source()` and `Fragment::read` for round trips. Block names become the new input names. During insertion connect every port exactly once to the selected block or an earlier one. At least one connection must use the selection. The inserted calculation receives those vectors as they are, including negative or out-of-range intermediate values. Only the final field result is clamped.
+
+The author tools expand the calculation in place and rename conflicting variables or control labels. Existing variations inherit defaults for new controls. Insertion must fit the destination's 32 blocks, eight controls and four colors. An editor receives a single self-contained recipe through the existing review and permission checks. The fragment file stays out of the package.
+
 ### Save several variations in one package
 
 Start with [Duet](../examples/recipes/Duet.json), a portable Grade. **Indigo**, **Rosewood** and **Sage** set both color pickers and three sliders together. Each choice replaces all package controls. The user can refine them before the next preview. The reviewed operation, brushes, native settings, selected target and permission stay fixed.

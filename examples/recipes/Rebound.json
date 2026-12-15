@@ -1,0 +1,55 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.rebound",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    20
+  ],
+  "settings": {
+    "Beacon": {
+      "search": 0,
+      "threshold": 0.7,
+      "radius": 92,
+      "intensity": 2.5,
+      "color": [
+        1,
+        0.48,
+        0.21
+      ],
+      "streak": 0.7,
+      "angle_degrees": 0,
+      "ring": 0.16
+    }
+  },
+  "program": [
+    "time = source",
+    "depth = slider 1 0 1 Return mix",
+    "turn = value 6.2831855",
+    "phase_2 = mul time turn",
+    "wave = cos phase_2",
+    "mid = value 0.5",
+    "halfWave = mul wave mid",
+    "back = sub mid halfWave",
+    "travel = mix time back depth",
+    "beats = slider 2 0.25 6 Swings",
+    "cycles = mul travel beats",
+    "tau = value 6.2831855",
+    "phase = mul cycles tau",
+    "ratio = vector 1 2 2",
+    "angles = mul phase ratio",
+    "shift = vector 0 1.5707964 1.5707964",
+    "rotated = add angles shift",
+    "swing = sin rotated",
+    "span = slider 0.8 0 1 Swing size",
+    "radius = vector 0.42 0.12 0.22",
+    "amplitude = mul radius span",
+    "offset = mul swing amplitude",
+    "origin = vector 0.5 0.55 0.73",
+    "light = add origin offset"
+  ]
+}

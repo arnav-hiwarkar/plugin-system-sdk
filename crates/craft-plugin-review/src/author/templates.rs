@@ -22,6 +22,7 @@ impl Template {
     /// The first template for each operation supplies its default slider starter.
     pub const ALL: &'static [Self] = templates![
         Grade "Harbor" "Cool shadows and warm highlights.",
+        Grade "Quay" "Preserve the original shadows as a split tone fades in.",
         Grade "Tritone" "Map shadows, midtones and highlights to three editable colors.",
         Grade "Sunrise" "Map brightness through an adjustable night, horizon and sun gradient.",
         Grade "Estuary" "Blend a color balance with a split-tone program from Portrait.",
@@ -32,6 +33,7 @@ impl Template {
         Grade "Duet" "Switch a two-color grade between Indigo, Rosewood and Sage.",
         Grade "Crossfade" "Move between two duotone palettes with one slider.",
         Beacon "Pendulum" "Swing a light along an adjustable path.",
+        Beacon "Rebound" "Ease a light along its path and back again.",
         Beacon "Shade" "Paint a soft or hard holdout over a traveling light.",
         Beacon "Arctic" "Follow bright pixels with an icy streak.",
         Beacon "Orbit" "Move a warm light along a projected orbit.",
@@ -54,6 +56,7 @@ impl Template {
         Dialogue "Interview" "Favor the starting microphone and protect the opening and closing.",
         Dialogue "Roundtable" "Hold each camera longer before switching.",
         Dialogue "Panel" "Choose microphone priorities or reduce cuts in a noisy room.",
+        Dialogue "Crest" "Suppress microphone votes during unusually loud windows.",
         Dialogue "Handover" "Gradually transfer camera priority between two microphones.",
         Pulse "Lantern" "Stabilize exposure with shadow protection.",
         Pulse "Daybreak" "Shift a clip from cool dawn to warm daylight over an adjustable interval.",
@@ -71,6 +74,7 @@ impl Template {
         Portrait "Silk" "Soften flat texture and preserve larger details.",
         Portrait "Woodcut" "Map signed detail to paper and ink with adjustable brush falloff.",
         Portrait "Impression" "Trace details in cyan, charcoal or plum.",
+        Portrait "Screenprint" "Quantize the wash beneath continuous ink outlines.",
         Portrait "Batik" "Separate local detail into four distinct ink colors.",
         Portrait "Ripple" "Displace the selected colors along a radial wave with a soft edge.",
         Portrait "Fringe" "Separate red and blue along an adjustable direction.",
