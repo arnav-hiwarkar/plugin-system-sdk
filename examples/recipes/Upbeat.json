@@ -1,0 +1,24 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.upbeat",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    33
+  ],
+  "settings": {
+    "Timing": {
+      "mode": "Shift",
+      "frames": -24,
+      "reverse": false
+    }
+  },
+  "variations": [],
+  "program": [
+    "amount = slider 0.25 0 1 Advance"
+  ]
+}

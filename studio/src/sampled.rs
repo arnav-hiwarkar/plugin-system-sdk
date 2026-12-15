@@ -19,6 +19,7 @@ fn axes(op: Reference) -> (&'static str, [&'static str; 3]) {
     use Reference::*;
     match op {
         Grade | Portrait | Mend => ("Source brightness", ["Red", "Green", "Blue"]),
+        Timing => ("Selection order", ["Offset or ease in", "Ease out", "Unused"]),
         Motion => ("Local layer progress", ["X progress", "Y progress", "Opacity"]),
         Formation => ("Object index", ["X", "Y", "Depth"]),
         Beacon => ("Layer time", ["X", "Y", "Light level"]),

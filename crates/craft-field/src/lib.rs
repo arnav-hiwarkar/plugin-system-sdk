@@ -13,6 +13,7 @@ mod layout;
 pub use layout::{PlanCost, PortraitPlan};
 mod raster;
 mod timeline;
+pub mod timing;
 pub use raster::RasterRow;
 pub use timeline::Timeline;
 pub mod grade;

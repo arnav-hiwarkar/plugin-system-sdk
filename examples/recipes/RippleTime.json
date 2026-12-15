@@ -1,0 +1,31 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.rippletime",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    33
+  ],
+  "settings": {
+    "Timing": {
+      "mode": "Shift",
+      "frames": 36,
+      "reverse": false
+    }
+  },
+  "variations": [],
+  "program": [
+    "rank = source",
+    "zero = value 0",
+    "one = value 1",
+    "curve = slider 0.75 0 1 Ease",
+    "amount = slider 0.5 0 1 Spread",
+    "eased = smooth zero one rank",
+    "shape = mix rank eased curve",
+    "offset = mul shape amount"
+  ]
+}

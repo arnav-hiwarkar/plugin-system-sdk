@@ -125,7 +125,7 @@ impl SampledCurve {
         Program::build(|p| {
             let input = p.apply(Op::Source, [])?;
             let coordinate = match operation {
-                Motion => p.apply(Op::X, [input])?,
+                Motion | Timing => p.apply(Op::X, [input])?,
                 Dialogue | Pulse => p.apply(Op::Z, [input])?,
                 Grade | Mend | Portrait => {
                     let weights = p.vector([0.2126, 0.7152, 0.0722])?;
@@ -147,7 +147,7 @@ impl SampledCurve {
                 output = p.apply(Op::Mix, [output, point, segment])?;
             }
             let neutral = match operation {
-                Motion => coordinate,
+                Motion | Timing => coordinate,
                 Grade | Mend | Portrait => input,
                 Dialogue | Pulse => one,
                 Beacon => p.vector([0.5, 0.5, 1.0])?,

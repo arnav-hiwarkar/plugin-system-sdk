@@ -5,7 +5,7 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 32];
+pub const API: [u16; 2] = [1, 33];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
     Appearance, CameraFrame, ComputePlan, Field, FieldInfo, FrameSignals, Node, PlanCost, PortraitPlan, RasterRow, Timeline,
@@ -14,6 +14,7 @@ pub use craft_field::{
     grade::{Grade, Lut},
     motion::{LayerPlane, Motion, Simulation},
     optics,
+    timing::{Timing, TimingMode, TimingStep},
 };
 
 /// Optional starting values for host tools. No camera, media, object identifier or authorization is stored.
@@ -158,6 +159,14 @@ impl Recipe {
                 return Err("Native tool defaults require recipe API 1.23.".into());
             }
             tool.validate(self.settings)?;
+        }
+        if let Settings::Timing(op) = self.settings {
+            if minor < 33 {
+                return Err("Timeline edits require recipe API 1.33.".into());
+            }
+            if op.mode.transfer() && self.field.is_some() {
+                return Err("Direct key transfers cannot run a program.".into());
+            }
         }
         if matches!(self.settings, Settings::Motion(_)) && minor < 28 {
             return Err("Layer motion needs recipe API 1.28.".into());
@@ -313,6 +322,7 @@ impl Settings {
             Settings::Pulse { radius, max_stops, cut, strength } => {
                 (1..=12).contains(&radius) && (0.01..=1.5).contains(&max_stops) && (0.05..=2.0).contains(&cut) && unit(strength)
             }
+            Settings::Timing(t) => return t.validate().map_err(str::to_owned),
             Settings::Motion(m) => return m.validate().map_err(str::to_owned),
             Settings::Drift(drift) => return drift.validate().map_err(str::to_owned),
             Settings::Grade { contrast, saturation, strength } => unit(strength) && [contrast, saturation].iter().all(|v| (0.0..=2.0).contains(v)),

@@ -16,6 +16,7 @@ pub enum Settings {
     Formation(crate::recipe::Formation),
     Pulse { radius: usize, max_stops: f32, cut: f32, strength: f32 },
     Drift(crate::recipe::Drift),
+    Timing(crate::recipe::Timing),
     Motion(crate::recipe::Motion),
     Grade { contrast: f32, saturation: f32, strength: f32 },
     Mend { reach: usize, texture: f32, strength: f32 },
@@ -30,6 +31,7 @@ impl Settings {
             Self::Formation(_) => Reference::Formation,
             Self::Pulse { .. } => Reference::Pulse,
             Self::Drift(_) => Reference::Drift,
+            Self::Timing(_) => Reference::Timing,
             Self::Motion(_) => Reference::Motion,
             Self::Grade { .. } => Reference::Grade,
             Self::Mend { .. } => Reference::Mend,
@@ -46,6 +48,7 @@ impl Reference {
             Self::Dialogue => include_bytes!("../../../examples/reference/Dialogue.craftplugin"),
             Self::Formation => include_bytes!("../../../examples/reference/Formation.craftplugin"),
             Self::Pulse => include_bytes!("../../../examples/reference/Pulse.craftplugin"),
+            Self::Timing => include_bytes!("../../../examples/reference/Timing.craftplugin"),
             Self::Motion => include_bytes!("../../../examples/reference/Motion.craftplugin"),
             Self::Drift => include_bytes!("../../../examples/reference/Drift.craftplugin"),
             Self::Grade => include_bytes!("../../../examples/reference/Grade.craftplugin"),
@@ -69,6 +72,7 @@ impl Reference {
             Self::Dialogue => Settings::Dialogue { hold_windows: 5, confirm_windows: 3, margin_db: 1.7609125 },
             Self::Formation => Settings::Formation(Default::default()),
             Self::Pulse => Settings::Pulse { radius: 4, max_stops: 0.45, cut: 0.42, strength: 0.8 },
+            Self::Timing => Settings::Timing(Default::default()),
             Self::Motion => Settings::Motion(Default::default()),
             Self::Drift => Settings::Drift(Default::default()),
             Self::Grade => Settings::Grade { contrast: 1.12, saturation: 0.8, strength: 1.0 },
@@ -89,6 +93,7 @@ impl Reference {
             Self::Pulse => {
                 "Measure up to 360 frames of the selected clip. Apply adds editable exposure keys to this clip only. Audio stays unchanged."
             }
+            Self::Timing => crate::recipe::Timing::default().mode.permission(),
             Self::Motion => "Preview position and opacity on the selected layers. Apply writes native transform keys only on those layers.",
             Self::Drift => "Preview animated lights over the selected layer. Apply adds one editable particle effect. Alpha is preserved.",
             Self::Grade => "Preview an RGB color transform. Apply changes color on this target only.",
@@ -130,6 +135,7 @@ pub struct Capabilities {
     pub layer_contacts: bool,
     pub panel_tools: bool,
     pub conditional_controls: bool,
+    pub timing: bool,
     pub motion: bool,
     pub mask_paint: bool,
     pub pressure: bool,
@@ -166,6 +172,7 @@ impl Capabilities {
         layer_contacts: true,
         panel_tools: true,
         conditional_controls: true,
+        timing: true,
         motion: true,
         mask_paint: true,
         pressure: true,
@@ -200,6 +207,7 @@ impl Capabilities {
             conditional_controls: recipe.is_some_and(|r| r.layout.values().any(|s| s.when.is_some())),
             layer_contacts: recipe.is_some_and(|r| r.simulation.is_some_and(|s| s.layer_radius.is_some())),
             simulation: recipe.is_some_and(|r| r.simulation.is_some()),
+            timing: matches!(package.settings(), Some(Settings::Timing(_))),
             motion: matches!(package.settings(), Some(Settings::Motion(_))),
             optics_v4: recipe.is_some_and(|r| r.optics.as_ref().is_some_and(|plan| plan.version >= 4)),
             optics_v3: recipe.is_some_and(|r| r.optics.as_ref().is_some_and(|plan| plan.version >= 3)),
@@ -292,6 +300,9 @@ impl Capabilities {
         }
         if required.simulation && !self.simulation {
             return Err("Simulated formations need EffectCraft layer adapter v8.".into());
+        }
+        if required.timing && !self.timing {
+            return Err("Timeline edits require the v13 EffectCraft layer adapter.".into());
         }
         if required.motion && !self.motion {
             return Err("Selected-layer motion needs EffectCraft layer adapter v8.".into());
@@ -585,6 +596,10 @@ impl Review {
             (Reference::Dialogue, true) => {
                 "Weight two microphones for picture cuts or use their levels for markers. Volume keys on one selected audio clip require separate permission. Apply only the reviewed edit."
             }
+            (Reference::Timing, _) => match settings {
+                Settings::Timing(t) => t.mode.permission(),
+                _ => return Err("Review the Timing operation again.".into()),
+            },
             _ => wanted.permission(),
         };
         let (controls, colors, field, variations, tool) = match &import.package {
@@ -744,6 +759,9 @@ impl<T: PartialEq> Grant<T> {
     /// Freeze the entire reviewed program, including resources, before sending work to another thread.
     pub fn program(&self, review: &Review, current: &T, values: &[f32], settings: Settings) -> Result<BoundProgram, String> {
         let reviewed = self.check(review, current)?;
+        if matches!(reviewed, Settings::Timing(_)) && settings != reviewed {
+            return Err("Timing mode, order and frame limits must match the reviewed package.".into());
+        }
         if matches!(reviewed,Settings::Motion(m) if !matches!(settings,Settings::Motion(next) if next.text_only==m.text_only && next.fade==m.fade)) {
             return Err("Review the motion targets and affected properties again.".into());
         }

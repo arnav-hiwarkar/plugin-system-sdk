@@ -1,0 +1,24 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.headroom",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    33
+  ],
+  "settings": {
+    "Timing": {
+      "mode": "TrimIn",
+      "frames": 24,
+      "reverse": false
+    }
+  },
+  "variations": [],
+  "program": [
+    "trim = slider 0.125 0 1 Head"
+  ]
+}

@@ -23,6 +23,37 @@ pub fn parameters(ui: &mut Ui, settings: &mut Settings, inputs: Option<craft_plu
             slider!("Cut threshold", cut, 0.05..=2.0);
             slider!("Strength", strength, 0.0..=1.0);
         }
+        Settings::Timing(t) => {
+            use craft_plugin_review::recipe::{Timing, TimingMode};
+            egui::ComboBox::from_label("Timeline edit").selected_text(t.mode.label()).show_ui(ui, |ui| {
+                for mode in TimingMode::ALL {
+                    if ui.selectable_value(&mut t.mode, mode, mode.label()).changed() {
+                        changed = true;
+                        if !mode.uses_frames() {
+                            t.frames = 0;
+                        } else if t.frames == 0 {
+                            t.frames = 12;
+                        }
+                        if matches!(mode, TimingMode::TrimIn | TimingMode::TrimOut) {
+                            t.frames = t.frames.max(0);
+                        }
+                        if mode.transfer() {
+                            t.reverse = false;
+                        }
+                    }
+                }
+            });
+            ui.weak(t.mode.permission());
+            if t.mode.uses_frames() {
+                let min = if matches!(t.mode, TimingMode::TrimIn | TimingMode::TrimOut) { 0 } else { -Timing::FRAMES };
+                slider!("Frame limit", &mut t.frames, min..=Timing::FRAMES);
+            }
+            if !t.mode.transfer() {
+                changed |= ui.checkbox(&mut t.reverse, "Reverse selection order").changed();
+            } else if inputs.is_some() {
+                ui.weak("Remove the program to transfer the first selected key directly.");
+            }
+        }
         Settings::Motion(p) => {
             changed |= ui.add_enabled(!simulation, egui::Checkbox::new(&mut p.text_only, "Text layers only")).changed();
             changed |= ui.checkbox(&mut p.fade, "Write opacity").changed();
@@ -140,6 +171,7 @@ pub fn sample_settings(ui: &mut Ui, view: &mut View, operation: Reference, brush
 pub fn guide(ui: &mut Ui, operation: Reference) {
     ui.label(match operation {
         Reference::Pulse => "Source is brightness, relative correction size and time. Return lift weight, lowering weight and a gate.",
+        Reference::Timing => "Source is selection rank from 0 to 1. X scales the signed frame limit. For easing, XY set the incoming and outgoing influence. Direct transfers use no program.",
         Reference::Motion => "Source gives local progress, layer order and global time. Return X and Y progress and opacity.",
         Reference::Drift => "Source repeats time. Return age, size and intensity multipliers.",
         Reference::Formation => "Source repeats the instance fraction. API 1.20 adds time across the layer. Return normalized x, y and depth.",

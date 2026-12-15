@@ -336,3 +336,53 @@ fn exponential_diffusion_needs_v12_and_optics_four() {
         assert!(recipe.pack().is_err());
     }
 }
+
+#[cfg(feature = "author")]
+#[test]
+fn timing_packages_cannot_switch_actions_or_scope_after_review() {
+    use craft_plugin_review::{
+        Adapter::*,
+        Settings, Template,
+        recipe::{Timing, TimingMode, TimingStep},
+    };
+    let mut review = Review::default();
+    for name in ["RippleTime", "Upbeat", "Relay", "Headroom", "Countdown", "GlideKeys", "KeyWave", "EchoEase", "EchoValue"] {
+        let mut r = Template::named(name).unwrap().create("org.example.timing").unwrap().recipe().unwrap();
+        let Settings::Timing(t) = r.settings else { panic!("expected timing") };
+        assert!(!review.import(&r.pack().unwrap()).unwrap().enabled);
+        for old in [EffectLayerV12, FilmClipV12, FilmDialogueV9, PhotoSelectionV12] {
+            assert!(review.offer_for(old).is_err());
+        }
+        let offer = review.offer_for(EffectLayerV13).unwrap();
+        assert!(offer.required.timing);
+        assert_eq!(offer.permission, t.mode.permission());
+        let grant = review.enable(&offer, 7).unwrap();
+        assert!(
+            grant
+                .program(
+                    &review,
+                    &7,
+                    &[],
+                    Settings::Timing(Timing {
+                        mode: if t.mode == TimingMode::Ease { TimingMode::CopyValue } else { TimingMode::Ease },
+                        frames: 0,
+                        reverse: false
+                    })
+                )
+                .is_err()
+        );
+        assert!(t.steps(None, 0).is_err());
+        assert!(t.steps(None, if t.mode.keys() { 129 } else { 33 }).is_err());
+        let steps = t.steps(r.field.as_ref(), 3).unwrap();
+        match name {
+            "RippleTime" => assert_eq!(steps, vec![TimingStep::Frames(0), TimingStep::Frames(9), TimingStep::Frames(18)]),
+            "Upbeat" => assert_eq!(steps, vec![TimingStep::Frames(-6); 3]),
+            "Countdown" => assert_eq!(steps[0], TimingStep::Frames(15)),
+            "GlideKeys" => assert_eq!(steps[0], TimingStep::Ease { incoming: 0.5, outgoing: 0.3 }),
+            "EchoEase" | "EchoValue" => assert!(t.steps(None, 1).is_err()),
+            _ => {}
+        }
+        r.api = [1, 32];
+        assert!(r.pack().is_err());
+    }
+}

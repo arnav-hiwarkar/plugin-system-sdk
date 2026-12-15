@@ -1,0 +1,21 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.echoease",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    33
+  ],
+  "settings": {
+    "Timing": {
+      "mode": "CopyEase",
+      "frames": 0,
+      "reverse": false
+    }
+  },
+  "variations": []
+}

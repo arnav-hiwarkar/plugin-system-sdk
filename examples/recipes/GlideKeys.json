@@ -1,0 +1,27 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.glidekeys",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    33
+  ],
+  "settings": {
+    "Timing": {
+      "mode": "Ease",
+      "frames": 0,
+      "reverse": false
+    }
+  },
+  "variations": [],
+  "program": [
+    "incoming = slider 0.5 0.01 1 Incoming",
+    "outgoing = slider 0.3 0.01 1 Outgoing",
+    "one = value 1",
+    "handles = join incoming outgoing one"
+  ]
+}

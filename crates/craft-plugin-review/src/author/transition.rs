@@ -24,6 +24,7 @@ fn slider(blocks: &mut Vec<Block>, name: &str, label: &str, value: f32) -> u8 {
 impl Transition {
     pub fn input(operation: Reference) -> &'static str {
         match operation {
+            Reference::Timing => "selection order",
             Reference::Formation => "object order",
             Reference::Beacon | Reference::Drift | Reference::Motion => "layer time",
             Reference::Dialogue | Reference::Pulse => "clip time",
@@ -37,7 +38,7 @@ impl Transition {
         }
         let source = push(blocks, Block::new("input", Op::Source));
         let input = match operation {
-            Reference::Formation | Reference::Beacon | Reference::Drift => source,
+            Reference::Timing | Reference::Formation | Reference::Beacon | Reference::Drift => source,
             Reference::Motion | Reference::Pulse | Reference::Dialogue => {
                 let mut z = Block::new("progress", Op::Z);
                 z.inputs[0] = source;

@@ -1,0 +1,21 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.echovalue",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    33
+  ],
+  "settings": {
+    "Timing": {
+      "mode": "CopyValue",
+      "frames": 0,
+      "reverse": false
+    }
+  },
+  "variations": []
+}

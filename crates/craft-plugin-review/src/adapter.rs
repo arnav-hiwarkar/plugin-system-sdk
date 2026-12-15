@@ -11,6 +11,7 @@ pub enum Adapter {
     EffectLayerV4,
     EffectLayerV5,
     EffectLayerV6,
+    EffectLayerV13,
     EffectLayerV12,
     EffectLayerV11,
     EffectLayerV10,
@@ -66,6 +67,7 @@ impl Adapter {
             EffectLayerV3 => (Surface::Layer, 3),
             EffectLayerV4 => (Surface::Layer, 4),
             EffectLayerV6 => (Surface::Layer, 6),
+            EffectLayerV13 => (Surface::Layer, 13),
             EffectLayerV12 => (Surface::Layer, 12),
             EffectLayerV11 => (Surface::Layer, 11),
             EffectLayerV10 => (Surface::Layer, 10),
@@ -112,6 +114,7 @@ impl Adapter {
     pub fn operations(self) -> &'static [Reference] {
         use Reference::*;
         match self.surface() {
+            Surface::Layer if self.contract().1 >= 13 => &[Beacon, Grade, Formation, Drift, Motion, Timing],
             Surface::Layer if self.contract().1 >= 8 => &[Beacon, Grade, Formation, Drift, Motion],
             Surface::Layer => &[Beacon, Grade, Formation, Drift],
             Surface::Clip => &[Grade, Pulse],
@@ -131,6 +134,7 @@ impl Adapter {
             field_v2: true,
             field_v3: true,
             expanded_program: revision >= if dialogue { 5 } else { 6 },
+            timing: layer && revision >= 13,
             motion: layer && revision >= 8,
             panel_tools: revision >= 9,
             conditional_controls: revision >= 8,
@@ -187,7 +191,7 @@ impl Offer {
         use Adapter::*;
         use Reference::*;
         let op = self.settings.operation();
-        [EffectLayerV12, FilmClipV12, FilmDialogueV9, PhotoSelectionV12]
+        [EffectLayerV13, FilmClipV12, FilmDialogueV9, PhotoSelectionV12]
             .into_iter()
             .filter(|adapter| adapter.operations().contains(&op))
             .map(|adapter| {
@@ -204,6 +208,8 @@ impl Offer {
                     (Surface::Layer, Formation) => "Select a layer in an Advanced 3D composition.",
                     (Surface::Layer,Grade) if self.required.optics=>"Select one visible, unlocked, non-adjustment layer up to 9 Mi pixels in a supported working space.",
                     (Surface::Layer, Grade) => "Select one visible unlocked layer in an SDR composition.",
+                    (Surface::Layer,Timing) if matches!(self.settings,crate::Settings::Timing(t) if t.mode.keys())=>"Select transform keys on unlocked layers in order.",
+                    (Surface::Layer,Timing)=>"Select up to 32 unlocked layers in order.",
                     (Surface::Layer,Motion) if self.required.layer_contacts=>"Select 1–12 unparented 2D layers with unkeyed pivots above the floor. Anchored motion needs two.",
                     (Surface::Layer,Motion) if matches!(self.settings,crate::Settings::Motion(m) if m.text_only)=>"Select one to twelve eligible text layers.",
                     (Surface::Layer,Motion)=>"Select one to twelve eligible layers.",

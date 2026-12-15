@@ -15,6 +15,7 @@ pub enum Reference {
     Formation,
     Pulse,
     Drift,
+    Timing,
     Motion,
     Grade,
 }
@@ -40,8 +41,18 @@ struct Profile<'a> {
 }
 
 impl Reference {
-    pub const ALL: &'static [Self] =
-        &[Self::Grade, Self::Beacon, Self::Drift, Self::Motion, Self::Formation, Self::Dialogue, Self::Pulse, Self::Portrait, Self::Mend];
+    pub const ALL: &'static [Self] = &[
+        Self::Grade,
+        Self::Beacon,
+        Self::Drift,
+        Self::Timing,
+        Self::Motion,
+        Self::Formation,
+        Self::Dialogue,
+        Self::Pulse,
+        Self::Portrait,
+        Self::Mend,
+    ];
 
     pub fn read(bytes: &[u8]) -> Result<Self, Error> {
         let data = carrier::read(bytes, MAX_DECLARATION).ok_or(Error("Invalid reference package framing."))?;
@@ -80,6 +91,7 @@ impl Reference {
             Self::Mend => "Mend",
             Self::Formation => "Formation",
             Self::Pulse => "Pulse",
+            Self::Timing => "Timing",
             Self::Motion => "Motion",
             Self::Drift => "Drift",
             Self::Grade => "Grade",
@@ -94,6 +106,7 @@ impl Reference {
             Self::Mend => "com.artcraft.mend",
             Self::Formation => "com.artcraft.formation",
             Self::Pulse => "com.artcraft.pulse",
+            Self::Timing => "com.artcraft.timing",
             Self::Motion => "com.artcraft.motion",
             Self::Drift => "com.artcraft.drift",
             Self::Grade => "com.artcraft.grade",
@@ -102,7 +115,7 @@ impl Reference {
 
     pub fn host(self) -> &'static str {
         match self {
-            Self::Beacon | Self::Motion | Self::Formation | Self::Drift => "effectcraft",
+            Self::Beacon | Self::Timing | Self::Motion | Self::Formation | Self::Drift => "effectcraft",
             Self::Dialogue | Self::Pulse => "filmcraft",
             Self::Portrait | Self::Mend => "photocraft",
             Self::Grade => "RGB grade adapter",

@@ -367,6 +367,61 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
             let out = pass.render(w, &input, &vec![255; input.len()], Some(&paint), cancelled)?;
             (out.thumbnail, format!("{} painted pixels · opaque scan", out.samples.len()))
         }
+        Settings::Timing(timing) => {
+            use craft_plugin_review::recipe::{TimingMode, TimingStep};
+            let steps = timing.steps(recipe.field.as_ref(), 6)?;
+            let mut preview = input.clone();
+            let mut labels = Vec::new();
+            let mut head = 0i32;
+            let mut spans = Vec::new();
+            for rank in 0..steps.len() {
+                let i = if timing.reverse { steps.len() - rank - 1 } else { rank };
+                let (a, b, label) = match steps[i] {
+                    TimingStep::Frames(frames) => {
+                        let d = i32::from(frames);
+                        let (start, end) = match timing.mode {
+                            TimingMode::Sequence => {
+                                if rank != 0 {
+                                    head += d;
+                                }
+                                head += 48;
+                                (head - 48, head)
+                            }
+                            TimingMode::TrimIn => (d, 48),
+                            TimingMode::TrimOut => (0, 48 - d),
+                            TimingMode::MoveKeys => (d, d + 2),
+                            _ => (d, d + 48),
+                        };
+                        (start, end, format!("{frames:+}f"))
+                    }
+                    TimingStep::Ease { incoming, outgoing } => {
+                        ((-50. * incoming).round() as i32, (50. * outgoing).round() as i32, format!("{:.0}/{:.0}%", 100. * incoming, 100. * outgoing))
+                    }
+                    TimingStep::Transfer => (0, 48, if i == 0 { "source".into() } else { "copy".into() }),
+                };
+                labels.push(label);
+                spans.push((i, a, b));
+            }
+            let lo = spans.iter().map(|s| s.1).min().unwrap_or(0).min(0);
+            let hi = spans.iter().map(|s| s.2).max().unwrap_or(48).max(48);
+            let screen = |v: i32| ((v - lo).clamp(0, hi - lo) as usize * w / (hi - lo) as usize).min(w - 1);
+            for (i, a, b) in spans {
+                let left = screen(a);
+                let right = screen(b).max(left);
+                let tint = if b <= a {
+                    [250, 96, 80, 255]
+                } else if timing.mode.transfer() && i == 0 {
+                    [132, 225, 178, 255]
+                } else {
+                    [255, 204, 110, 255]
+                };
+                for y in (2 * i + 1) * h / 13..(2 * i + 2) * h / 13 {
+                    preview[y * w + left..=y * w + right].fill(tint);
+                    preview[y * w + screen(0)] = [120, 192, 255, 255];
+                }
+            }
+            (preview.into_flattened(), format!("{} · six sample items · 48f spans · {}", timing.mode.label(), labels.join("  ")))
+        }
         Settings::Motion(motion) => {
             let index = view.time.min(32);
             let mut preview = input.clone();

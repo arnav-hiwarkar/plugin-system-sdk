@@ -8,7 +8,7 @@ editor workflow. The desktop builds are local development builds.
 
 ## Build a spatial effect, a panel or a motion rig
 
-This walkthrough covers recipe API 1.32. EffectLayerV12, FilmClipV12 and PhotoSelectionV12 accept inline panels and matrix filters. FilmDialogueV9 supports conditional panels, native radio groups, units, named values and steps. Each host still checks the actual selection, media, requested operations and working space. A template destination means the adapter understands the recipe.
+This walkthrough covers recipe API 1.33. EffectLayerV13, FilmClipV12 and PhotoSelectionV12 accept inline panels and matrix filters. FilmDialogueV9 supports conditional panels, native radio groups, units, named values and steps. Each host still checks the actual selection, media, requested operations and working space. A template destination means the adapter understands the recipe.
 
 Start in a clean folder with an ID you own.
 
@@ -986,3 +986,20 @@ Recipe API 1.31 requires EffectLayerV11 for simulation v2. Set a disc radius in 
 The native host supplies `LayerPlane` to `Motion::simulated_tracks` only during an approved preview or commit. The expression sees the same progress inputs as ordinary Motion. Anchoring requires two or more layers. Tethers connect consecutive pivots at their starting separation. Collision checks use circular proxies, even on irregular artwork. Use zero travel for exact disc poses. Authored entrance offsets and fades run after the solver, including on a pinned body.
 
 One to twelve bodies, 33 samples and eight substeps between samples give at most 16,896 pair checks and 792 keys. The solver checks cancellation each substep and rejects excursions beyond eight short sides. Contacts are discrete and fast motion can tunnel. The first selected layer sets the visible span. Shortening the span speeds up playback. Native interpolation and sparse keys can change the path between samples.
+
+## Timing · API 1.33
+
+Choose Timing in Studio, or run `craft-ext from RippleTime --id studio.example.my-stagger` and edit the JSON. Use `craft-ext pack studio.example.my-stagger.json --for effectcraft` on the edited file. Studio shows six example selection items with 48-frame spans. The native v13 layer adapter checks your actual selection. Other hosts refuse Timing.
+
+| Start with | Change |
+|---|---|
+| [RippleTime](../examples/recipes/RippleTime.json), [Upbeat](../examples/recipes/Upbeat.json) | Stagger layers by selection rank or shift all by one amount |
+| [Relay](../examples/recipes/Relay.json) | Sequence durations in order from the first item, with a signed gap before each following item |
+| [Headroom](../examples/recipes/Headroom.json), [Countdown](../examples/recipes/Countdown.json) | Shorten the head or tail, leaving source timing in place |
+| [KeyWave](../examples/recipes/KeyWave.json) | Move selected transform keys while preserving their order |
+| [GlideKeys](../examples/recipes/GlideKeys.json) | Write zero-speed temporal handles with separate incoming and outgoing influence |
+| [EchoEase](../examples/recipes/EchoEase.json), [EchoValue](../examples/recipes/EchoValue.json) | Transfer easing or a value from the first selected key to the remaining keys of the same property kind |
+
+`Timing::steps` runs the bounded expression once per item. Source repeats selection rank from 0 to 1 across the three lanes. A single item gets 1. For a signed frame limit of ±600 or less, X scales the shift, trim or gap. Trims require a nonnegative limit. For easing, XY set influence from 1% to 100%. Reverse changes rank and sequencing order. The host keeps values and property identifiers private. Direct transfers disallow programs, reverse order and frame offsets. There is no system clipboard access.
+
+The editor limits one grant to 32 layers and 128 selected transform keys. It checks the key references, ordering and target again at preview and Apply. Check the change list before committing. Layer timing also affects any audio belonging to those layers. No hidden or locked layers, key collisions, crossings, roving keys or expression tracks. Save the project with ordinary layer times and native keys.

@@ -1,0 +1,26 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.countdown",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    33
+  ],
+  "settings": {
+    "Timing": {
+      "mode": "TrimOut",
+      "frames": 30,
+      "reverse": true
+    }
+  },
+  "variations": [],
+  "program": [
+    "rank = source",
+    "amount = slider 0.5 0 1 Tail",
+    "trim = mul rank amount"
+  ]
+}
