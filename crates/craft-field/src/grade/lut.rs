@@ -28,6 +28,11 @@ impl Lut {
         Ok(Self(packed))
     }
 
+    /// Return the quantized output for the seventeen neutral RGB values, black to white.
+    pub fn diagonal(&self) -> [[f32; 3]; EDGE] {
+        std::array::from_fn(|i| self.point(i * (PLANE + EDGE + 1)))
+    }
+
     pub(super) fn point(&self, i: usize) -> [f32; 3] {
         self.0[i].map(|v| f32::from(v) / f32::from(u16::MAX))
     }

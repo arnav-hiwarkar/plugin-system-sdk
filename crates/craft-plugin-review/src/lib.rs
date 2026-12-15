@@ -13,6 +13,7 @@ pub use author::{
     gradient::{Gradient, GradientInput, Interpolation, Stop},
     learn::{ColorModel, Swatches},
     program::{Program, Wire},
+    sampled::SampledCurve,
     templates::{Template, TemplateInfo},
     transition::Transition,
 };

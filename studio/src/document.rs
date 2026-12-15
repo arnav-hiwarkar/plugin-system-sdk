@@ -96,6 +96,20 @@ fn cube_bytes(path: &Path) -> Result<Vec<u8>, String> {
     craft_ext::bounded(path, craft_plugin_review::MAX_CUBE_BYTES).map_err(|e| e.to_string())
 }
 
+pub fn sampled(operation: Reference) -> Result<Option<Draft>, String> {
+    use craft_plugin_review::SampledCurve;
+    let Some(path) = FileDialog::new().add_filter("Sample triples or cube diagonal", &["json", "cube"]).pick_file() else {
+        return Ok(None);
+    };
+    let curve = if extension(&path, "cube") {
+        SampledCurve::from_cube(&cube_bytes(&path)?)?
+    } else {
+        SampledCurve::read(&craft_ext::bounded(&path, SampledCurve::MAX_BYTES).map_err(|e| e.to_string())?)?
+    };
+    let id = format!("studio.example.sampled-{}", operation.name().to_ascii_lowercase());
+    curve.draft(&id, operation).map(Some)
+}
+
 pub fn attach_cube(draft: &Draft) -> Result<Option<Draft>, String> {
     let Some(path) = FileDialog::new().add_filter("3D look", &["cube"]).pick_file() else { return Ok(None) };
     draft.with_cube(&cube_bytes(&path)?).map(Some)

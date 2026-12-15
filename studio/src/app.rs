@@ -213,6 +213,19 @@ impl Studio {
                     ui.close();
                     ui.ctx().request_repaint();
                 }
+                ui.menu_button("From sample curve…", |ui| {
+                    ui.weak("Start a new recipe from 2–17 triples or the neutral diagonal of a cube.");
+                    for &op in Reference::ALL {
+                        if ui.button(op.name()).clicked() {
+                            ui.close();
+                            match document::sampled(op) {
+                                Ok(Some(draft)) => self.request(ui.ctx(), Replace::Switch(draft, false)),
+                                Ok(None) => {}
+                                Err(e) => self.notice = Some(Err(e)),
+                            }
+                        }
+                    }
+                });
                 ui.separator();
                 for &op in Reference::ALL {
                     ui.menu_button(op.name(), |ui| {

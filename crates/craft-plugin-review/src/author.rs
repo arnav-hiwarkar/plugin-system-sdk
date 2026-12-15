@@ -9,6 +9,7 @@ pub mod fragment;
 pub mod gradient;
 pub mod learn;
 pub mod program;
+pub mod sampled;
 pub mod templates;
 pub mod transition;
 mod variations;
