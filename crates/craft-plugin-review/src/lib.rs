@@ -9,6 +9,7 @@ pub use author::{
     combine::Combine,
     cube::{MAX_CUBE_BYTES, read_cube},
     curve::Cubic,
+    gradient::{Gradient, GradientInput, Interpolation, Stop},
     templates::Template,
     transition::Transition,
 };

@@ -1,0 +1,9 @@
+{
+  "schema": "craft.gradient.1",
+  "interpolation": "smooth",
+  "stops": [
+    { "at": 0, "rgb": [0.05, 0.04, 0.24], "label": "Night" },
+    { "at": 0.42, "rgb": [0.82, 0.15, 0.24], "label": "Horizon" },
+    { "at": 1, "rgb": [1, 0.94, 0.61], "label": "Sun" }
+  ]
+}
