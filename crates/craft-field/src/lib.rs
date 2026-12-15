@@ -2,6 +2,8 @@
 //! Each instruction writes one register. Only earlier registers can be read.
 //! Programs have no loops, external resources or arbitrary pixel addressing.
 
+mod camera;
+pub use camera::CameraFrame;
 pub mod drift;
 pub mod formation;
 mod geometry;

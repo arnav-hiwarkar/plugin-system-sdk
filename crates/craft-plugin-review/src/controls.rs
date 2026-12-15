@@ -78,6 +78,34 @@ pub struct Control {
     pub kind: ControlKind,
 }
 
+/// Optional direct manipulation for two continuous unit controls. Indexes address the reviewed values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ControlPoint {
+    pub label: String,
+    pub x: usize,
+    pub y: usize,
+}
+
+impl Control {
+    /// Pair "Name X" with "Name Y" without changing control order or removing numeric input.
+    pub fn points(controls: &[Self]) -> Vec<ControlPoint> {
+        let unit = |c: &Self| c.kind.is_continuous() && c.min == 0.0 && c.max == 1.0;
+        controls
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| unit(c))
+            .filter_map(|(x, c)| {
+                let label = c.label.strip_suffix(" X")?;
+                if label.is_empty() || label.trim() != label {
+                    return None;
+                }
+                let y = controls.iter().position(|v| unit(v) && v.label.strip_suffix(" Y") == Some(label))?;
+                Some(ControlPoint { label: label.to_owned(), x, y })
+            })
+            .collect()
+    }
+}
+
 /// A package-defined color control targeting one entire constant.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
