@@ -269,30 +269,25 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
                 None
             };
             #[cfg(feature = "gpu-preview")]
-            if view.gpu
-                && paint.is_none()
-                && detail_gain == 1.0
-                && tone_gain == 1.0
-                && let Some(field) = &pass.field
-                && let Some(plan) = field.rgba8_compute(w, h)?
-                && let Some(after) = crate::gpu::preview(&plan, &input, layer.as_deref(), stop)
-            {
-                if cancelled() {
-                    return Err("Preview cancelled.".into());
-                }
-                return Ok(Output::Picture { size, before: input.into_flattened(), after, caption: "GPU sample · RGBA8 · experimental".into() });
-            }
-            if cancelled() {
-                return Err("Preview cancelled.".into());
-            }
+            let backend = view.gpu.then_some(&craft_pixel_gpu::Gpu as &dyn craft_plugin_lab::portrait::PixelAccelerator);
+            #[cfg(not(feature = "gpu-preview"))]
+            let backend = None;
             let mask = vec![255; input.len()];
-            let out = if let Some(layer) = layer {
-                Selection::from_rgba8(w, input.clone(), mask)?.with_reference(layer)?.render(&pass, paint.as_ref(), None, cancelled)?
-            } else {
-                pass.render_masked(w, &input, &mask, paint.as_ref(), cancelled)?
-            };
+            let mut selection = Selection::from_rgba8(w, input, mask)?;
+            if let Some(other) = layer {
+                selection = selection.with_reference(other)?;
+            }
+            let out = selection.render_using(&pass, paint.as_ref(), None, backend, cancelled)?;
             let layers = if paired { "two layers" } else { "RGB8" };
-            (out.thumbnail, format!("{} of {} covered pixels changed · {layers} · CPU", out.changed, out.touched))
+            let mode = if out.accelerated {
+                "GPU · experimental"
+            } else if backend.is_some() {
+                "CPU fallback"
+            } else {
+                "CPU"
+            };
+            let caption = format!("{} of {} covered pixels changed · {layers} · {mode}", out.changed, out.touched);
+            return Ok(Output::Picture { size: out.size, before: out.before, after: out.thumbnail, caption });
         }
         Settings::Mend { reach, texture, strength } => {
             let paint = paint(&recipe, view, size, generated, cancelled)?;

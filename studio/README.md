@@ -185,9 +185,9 @@ Open **Portrait → Portal** to reveal a striped reference inside a soft oval. U
 
 ## Optional GPU samples
 
-The separate Studio feature `gpu-preview` enables **Try GPU for this sample** on Portrait. It starts off. Try Prism or Portal with no paint, detail and tone at 1, and full rectangular coverage. The caption names the backend. Unsupported fields, a busy device, adapter failure or refused readback use the original CPU path.
+The separate Studio feature `gpu-preview` enables **Try GPU for this sample** on Portrait. It starts off. Try Prism or Portal at detail and tone 1, then paint part of the image. Relief and displacement also use this path when admitted. The caption names the backend. Unsupported fields, a busy device, adapter failure or refused readback use the original CPU path.
 
-The worker dispatches an 8 × 8 compute grid against private RGBA8 inputs. It reuses the last pipeline when only control values or dimensions change. Input, output and readback buffers belong to one preview. A cancelled preview never replaces the active one. Submitted GPU work can still finish. The two-second queue wait excludes adapter setup, compilation and driver cleanup. Numeric agreement and performance have not been measured. Native editor Apply continues to use the CPU.
+The worker dispatches an 8 × 8 compute grid against private RGBA8 inputs. It reuses the last pipeline when only control values or dimensions change. Input, output and readback buffers belong to one preview. A cancelled preview never replaces the active one. Submitted GPU work can still finish. The two-second queue wait excludes adapter setup, compilation and driver cleanup. Numeric agreement and performance have not been measured. PhotoCraft can opt into the same adapter with its separate plugin-gpu feature. Apply keeps the exact preview result.
 
 ## Place an adjustment on the image
 

@@ -443,6 +443,16 @@ name = "craft-glow-host"
 version = "0.1.0"
 
 [[package]]
+name = "craft-pixel-gpu"
+version = "0.1.0"
+dependencies = [
+ "craft-field",
+ "craft-plugin-lab",
+ "pollster",
+ "wgpu",
+]
+
+[[package]]
 name = "craft-plugin-lab"
 version = "0.1.0"
 dependencies = [
@@ -468,14 +478,13 @@ version = "0.1.0"
 dependencies = [
  "craft-brush-pack",
  "craft-ext",
+ "craft-pixel-gpu",
  "craft-plugin-lab",
  "craft-plugin-review",
  "eframe",
  "image",
- "pollster",
  "rfd",
  "serde_json",
- "wgpu",
 ]
 
 [[package]]
