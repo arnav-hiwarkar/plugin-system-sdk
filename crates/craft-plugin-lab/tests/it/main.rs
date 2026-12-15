@@ -188,6 +188,10 @@ fn dialogue_only_retains_an_authorized_envelope_and_restores_both_edges() {
     assert!(picture.automation.is_none());
     let both = tracks.analyze(5, 2, 3.0, Some(&f), true, || false).unwrap();
     assert_eq!(picture.cuts, both.cuts);
+    let (first, votes) = tracks.analyze_for_review(5, 2, 3.0, Some(&f), true, || false).unwrap();
+    assert_eq!(first.cuts, both.cuts);
+    assert_eq!(votes.retune(6, 1, 1.0, || false).unwrap(), tracks.detect(6, 1, 1.0, Some(&f), || false).unwrap());
+    assert!(votes.retune(6, 1, 1.0, || true).is_err());
     let model = both.automation.unwrap();
     let range = 13..samples - 21;
     let keys = model.keys(range.clone(), -45.0, 12.0, || false).unwrap();

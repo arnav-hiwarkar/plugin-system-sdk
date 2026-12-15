@@ -220,6 +220,33 @@ impl Tracks {
         capture_volume: bool,
         cancelled: impl Fn() -> bool,
     ) -> Result<Analysis, &'static str> {
+        self.analyze_inner([hold, confirm], margin_db, field, capture_volume, None, cancelled)
+    }
+
+    /// Save up to 6,000 weighted energy pairs for one reviewed input and set of package controls.
+    pub fn analyze_for_review(
+        &self,
+        hold: usize,
+        confirm: usize,
+        margin_db: f32,
+        field: Option<&craft_field::Field>,
+        capture_volume: bool,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<(Analysis, Votes), &'static str> {
+        let mut votes = Votes(Vec::with_capacity(self.windows));
+        let analysis = self.analyze_inner([hold, confirm], margin_db, field, capture_volume, Some(&mut votes), cancelled)?;
+        Ok((analysis, votes))
+    }
+
+    fn analyze_inner(
+        &self,
+        [hold, confirm]: [usize; 2],
+        margin_db: f32,
+        field: Option<&craft_field::Field>,
+        capture_volume: bool,
+        mut save: Option<&mut Votes>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Analysis, &'static str> {
         if self.seen != self.windows {
             return Err("Measure both microphones through the last window first.");
         }
@@ -240,13 +267,36 @@ impl Tracks {
             if cancelled() {
                 return Err("Analysis cancelled.");
             }
-            detector.push_weighted(block, weights.as_mut()).map_err(|_| "Cannot apply this rule to the microphone levels.")?;
+            detector.push_recorded(block, weights.as_mut(), save.as_deref_mut()).map_err(|_| "Cannot apply this rule to the microphone levels.")?;
         }
         if cancelled() {
             return Err("Analysis cancelled.");
         }
         let cuts = detector.finish().map_err(|_| "Analysis ended before the final window.")?;
         Ok(Analysis { cuts, automation: weights.and_then(|w| w.automation) })
+    }
+}
+
+/// Bounded camera input after applying the package, without decoded microphone samples.
+pub struct Votes(Vec<[i64; 2]>);
+
+impl Votes {
+    /// Recalculate native shot boundaries without evaluating the package or regenerating Volume cues.
+    pub fn retune(&self, hold: usize, confirm: usize, margin_db: f32, cancelled: impl Fn() -> bool) -> Result<Vec<Cut>, &'static str> {
+        let mut detector = Detector::configured(self.0.len() * WINDOW, hold, confirm, margin_db)
+            .map_err(|_| "Check the margin and confirmation time. The minimum shot must fit the overlap.")?;
+        for block in self.0.chunks(64) {
+            if cancelled() {
+                return Err("Analysis cancelled.");
+            }
+            for &[a, b] in block {
+                detector.vote(a, b);
+            }
+        }
+        if cancelled() {
+            return Err("Analysis cancelled.");
+        }
+        detector.finish().map_err(|_| "Analysis ended before the final window.")
     }
 }
 
@@ -329,7 +379,15 @@ impl Detector {
         self.push_weighted(pair, None)
     }
 
-    pub fn push_weighted(&mut self, [left, right]: [Levels; 2], weights: Option<&mut Weights<'_>>) -> Result<(), Refusal> {
+    pub fn push_weighted(&mut self, pair: [Levels; 2], weights: Option<&mut Weights<'_>>) -> Result<(), Refusal> {
+        self.push_recorded(pair, weights, None)
+    }
+    fn push_recorded(
+        &mut self,
+        [left, right]: [Levels; 2],
+        weights: Option<&mut Weights<'_>>,
+        mut record: Option<&mut Votes>,
+    ) -> Result<(), Refusal> {
         if left.len != right.len {
             return Err(Refusal::Sync);
         }
@@ -356,10 +414,17 @@ impl Detector {
             }
             for (i, [a, b, gate]) in row.into_iter().take(left.len).enumerate() {
                 let scale = |e: i64, w: f32| if gate >= 0.5 { (e as f64 * f64::from(w)).round() as i64 } else { 0 };
-                self.vote(scale(left.values[i], a), scale(right.values[i], b));
+                let vote = [scale(left.values[i], a), scale(right.values[i], b)];
+                if let Some(cache) = &mut record {
+                    cache.0.push(vote);
+                }
+                self.vote(vote[0], vote[1]);
             }
         } else {
             for i in 0..left.len {
+                if let Some(cache) = &mut record {
+                    cache.0.push([left.values[i], right.values[i]]);
+                }
                 self.vote(left.values[i], right.values[i]);
             }
         }
