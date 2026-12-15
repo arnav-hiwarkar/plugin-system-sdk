@@ -1,8 +1,8 @@
-//! Development host for exactly one embedded Iris fixture. Never linked by the package reader.
+//! Development host for exactly one embedded development module. Never linked by the package reader.
 #![forbid(unsafe_code)]
 
 mod wire;
-use craft_tile_preview::{Kernel, Pixel};
+use craft_tile_preview::{FramePlan, Kernel, Pixel, Sampling};
 use std::{
     env,
     io::{self, IsTerminal, Read, Write},
@@ -39,34 +39,43 @@ fn limit_worker() -> Result<()> {
     Err("This host has no supported worker limits.")
 }
 
-fn worker() -> Result<()> {
-    limit_worker()?;
-    let kernel = Kernel::compile(FIXTURE).map_err(|_| "Fixture refused.")?;
-    let mut output = io::stdout().lock();
-    output.write_all(READY).and_then(|()| output.flush()).map_err(|_| "Parent left.")?;
-    drop(output);
-    let (frame, mut pixels) = Frame::receive(io::stdin().lock())?;
-    let [w, h] = frame.size;
-    let width = w as usize;
-    let mut tile = Vec::with_capacity(4096);
-    for y in (0..h).step_by(64) {
-        for x in (0..w).step_by(64) {
-            let window = frame.window([x, y]);
-            let [tw, th] = window.extent.map(|n| n as usize);
-            let first = y as usize * width + x as usize;
-            tile.clear();
-            for row in 0..th {
-                let start = first + row * width;
-                tile.extend_from_slice(&pixels[start..start + tw]);
-            }
-            let output = kernel.preview_window(window, || true, || &tile).map_err(|_| "Tile refused.")?;
-            for (row, values) in output.chunks_exact(tw).enumerate() {
-                let start = first + row * width;
-                pixels[start..start + tw].copy_from_slice(values);
-            }
+#[derive(Clone, Copy)]
+enum Demo {
+    Iris,
+    Relief,
+}
+impl Demo {
+    fn plan(self, frame: Frame) -> Result<FramePlan> {
+        let input = match self {
+            Self::Iris => Sampling::Point,
+            Self::Relief => Sampling::Stencil { radius: 1 },
+        };
+        FramePlan::new(frame.size, frame.phase, frame.controls, input).map_err(|_| "Frame exceeds the sample or tile budget.")
+    }
+    fn arg(self) -> &'static str {
+        match self {
+            Self::Iris => "--iris-worker",
+            Self::Relief => "--relief-worker",
         }
     }
-    wire::reply(frame, &pixels)
+    fn ready(self) -> &'static [u8; 8] {
+        match self {
+            Self::Iris => READY,
+            Self::Relief => b"EDGEok02",
+        }
+    }
+}
+
+fn worker(demo: Demo) -> Result<()> {
+    limit_worker()?;
+    let until = Instant::now() + Duration::from_secs(4);
+    let kernel = Kernel::compile(FIXTURE).map_err(|_| "Fixture refused.")?;
+    let mut output = io::stdout().lock();
+    output.write_all(demo.ready()).and_then(|()| output.flush()).map_err(|_| "Parent left.")?;
+    drop(output);
+    let (frame, pixels) = Frame::receive(io::stdin().lock())?;
+    let result = demo.plan(frame)?.render(&kernel, || Instant::now() < until, || &pixels).map_err(|_| "Frame refused.")?;
+    wire::reply(frame, &result)
 }
 
 struct Active(Child);
@@ -77,14 +86,18 @@ impl Drop for Active {
     }
 }
 
-fn isolated<'a>(frame: Frame, current: impl Fn() -> bool, source: impl FnOnce() -> &'a [Pixel]) -> Result<Vec<Pixel>> {
+fn isolated<'a>(demo: Demo, frame: Frame, current: impl Fn() -> bool, source: impl FnOnce() -> &'a [Pixel]) -> Result<Vec<Pixel>> {
+    static SLOT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _slot = SLOT.try_lock().map_err(|_| "Worker already in use.")?;
+    let plan = demo.plan(frame)?;
+    eprintln!("Frame fuel ceiling {}", plan.fuel_limit());
     let count = frame.len()?;
     if !current() {
         return Err("Cancelled before source access.");
     }
     let deadline = Instant::now() + Duration::from_secs(5);
     let process = Command::new(env::current_exe().map_err(|_| "Missing preview executable.")?)
-        .arg("--iris-worker")
+        .arg(demo.arg())
         .env_clear()
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -105,7 +118,7 @@ fn isolated<'a>(frame: Frame, current: impl Fn() -> bool, source: impl FnOnce() 
             .name("iris-pipes".into())
             .spawn_scoped(scope, move || {
                 let mut header = [0; 8];
-                if stdout.read_exact(&mut header).is_err() || &header != READY || ready_tx.send(()).is_err() {
+                if stdout.read_exact(&mut header).is_err() || &header != demo.ready() || ready_tx.send(()).is_err() {
                     return;
                 }
                 if let Ok(input) = receive.recv() {
@@ -166,15 +179,20 @@ fn isolated<'a>(frame: Frame, current: impl Fn() -> bool, source: impl FnOnce() 
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
-    if args.as_slice() == ["--iris-worker"] {
-        return worker();
-    }
     let [mode, phase, x, y, opening, depth] = args.as_slice() else {
-        return Err("Use --preview-iris PHASE X Y OPENING DEPTH. Each number is in 0..1.");
+        if args.as_slice() == ["--iris-worker"] {
+            return worker(Demo::Iris);
+        }
+        if args.as_slice() == ["--relief-worker"] {
+            return worker(Demo::Relief);
+        }
+        return Err("Use --preview-iris or --preview-relief followed by phase and four unit controls.");
     };
-    if mode != "--preview-iris" {
-        return Err("Explicit Iris preview required.");
-    }
+    let demo = match mode.as_str() {
+        "--preview-iris" => Demo::Iris,
+        "--preview-relief" => Demo::Relief,
+        _ => return Err("Choose an embedded preview explicitly."),
+    };
     let unit = |s: &str| s.parse::<f32>().map_err(|_| "Use a unit number.");
     let frame = Frame { size: [251, 159], phase: unit(phase)?, controls: [unit(x)?, unit(y)?, unit(opening)?, unit(depth)?] };
     let [w, h] = frame.size;
@@ -197,7 +215,7 @@ fn main() -> Result<()> {
             })
             .map_err(|_| "Cannot start cancellation reader.")?;
     }
-    let preview = isolated(frame, || !interactive || matches!(signal.try_recv(), Err(mpsc::TryRecvError::Empty)), || &image)?;
+    let preview = isolated(demo, frame, || !interactive || matches!(signal.try_recv(), Err(mpsc::TryRecvError::Empty)), || &image)?;
     let mut out = io::BufWriter::new(io::stdout().lock());
     writeln!(out, "P6\n{w} {h}\n255").map_err(|_| "Cannot write preview.")?;
     for [r, g, b, _] in preview {

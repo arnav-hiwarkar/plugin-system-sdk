@@ -31,9 +31,9 @@ gets 50,000 fuel plus 1,000 per pixel. The host copies at most 64 KiB each way, 
 Tests cover denied work before fetch, memory refusal, required termination, stale work, fresh state, bad
 alpha, non-finite pixels, guest refusal and successful custom arithmetic. A trap produces no output.
 
-## A separate Iris worker
+## A separate frame worker
 
-The opt-in isolated example embeds one developer-built Iris fixture in the executable. Its command line accepts five numbers and no guest path. The parent sends only one generated RGBA frame and parameters over private pipes. The child receives an empty environment, compiles once, runs fresh instances for each tile, and returns one proposal. The parent checks framing, size, color and original alpha again. Cancellation, worker failure or a five-second deadline drops the entire frame and kills and reaps the worker. The I/O thread runs separately so a blocked transfer does not hold the cancellation path. A terminal user can press Enter to cancel.
+The opt-in isolated example embeds one developer-built module with Iris and Relief in the executable. Its command line accepts five numbers and no guest path. The parent sends only one generated RGBA frame and parameters over private pipes. The child receives an empty environment, compiles once, runs fresh instances for each tile, and returns one proposal. The parent checks framing, size, color and original alpha again. Cancellation, worker failure or a five-second deadline drops the entire frame and kills and reaps the worker. The I/O thread runs separately so a blocked transfer does not hold the cancellation path. A terminal user can press Enter to cancel.
 
 After authorization to build, use an isolated local checkout and the nested workspace's default target directory. Build the example guest with the iris feature immediately before embedding it. Keep the build directory under trusted developer control.
 
@@ -46,7 +46,15 @@ The arguments are progress, center X and Y, opening and depth. Each is a number 
 
 For another local algorithm, use `tile!(window, process)` and accept `(&mut [Pixel], Window) -> bool`. Window gives the tile origin and extent, the full frame size, phase and four unit controls. Its position method returns normalized pixel centers in the full frame. The worker caps both sides at 256 pixels. A full message has a 36-byte header and at most 1 MiB of RGBA data. No project IDs, raw pointers or paths cross the pipes.
 
-The isolated example lowers its own hard and soft limits before compilation on Linux and macOS. It allows four CPU seconds, 32 open descriptors and zero regular-file growth or core dumps, subject to tighter inherited limits. Linux also caps virtual address space at 512 MiB. Guest reservation is 2 MiB with a 64 KiB guard and no extra growth reservation. Other platforms decline this example. The parent waits for readiness before calling the pixel provider. Transfer scratch space is one row plus a header.\n\nThe native worker still lacks OS sandbox confinement, build authentication and a macOS compiler memory ceiling. The guest still has no WASI, imports, network or host calls. The time limit relies on native process termination. Inspect and verify these properties and cancellation before considering editor integration. No editor or package accepts this format.
+The isolated example lowers its own hard and soft limits before compilation on Linux and macOS. It allows four CPU seconds, 32 open descriptors and zero regular-file growth or core dumps, subject to tighter inherited limits. Linux also caps virtual address space at 512 MiB. Guest reservation is 2 MiB with a 64 KiB guard and no extra growth reservation. Other platforms decline this example. The parent waits for readiness before calling the pixel provider. Transfer scratch space is one row plus a header.
+
+The native worker still lacks OS sandbox confinement, build authentication and a macOS compiler memory ceiling. The guest still has no WASI, imports, network or host calls. The time limit relies on native process termination. Inspect and verify these properties and cancellation before considering editor integration. No editor or package accepts this format.
+
+## Neighborhood processing
+
+With the same developer-built fixture, choose `--preview-relief 0.15 0.45 0.9 0.8 0.35` for phase, direction in turns, contrast, depth and retained color. Relief takes horizontal and vertical differences from an immutable luminance tile. The host sends a one-pixel border around each interior region, keeps only the center, and clips only at real frame edges. Iris still gets point samples.
+
+`tile!(window, process, stencil, neighborhood)` exports two typed entry points sharing the guest storage. The host plan chooses one and accounts for all duplicated border work before the pixel callback. `Sampling::Stencil` supports a declared radius of 1–8 pixels. The plan limits a frame to 36 tiles and 81,920 input samples including overlap. A 256-square frame with radius eight exceeds this limit. At most 83,720,000 fuel units are available across all tiles. Input and output each use at most 1 MiB, with two more tile buffers of at most 64 KiB each, separate from the Wasmtime limits. One parent process admits a single active request. The worker checks its own four-second elapsed budget between tiles and the parent still enforces the overall deadline. No arbitrary module, export name, path or model is accepted at runtime.
 
 ## What an editor would still have to prove
 

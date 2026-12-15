@@ -1,6 +1,8 @@
 //! Local tile experiment. No package loader, editor, WASI or host calls.
 #![forbid(unsafe_code)]
 
+mod frame;
+pub use frame::{FramePlan, Sampling};
 use wasmtime::{Config, Engine, Instance, Module, Store, StoreLimitsBuilder};
 
 const MAX_MODULE: usize = 256 * 1024;
@@ -112,14 +114,14 @@ impl Kernel {
         if !window.valid() {
             return Err(Refusal::Layout);
         }
-        self.invoke(window.extent[0] as usize, window.extent[1] as usize, Some(window), current, source)
+        self.invoke(window.extent[0] as usize, window.extent[1] as usize, Some((window, Sampling::Point)), current, source)
     }
 
     fn invoke<'a>(
         &self,
         width: usize,
         height: usize,
-        window: Option<Window>,
+        window: Option<(Window, Sampling)>,
         current: impl Fn() -> bool,
         source: impl FnOnce() -> &'a [Pixel],
     ) -> Result<Vec<Pixel>, Refusal> {
@@ -148,8 +150,8 @@ impl Kernel {
         }
         let entry = match window {
             None => Entry::Tile(instance.get_typed_func(&mut store, "craft_tile_run_v1").map_err(|_| Refusal::Layout)?),
-            Some(Window { origin: [x, y], extent: [w, h], frame: [fw, fh], phase, controls: [a, b, c, d] }) => Entry::Frame(
-                instance.get_typed_func(&mut store, "craft_tile_run_v2").map_err(|_| Refusal::Layout)?,
+            Some((Window { origin: [x, y], extent: [w, h], frame: [fw, fh], phase, controls: [a, b, c, d] }, sampling)) => Entry::Frame(
+                instance.get_typed_func(&mut store, sampling.entry()).map_err(|_| Refusal::Layout)?,
                 (w, h, x, y, fw, fh, phase, a, b, c, d),
             ),
         };

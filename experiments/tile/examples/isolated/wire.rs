@@ -2,7 +2,7 @@ use craft_tile_preview::{Pixel, Window};
 use std::io::{self, Read, Write};
 
 const TAG: [u8; 8] = *b"IRISv002";
-const LIMIT: u32 = 256;
+const LIMIT: u32 = craft_tile_preview::FramePlan::MAX_SIDE;
 pub type Result<T> = std::result::Result<T, &'static str>;
 
 #[derive(Clone, Copy, PartialEq)]

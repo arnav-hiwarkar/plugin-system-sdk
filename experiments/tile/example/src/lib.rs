@@ -16,7 +16,7 @@ fn warm_print(tile: &mut [Pixel], _width: usize) -> bool {
 }
 
 #[cfg(feature = "iris")]
-craft_tile_author::tile!(window, iris);
+craft_tile_author::tile!(window, iris, stencil, relief);
 
 #[cfg(feature = "iris")]
 fn iris(tile: &mut [Pixel], window: craft_tile_author::Window) -> bool {
@@ -31,6 +31,33 @@ fn iris(tile: &mut [Pixel], window: craft_tile_author::Window) -> bool {
         let gain = 1.0 - depth * edge * edge * (3.0 - 2.0 * edge);
         for channel in &mut pixel[..3] {
             *channel *= gain.clamp(0.0, 1.0);
+        }
+    }
+    true
+}
+
+#[cfg(feature = "iris")]
+fn relief(tile: &mut [Pixel], window: craft_tile_author::Window) -> bool {
+    let [w, h] = window.extent.map(|n| n as usize);
+    let [turn, contrast, depth, retain] = window.controls;
+    let angle = std::f32::consts::TAU * (turn + window.phase);
+    let (dy, dx) = angle.sin_cos();
+    let mut luma = [0.0; 4096];
+    for (&[r, g, b, a], dst) in tile.iter().zip(&mut luma) {
+        if a > 0.0 {
+            *dst = ((0.2126 * r + 0.7152 * g + 0.0722 * b) / a).clamp(0.0, 1.0);
+        }
+    }
+    for (i, p) in tile.iter_mut().enumerate() {
+        let (x, y) = (i % w, i / w);
+        let gx = luma[y * w + (x + 1).min(w - 1)] - luma[y * w + x.saturating_sub(1)];
+        let gy = luma[(y + 1).min(h - 1) * w + x] - luma[y.saturating_sub(1) * w + x];
+        let a = p[3];
+        let light = (0.5 + (dx * gx + dy * gy) * (1.0 + contrast * 31.0)).clamp(0.0, 1.0) * a;
+        for c in &mut p[..3] {
+            let tint = *c - luma[i] * a;
+            let shade = (light + retain * tint).clamp(0.0, a);
+            *c = (*c + depth * (shade - *c)).clamp(0.0, 16.0 * a);
         }
     }
     true

@@ -49,7 +49,15 @@ macro_rules! tile {
         });
     };
     (window, $process:path) => {
-        $crate::tile!(@abi craft_tile_run_v2(w:u32,h:u32,x:u32,y:u32,fw:u32,fh:u32,t:f32,a:f32,b:f32,c:f32,d:f32) {
+        $crate::tile!(@storage);
+        $crate::tile!(@window craft_tile_run_v2, $process);
+    };
+    (window, $process:path, stencil, $stencil:path) => {
+        $crate::tile!(window, $process);
+        $crate::tile!(@window craft_tile_stencil_v2, $stencil);
+    };
+    (@window $entry:ident, $process:path) => {
+        $crate::tile!(@entry $entry(w:u32,h:u32,x:u32,y:u32,fw:u32,fh:u32,t:f32,a:f32,b:f32,c:f32,d:f32) {
             let window=$crate::Window {origin:[x,y],extent:[w,h],frame:[fw,fh],phase:t,controls:[a,b,c,d]};
             if !window.valid(){return 0;}
             TILE.with(|tile| {
@@ -59,6 +67,10 @@ macro_rules! tile {
         });
     };
     (@abi $run:ident($($arg:ident:$ty:ty),*) $body:block) => {
+        $crate::tile!(@storage);
+        $crate::tile!(@entry $run($($arg:$ty),*) $body);
+    };
+    (@storage) => {
         std::thread_local! {
             static TILE: std::cell::RefCell<[$crate::Pixel; 4096]> =
                 const { std::cell::RefCell::new([[0.0; 4]; 4096]) };
@@ -70,6 +82,8 @@ macro_rules! tile {
             TILE.with(|tile| tile.as_ptr().cast())
         }
 
+    };
+    (@entry $run:ident($($arg:ident:$ty:ty),*) $body:block) => {
         // SAFETY: Guest storage is borrowed only during this synchronous call.
         #[unsafe(no_mangle)]
         pub extern "C" fn $run($($arg:$ty),*) -> u32 $body
