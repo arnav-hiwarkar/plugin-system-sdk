@@ -1,0 +1,39 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.relief",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    16
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 2,
+      "detail_gain": 1,
+      "tone_gain": 1
+    }
+  },
+  "program": [
+    "rgb = original",
+    "normal = slope",
+    "height = slider 12 0 48 Relief height",
+    "one = value 1",
+    "scale = join height height one",
+    "surface = mul normal scale",
+    "angle = slider 2.35 -3.14 3.14 Light angle",
+    "x = cos angle",
+    "y = sin angle",
+    "rise = slider 0.72 0.15 3 Light elevation",
+    "light = join x y rise",
+    "shade = diffuse surface light",
+    "dark = color 0.13 0.08 0.035 Shadow",
+    "bright = color 1 0.81 0.4 Glint",
+    "metal = mix dark bright shade",
+    "strength = slider 0.8 0 1 Metal finish",
+    "result = mix rgb metal strength"
+  ]
+}

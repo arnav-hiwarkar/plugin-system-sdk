@@ -29,6 +29,10 @@ To vary every cube, try **Reuse program… → Copy appearance → Formation · 
 
 Open **Pulse → Daybreak**. Move **Start** and **Finish** and hover the Temperature and Saturation tracks to read native values at each frame. **Footlights** reacts to brightness changes in the two sample shots. In **Edit blocks**, choose the last row to follow the weights, color and tone inputs. **Lantern → Edit blocks → Add appearance** keeps the original shadow gate. Change a neutral value into a vector to control its channels independently. Check the result in FilmCraft on the actual clip. [Pulse channel mapping](../docs/plugin-author-path.md#animate-color-on-a-clip).
 
+## Use image detail and lighting
+
+Choose **Portrait → Relief** and open a photo sample. Rotate **Light angle** and vary **Relief height**. The `slope` input follows the brightness of the image. Compare that to **Silk**, which smooths the flatter areas. For **Woodcut**, turn on the sample stroke and adjust **Soft brush falloff**. Only the measured channels used by the program need native controls. See [raster inputs](../docs/plugin-author-path.md#use-the-selected-image-in-a-portrait-program).
+
 ## Follow a calculation
 
 Open **Grade → Estuary**, choose **Edit blocks**, select `luma` and check **Preview selected block**. Try the `tinted` and `graded` rows in turn. Each selection feeds the chosen output through the same native operation. Uncheck the box to restore the whole program. To turn the selection into the new output, choose **Extract selected branch**. The editor removes all rows and controls outside its dependencies. **Remove unused blocks** does the same for the final output. Review the result, then keep the program or cancel.

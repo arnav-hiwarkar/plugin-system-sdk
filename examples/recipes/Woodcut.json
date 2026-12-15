@@ -1,0 +1,40 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.woodcut",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    16
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 3,
+      "detail_gain": 1,
+      "tone_gain": 1
+    }
+  },
+  "program": [
+    "rgb = original",
+    "grain = detail",
+    "luma = vector 0.2126 0.7152 0.0722",
+    "line = dot grain luma",
+    "black = slider -0.07 -0.4 -0.02 Ink threshold",
+    "white = slider 0.015 -0.015 0.1 Paper threshold",
+    "tone = smooth black white line",
+    "ink = color 0.055 0.08 0.11 Ink",
+    "paper = color 0.98 0.9 0.67 Paper",
+    "print = mix ink paper tone",
+    "mask = coverage",
+    "paint = y mask",
+    "density = slider 0.86 0 1 Print density",
+    "rim = slider 0.35 0 1 Soft brush falloff",
+    "one = value 1",
+    "falloff = mix one paint rim",
+    "weight = mul density falloff",
+    "result = mix rgb print weight"
+  ]
+}

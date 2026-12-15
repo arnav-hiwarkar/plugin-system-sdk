@@ -52,6 +52,9 @@ impl Template {
         Portrait "Locket" "Shade a metal sphere with a movable edge and a polished highlight.",
         Portrait "Newsprint" "Screen an image with adjustable ink dots.",
         Portrait "Dapple" "Darken an irregular border with soft procedural grain.",
+        Portrait "Relief" "Relight a raised surface using image brightness, a direction and two colors.",
+        Portrait "Silk" "Soften flat texture and preserve larger details.",
+        Portrait "Woodcut" "Map signed detail to paper and ink with adjustable brush falloff.",
         Mend "Dust" "Repair dust specks and hairlines with donor pixels.",
     ];
 

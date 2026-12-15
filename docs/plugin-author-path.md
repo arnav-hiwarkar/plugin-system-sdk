@@ -51,7 +51,7 @@ craft-ext pack studio.example.estuary.json
 ```
 
 - **Blend outputs** evaluates both branches on the same input. A new **Program blend** slider mixes their normalized outputs. At 0 it selects the base and at 1 the imported branch. [Estuary](../examples/recipes/Estuary.json) turns a Portrait split tone into one branch of a portable Grade. [Ribbon](../examples/recipes/Ribbon.json) uses a Beacon light path to position cubes in Formation. Its 32 blocks fill the available budget.
-- **Run after** passes the first RGB result, clamped to 0–1, to every `source` in the next program. The second program must use the input. Position remains local to Portrait.
+- **Run after** passes the first RGB result, clamped to 0–1, to every `source` in the next program. The second program must use the input. Position and raster inputs stay local to Portrait. They always refer to the original selection, even in a second program.
 - **Copy appearance** takes the tint and shape dependencies from a [multiple-output program](#path-tint-and-shape) of the same operation. The current path and native settings stay in place. Unused controls and blocks are removed. In Rust, use `Combine::Appearance`.
 - **Replace blocks** brings just the donor program into the base, including a base with no existing blocks.
 
@@ -309,9 +309,9 @@ keys. Lights add to the layer in linear color and respect existing opacity. Use
 a visible layer at least two frames long. This is a prescribed flow without
 collisions, emission masks or pressure simulation.
 
-## API 1.15
+## API 1.16
 
-The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. API 1.12 adds an optional embedded 3D table to Grade. API 1.13 adds vector fields v3. API 1.14 adds separate path, tint and shape outputs. API 1.15 extends Pulse with native color tracks. `version` is the author's release triple.
+The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. API 1.12 adds an optional embedded 3D table to Grade. API 1.13 adds vector fields v3. API 1.14 adds separate path, tint and shape outputs. API 1.15 extends Pulse with native color tracks. API 1.16 adds selected raster inputs to Portrait. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested
 minor must be supported. API 1.0 supports settings. 1.1 adds Portrait fields and brush
 packs. 1.2 adds motion and audio fields plus Sin and Div. 1.3 adds up to eight sliders.
@@ -422,6 +422,22 @@ Use Pulse at API 1.15 with a version 4 field. The final assignment is `result = 
 
 Select **Add appearance** on an existing Pulse program for neutral balance and tone, or use **Copy appearance** to transfer the six channels from another Pulse program. The destination retains its exposure weights and gate. Keep the total within eight controls. The kit reads the same brightness and time inputs as exposure-only Pulse and keeps no extra pictures.
 
+### Use the selected image in a Portrait program
+
+Choose API 1.16. Named programs that read any of these inputs use field v5 and must return a single RGB result. The adapter must opt into raster inputs. Programs can use these specific measurements without choosing pixel addresses, accessing another layer or reading files.
+
+| Assignment | Value | Work units |
+|---|---|---|
+| `rgb = original` | Straight RGB from the source layer before detail or tone adjustment | 1 |
+| `low = mean` | Local RGB average, rounded to 8 bits, using the native radius | 5 |
+| `high = detail` | Signed RGB difference between original and mean, from −1 to +1 | 5 |
+| `surface = slope` | Unnormalized surface normal [−dx, −dy, 1] with y up. Uses brightness from the four direct neighbors | 9 |
+| `mask = coverage` | Selection coverage, brush coverage or one when unpainted, layer opacity | 2 |
+
+In v5, the moving average uses opacity multiplied by selection coverage. Slope uses the same weights for brightness differences, with zero difference for missing neighbors. A brush controls the final blend separately, so changing a stroke leaves the low band reusable. The host always applies selection and brush coverage and preserves alpha. A program can use `coverage` to shape this falloff further. Every field result stays bounded to [0, 1].
+
+In [Relief](../examples/recipes/Relief.json), scale the first two components of the normal before using `diffuse`. In [Silk](../examples/recipes/Silk.json), increase Radius and compare the local mean with the adjusted Source. [Woodcut](../examples/recipes/Woodcut.json) mixes ink and paper by detail and responds to painted coverage. Programs that do not read Source hide Detail and Tone. Radius remains available for Source, Mean or Detail.
+
 ### Inputs and results
 
 | Adapter | Source | Result |
@@ -441,7 +457,7 @@ block, including constants and unused nodes, then multiply by the pixel count.
 Studio and `craft-ext inspect` show the cost per sample. Portrait uses the entire
 selection rectangle, even when a brush covers only part of it. Grade always uses
 17³ samples. It reuses up to 24 KiB of register
-storage. It has no loops in the author language, imports, neighboring reads or mutable
+storage. It has no loops in the author language, imports, arbitrary pixel reads or mutable
 state. Optimizations and latency still need measurement.
 
 ### Reuse brushes
