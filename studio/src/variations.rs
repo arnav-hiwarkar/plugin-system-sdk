@@ -58,3 +58,47 @@ pub fn edit(ui: &mut Ui, draft: &mut Draft, name: &mut String, notice: &mut Opti
         }
     }
 }
+
+pub struct Pair {
+    from: usize,
+    to: usize,
+    driver: craft_plugin_review::Transition,
+}
+
+impl Default for Pair {
+    fn default() -> Self {
+        Self { from: 0, to: 1, driver: Default::default() }
+    }
+}
+
+impl Pair {
+    /// The workspace owns the original choices for the lifetime of the block edit.
+    pub fn requested(&mut self, ui: &mut Ui, draft: &Draft) -> bool {
+        use craft_plugin_review::Transition;
+        let choices = &draft.variations;
+        if choices.len() < 2 {
+            return false;
+        }
+        let mut apply = false;
+        ui.collapsing("Transition between variations", |ui| {
+            for (title, index) in [("From", &mut self.from), ("To", &mut self.to)] {
+                egui::ComboBox::from_label(title).selected_text(choices[*index].name.as_str()).show_ui(ui, |ui| {
+                    for (i, v) in choices.iter().enumerate() {
+                        ui.selectable_value(index, i, v.name.as_str());
+                    }
+                });
+            }
+            let input = Transition::input(draft.settings.operation());
+            ui.radio_value(&mut self.driver, Transition::Slider, "One slider");
+            ui.radio_value(&mut self.driver, Transition::Linear, format!("Linear by {input}"));
+            ui.radio_value(&mut self.driver, Transition::Smooth, format!("Ease by {input} with start and end controls"));
+            ui.weak("Turns differing controls into editable endpoints. Keep program removes the saved variations. Cancel restores them.");
+            apply = ui.add_enabled(self.from != self.to, egui::Button::new("Preview transition")).clicked();
+        });
+        apply
+    }
+
+    pub fn build(&self, draft: Draft, choices: &[Variation]) -> Result<Vec<craft_plugin_review::Block>, String> {
+        draft.transition(&choices[self.from].name, &choices[self.to].name, self.driver)?.blocks()
+    }
+}

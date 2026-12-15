@@ -16,6 +16,7 @@ pub struct Workspace {
     selected: usize,
     dirty: bool,
     detach: bool,
+    pair: crate::variations::Pair,
     solo: bool,
     error: Option<String>,
     import_error: Option<String>,
@@ -33,6 +34,7 @@ impl Workspace {
             blocks,
             dirty: false,
             detach: false,
+            pair: Default::default(),
             solo: false,
             error: None,
             import_error: None,
@@ -329,6 +331,18 @@ impl Workspace {
             ui.weak("Variations follow matching labels and types. New controls start at their defaults. Removing or renaming a control drops its saved values. Replacing the program clears variations.");
         }
         let mut changed = self.reuse(ui);
+        if !self.detach && self.pair.requested(ui, &self.original) {
+            match self.rebuild(&self.blocks).and_then(|draft| self.pair.build(draft, &self.original.variations)) {
+                Ok(blocks) => {
+                    self.blocks = blocks;
+                    self.selected = self.blocks.len().saturating_sub(1);
+                    self.detach = true;
+                    self.solo = false;
+                    changed = true;
+                }
+                Err(e) => self.import_error = Some(e),
+            }
+        }
         if let Some(e) = &self.import_error {
             ui.colored_label(ui.visuals().error_fg_color, e.as_str());
         }
