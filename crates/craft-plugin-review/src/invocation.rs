@@ -140,6 +140,11 @@ impl Capabilities {
             mask_paint: repair || recipe.is_some_and(|r| r.brushes.is_some()),
             pressure: recipe.and_then(|r| r.brushes.as_ref()).is_some_and(|b| b.uses_pressure()),
         };
+        self.check(required)?;
+        Ok(required)
+    }
+
+    pub(crate) fn check(self, required: Self) -> Result<(), String> {
         if required.field_v1 && !self.field_v1 {
             return Err("This adapter lacks vector fields v1.".into());
         }
@@ -173,7 +178,7 @@ impl Capabilities {
         if required.pressure && !self.pressure {
             return Err("This pack requires pressure input.".into());
         }
-        Ok(required)
+        Ok(())
     }
 }
 

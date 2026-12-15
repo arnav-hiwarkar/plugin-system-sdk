@@ -12,6 +12,10 @@ pub use author::{
     templates::Template,
     transition::Transition,
 };
+mod adapter;
+pub use adapter::Adapter;
+#[cfg(feature = "author")]
+pub use adapter::Destination;
 mod carrier;
 mod controls;
 mod variation;
