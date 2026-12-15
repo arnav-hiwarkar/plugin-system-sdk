@@ -23,6 +23,8 @@ impl Template {
     pub const ALL: &'static [Self] = templates![
         Grade "Harbor" "Cool shadows and warm highlights.",
         Grade "Afterlight" "Extract bright regions and bloom in linear light.",
+        Grade "Chisel" "Shape color relief with a custom directional kernel before bloom.",
+        Grade "Clarity" "Sharpen fine detail in linear light with a custom 3 by 3 filter.",
         Grade "Rasterglass" "Show inline phosphor choices and named scanline levels with fine nudging.",
         Grade "Scanline" "Dial in phosphor and scanline depth.",
         Grade "Etch" "Draw warm light along luminance edges.",
@@ -184,6 +186,7 @@ impl Template {
             (required.raster, "raster"),
             (required.offset_samples, "offset sample"),
             (required.lut, "cube lut"),
+            (required.convolution, "custom convolution kernel filter"),
             (required.optics, "optics multipass linear hdr"),
             (required.motion, "motion layer keyframes"),
             (required.simulation, "physics simulation contacts"),

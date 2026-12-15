@@ -122,6 +122,7 @@ pub struct Capabilities {
     pub tool_defaults: bool,
     pub colors: bool,
     pub lut: bool,
+    pub convolution: bool,
     pub optics: bool,
     pub simulation: bool,
     pub panel_tools: bool,
@@ -154,6 +155,7 @@ impl Capabilities {
         tool_defaults: true,
         colors: true,
         lut: true,
+        convolution: true,
         optics: true,
         simulation: true,
         panel_tools: true,
@@ -192,6 +194,7 @@ impl Capabilities {
             conditional_controls: recipe.is_some_and(|r| r.layout.values().any(|s| s.when.is_some())),
             simulation: recipe.is_some_and(|r| r.simulation.is_some()),
             motion: matches!(package.settings(), Some(Settings::Motion(_))),
+            convolution: recipe.is_some_and(|r| r.optics.as_ref().is_some_and(|plan| plan.version >= 2)),
             optics: recipe.is_some_and(|r| r.optics.is_some()),
             lut: recipe.is_some_and(|r| r.lut.is_some()),
             colors: recipe.is_some_and(|r| !r.colors.is_empty()),
@@ -280,6 +283,9 @@ impl Capabilities {
         }
         if required.motion && !self.motion {
             return Err("Selected-layer motion needs EffectCraft layer adapter v8.".into());
+        }
+        if required.convolution && !self.convolution {
+            return Err("Custom optical kernels need a v9 layer, selection or video adapter.".into());
         }
         if required.optics && !self.optics {
             return Err("Spatial optics needs a v7 layer, selection or video adapter.".into());
@@ -576,6 +582,7 @@ impl Review {
                 .passes
                 .iter()
                 .map(|pass| match pass {
+                    Pass::Kernel { .. } => "3x3 kernel",
                     Pass::Bloom { .. } => "Bloom",
                     Pass::Outline { .. } => "Outline",
                     Pass::Crt { .. } => "CRT",

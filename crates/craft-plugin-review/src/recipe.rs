@@ -179,6 +179,9 @@ impl Recipe {
                 return Err("Use optics with Grade on API 1.27 or newer, without an embedded LUT.".into());
             }
             plan.validate()?;
+            if plan.version >= 2 && minor < 29 {
+                return Err("Optics v2 needs API 1.29 for custom kernels.".into());
+            }
         }
         if self.lut.is_some() && (minor < 12 || !matches!(self.settings, Settings::Grade { .. })) {
             return Err("Embedded 3D tables require a Grade recipe using API 1.12 or later.".into());

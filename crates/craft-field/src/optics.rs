@@ -9,6 +9,7 @@ const SIDE: usize = 16384;
 pub enum Pass {
     Bloom { radius: u8, threshold: f32, knee: f32, gain: f32, tint: [f32; 3] },
     Outline { threshold: f32, softness: f32, gain: f32, tint: [f32; 3] },
+    Kernel { weights: [f32; 9], amount: f32, gain: f32, bias: f32 },
     Crt { pitch: u8, scan: f32, grille: f32, split: u8 },
 }
 
@@ -50,8 +51,8 @@ pub struct Stack {
 
 impl Optics {
     pub fn validate(&self) -> Result<(), &'static str> {
-        if self.version != 1 || !(1..=4).contains(&self.passes.len()) {
-            return Err("Use optics v1 with one to four passes.");
+        if !matches!(self.version, 1 | 2) || !(1..=4).contains(&self.passes.len()) {
+            return Err("Use optics v1 or v2 with one to four passes.");
         }
         for &p in &self.passes {
             let valid = match p {
@@ -67,6 +68,13 @@ impl Optics {
                         && (0.001..=4.0).contains(&softness)
                         && (0.0..=8.0).contains(&gain)
                         && tint.into_iter().all(unit)
+                }
+                Pass::Kernel { weights, amount, gain, bias } => {
+                    self.version == 2
+                        && unit(amount)
+                        && (0.0..=2.0).contains(&gain)
+                        && (-2.0..=2.0).contains(&bias)
+                        && weights.iter().map(|w| w.abs()).sum::<f32>() <= 16.0
                 }
                 Pass::Crt { pitch, scan, grille, split } => (2..=64).contains(&pitch) && unit(scan) && unit(grille) && split <= 32,
             };
@@ -88,6 +96,11 @@ impl Optics {
             f.prepare(n, 1)?.row(0, &mut controls[..n])?;
             for (p, [a, b, c]) in plan.passes.iter_mut().zip(controls) {
                 match p {
+                    Pass::Kernel { amount, gain, bias, .. } => {
+                        *amount *= a;
+                        *gain *= b;
+                        *bias *= c;
+                    }
                     Pass::Bloom { radius, threshold, gain, .. } => {
                         *radius = ((*radius as f32 * c).round() as u8).max(1);
                         *threshold *= b;
@@ -233,6 +246,7 @@ impl Stack {
             for &pass in &self.plan.passes {
                 check(&stop)?;
                 match pass {
+                    Pass::Kernel { weights, amount, gain, bias } => convolve(&mut pixels, width, weights, amount, gain, bias, &stop)?,
                     Pass::Bloom { radius, threshold, knee, gain, tint } => {
                         bloom(&mut pixels, width, scaled(radius, 1, 96), k, threshold, knee, tint.map(|t| t * gain), &stop)?
                     }
@@ -259,6 +273,63 @@ impl Stack {
         check(&stop)?;
         Ok((pixels, accelerated))
     }
+}
+
+fn convolve(
+    pixels: &mut [Pixel],
+    w: usize,
+    weights: [f32; 9],
+    amount: f32,
+    gain: f32,
+    bias: f32,
+    stop: &impl Fn() -> bool,
+) -> Result<(), &'static str> {
+    if amount == 0.0 {
+        return Ok(());
+    }
+    let h = pixels.len() / w;
+    let mut ring = allocate(w * 3, [0.0; 4])?;
+    for j in 0..=h {
+        check(stop)?;
+        if j < h {
+            ring[j % 3 * w..][..w].copy_from_slice(&pixels[j * w..][..w]);
+        }
+        if j == 0 {
+            continue;
+        }
+        let y = j - 1;
+        let rows = [y.saturating_sub(1) % 3 * w, y % 3 * w, j.min(h - 1) % 3 * w];
+        for (x, p) in pixels[y * w..][..w].iter_mut().enumerate() {
+            let alpha = p[3];
+            if alpha == 0.0 {
+                continue;
+            }
+            let columns = [x.saturating_sub(1), x, (x + 1).min(w - 1)];
+            let mut sum = [0.0; 3];
+            for (i, weight) in weights.iter().copied().enumerate() {
+                if weight == 0.0 {
+                    continue;
+                }
+                let q = ring[rows[i / 3] + columns[i % 3]];
+                if q[3] == alpha {
+                    for c in 0..3 {
+                        sum[c] += weight * q[c];
+                    }
+                } else {
+                    let scale = if q[3] > alpha { alpha / q[3] } else { 1.0 };
+                    let fill = 1.0 - (q[3] / alpha).min(1.0);
+                    for c in 0..3 {
+                        sum[c] += weight * (q[c] * scale + p[c] * fill);
+                    }
+                }
+            }
+            for c in 0..3 {
+                let filtered = sum[c] * gain + bias * alpha;
+                p[c] += amount * (filtered - p[c]);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn bloom(

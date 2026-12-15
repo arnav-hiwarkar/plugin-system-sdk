@@ -126,6 +126,7 @@ impl Adapter {
             discrete: revision >= if dialogue { 2 } else { 3 },
             colors: photo || layer || clip,
             lut: photo || layer || clip,
+            convolution: (layer || photo || clip) && revision >= 9,
             optics: (layer || photo || clip) && revision >= 7,
             outputs: layer || clip || (dialogue && revision >= 6),
             tool_defaults: (layer && revision >= 4) || (dialogue && revision >= 3),

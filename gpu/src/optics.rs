@@ -12,11 +12,12 @@ pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, linear: &[
     }
     let height = linear.len() / width;
     Stack::admit(width, height).ok()?;
-    Optics { version: 1, passes: passes.to_vec() }.validate().ok()?;
+    Optics { version: 2, passes: passes.to_vec() }.validate().ok()?;
     let taps: usize = passes
         .iter()
         .map(|pass| match pass {
             Pass::Bloom { radius, .. } => 4 * usize::from(*radius) + 2,
+            Pass::Kernel { .. } => 9,
             Pass::Outline { .. } => 13,
             Pass::Crt { .. } => 3,
         })
@@ -87,16 +88,19 @@ impl Renderer {
         let back = create(bytes, Usage::MAP_READ | Usage::COPY_DST, false);
         let mut encoder = device.create_command_encoder(&Default::default());
         let mut current = 0;
-        let mut record = |op: u32, radius: u32, args: [f32; 3], tint: [f32; 3]| -> Option<()> {
+        let mut record = |op: u32, radius: u32, args: [f32; 3], tint: [f32; 3], weights: [f32; 9]| -> Option<()> {
             if stop() {
                 return None;
             }
-            let mut values = [0u32; 16];
+            let mut values = [0u32; 28];
             values[..4].copy_from_slice(&[width as u32, height as u32, op, radius]);
             for (i, data) in [args, tint, luma].into_iter().enumerate() {
                 values[4 + i * 4..7 + i * 4].copy_from_slice(&data.map(f32::to_bits));
             }
-            let uniform = create(64, Usage::UNIFORM, true);
+            for (i, row) in weights.as_chunks::<3>().0.iter().enumerate() {
+                values[16 + i * 4..19 + i * 4].copy_from_slice(&row.map(f32::to_bits));
+            }
+            let uniform = create(112, Usage::UNIFORM, true);
             uniform.get_mapped_range_mut(..).ok()?.copy_from_slice(values.map(u32::to_le_bytes).as_flattened());
             uniform.unmap();
             let entries = [&planes[current], &planes[1 - current], &uniform].map(|buf| buf.as_entire_binding());
@@ -113,11 +117,12 @@ impl Renderer {
         for &pass in passes {
             match pass {
                 Pass::Bloom { radius, threshold, knee, gain, tint } => {
-                    record(0, radius.into(), [threshold, knee, 0.0], [0.0; 3])?;
-                    record(1, radius.into(), [0.0; 3], tint.map(|v| v * gain))?;
+                    record(0, radius.into(), [threshold, knee, 0.0], [0.0; 3], [0.0; 9])?;
+                    record(1, radius.into(), [0.0; 3], tint.map(|v| v * gain), [0.0; 9])?;
                 }
-                Pass::Outline { threshold, softness, gain, tint } => record(2, 1, [threshold, softness, 0.0], tint.map(|v| v * gain))?,
-                Pass::Crt { pitch, scan, grille, split } => record(3, pitch.into(), [scan, grille, split as f32], [0.0; 3])?,
+                Pass::Outline { threshold, softness, gain, tint } => record(2, 1, [threshold, softness, 0.0], tint.map(|v| v * gain), [0.0; 9])?,
+                Pass::Crt { pitch, scan, grille, split } => record(3, pitch.into(), [scan, grille, split as f32], [0.0; 3], [0.0; 9])?,
+                Pass::Kernel { weights, amount, gain, bias } => record(4, 1, [amount, gain, bias], [0.0; 3], weights)?,
             }
         }
         if stop() {

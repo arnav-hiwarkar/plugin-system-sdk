@@ -1,0 +1,87 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.chisel",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    29
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "amount = slider 0.42 0 1 Amount",
+    "gain = slider 0.8 0 1 Filter gain",
+    "bias = value 1",
+    "detail = join amount gain bias",
+    "index = source",
+    "bloom = slider 0.32 0 1 Halo",
+    "light = join bloom bias bias",
+    "result = mix detail light index"
+  ],
+  "variations": [],
+  "optics": {
+    "version": 2,
+    "passes": [
+      {
+        "Kernel": {
+          "weights": [
+            -2,
+            -1,
+            0,
+            -1,
+            1,
+            1,
+            0,
+            1,
+            2
+          ],
+          "amount": 1,
+          "gain": 1.25,
+          "bias": 0.02
+        }
+      },
+      {
+        "Bloom": {
+          "radius": 12,
+          "threshold": 0.65,
+          "knee": 0.2,
+          "gain": 1,
+          "tint": [
+            1,
+            0.72,
+            0.52
+          ]
+        }
+      }
+    ]
+  },
+  "layout": {
+    "Amount": {
+      "section": "Detail",
+      "stops": [
+        {
+          "label": "Off",
+          "value": 0
+        },
+        {
+          "label": "Subtle",
+          "value": 0.15
+        },
+        {
+          "label": "Crisp",
+          "value": 0.62
+        }
+      ],
+      "nudge": 0.01
+    }
+  }
+}

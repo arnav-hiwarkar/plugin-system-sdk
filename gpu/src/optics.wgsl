@@ -3,6 +3,7 @@ struct Config {
     args: vec4f,
     tint: vec4f,
     luma: vec4f,
+    weights: array<vec4f,3>,
 }
 @group(0) @binding(0) var<storage,read> src: array<vec4f>;
 @group(0) @binding(1) var<storage,read_write> dst: array<vec4f>;
@@ -61,6 +62,24 @@ fn shade(@builtin(global_invocation_id) id:vec3u){
         let dy=(intensity(l,b)-intensity(l,t))+2.0*(intensity(x,b)-intensity(x,t))+(intensity(r,b)-intensity(r,t));
         let edge=saturate((length(vec2f(dx,dy))*0.25-cfg.args.x)/cfg.args.y);
         dst[i]=vec4f(p.rgb+(edge*edge*(3.0-2.0*edge)*p.a)*cfg.tint.rgb,p.a);
+    }else if op==4u{
+        if p.a==0.0 || cfg.args.x==0.0 { dst[i]=p; return; }
+        let xx=vec3u(l,x,r);
+        let yy=vec3u(t,y,b);
+        var sum=vec3f(0.0);
+        for(var j=0u;j<3u;j++){
+            for(var k=0u;k<3u;k++){
+                let weight=cfg.weights[j][k];
+                if weight==0.0 {continue;}
+                let q=src[yy[j]*w+xx[k]];
+                var sample_rgb=q.rgb;
+                if q.a>p.a {sample_rgb=q.rgb*(p.a/q.a);}
+                if q.a<p.a {sample_rgb=q.rgb+p.rgb*(1.0-q.a/p.a);}
+                sum+=weight*sample_rgb;
+            }
+        }
+        let filtered=sum*cfg.args.y+vec3f(cfg.args.z*p.a);
+        dst[i]=vec4f(p.rgb+cfg.args.x*(filtered-p.rgb),p.a);
     }else{
         let split=u32(cfg.args.z);
         let wave=6.283185307179586*f32(y%radius)/f32(radius);

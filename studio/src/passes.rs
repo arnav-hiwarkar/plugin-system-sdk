@@ -7,7 +7,7 @@ use craft_plugin_review::{
 };
 use eframe::egui::{self, Ui};
 
-pub const GUIDE: &str = "Source is pass order from 0 to 1 (0 for a single pass). RGB multiplies gain, threshold and radius or softness. CRT uses scan, grille and split. Removing the final pass restores ordinary RGB grading.";
+pub const GUIDE: &str = "Source is pass order from 0 to 1 (0 for a single pass). RGB multiplies gain, threshold and radius or softness. CRT uses scan, grille and split. Kernels use amount, gain and bias. Removing the final pass restores ordinary RGB grading.";
 
 pub fn edit(ui: &mut Ui, draft: &mut Draft, timed: bool) -> bool {
     let changed = match &draft.settings {
@@ -35,6 +35,7 @@ fn optics(ui: &mut Ui, plan: &mut Option<Optics>) -> bool {
                     Pass::Bloom { .. } => "Bloom",
                     Pass::Outline { .. } => "Outline",
                     Pass::Crt { .. } => "CRT",
+                    Pass::Kernel { .. } => "Custom kernel",
                 };
                 ui.horizontal_wrapped(|ui| {
                     ui.strong(format!("{} · {name}", i + 1));
@@ -69,6 +70,7 @@ fn optics(ui: &mut Ui, plan: &mut Option<Optics>) -> bool {
             for (label, pass) in [
                 ("+ Bloom", Pass::Bloom { radius: 12, threshold: 0.65, knee: 0.2, gain: 1.0, tint: [1.0; 3] }),
                 ("+ Outline", Pass::Outline { threshold: 0.25, softness: 0.15, gain: 1.0, tint: [0.2, 0.8, 1.0] }),
+                ("+ Kernel", Pass::Kernel { weights: [0.0, -1.0, 0.0, -1.0, 5.0, -1.0, 0.0, -1.0, 0.0], amount: 0.4, gain: 1.0, bias: 0.0 }),
                 ("+ CRT", Pass::Crt { pitch: 6, scan: 0.3, grille: 0.2, split: 1 }),
             ] {
                 if ui.button(label).clicked() && plan.as_ref().is_none_or(|p| p.passes.len() < 4) {
@@ -78,6 +80,9 @@ fn optics(ui: &mut Ui, plan: &mut Option<Optics>) -> bool {
             }
         });
     });
+    if changed && let Some(stack) = plan {
+        stack.version = if stack.passes.iter().any(|p| matches!(p, Pass::Kernel { .. })) { 2 } else { 1 };
+    }
     changed
 }
 
@@ -95,6 +100,31 @@ fn controls(ui: &mut Ui, pass: &mut Pass) -> bool {
         }
         Pass::Outline { softness, .. } => {
             slider!("Softness", softness, 0.001..=4.0);
+        }
+        Pass::Kernel { weights, amount, gain, bias } => {
+            ui.weak("3 × 3 weights · top left to bottom right · absolute sum up to 16");
+            for row in weights.chunks_exact_mut(3) {
+                ui.horizontal(|ui| {
+                    for w in row {
+                        changed |= ui.add(egui::DragValue::new(w).range(-16.0..=16.0).speed(0.025)).changed();
+                    }
+                });
+            }
+            ui.horizontal_wrapped(|ui| {
+                for (name, preset) in [
+                    ("Sharpen", [0.0, -1.0, 0.0, -1.0, 5.0, -1.0, 0.0, -1.0, 0.0]),
+                    ("Soften", [0.0625, 0.125, 0.0625, 0.125, 0.25, 0.125, 0.0625, 0.125, 0.0625]),
+                    ("Relief", [-2.0, -1.0, 0.0, -1.0, 1.0, 1.0, 0.0, 1.0, 2.0]),
+                ] {
+                    if ui.button(name).clicked() {
+                        *weights = preset;
+                        changed = true;
+                    }
+                }
+            });
+            slider!("Amount", amount, 0.0..=1.0);
+            slider!("Filter gain", gain, 0.0..=2.0);
+            slider!("Bias", bias, -2.0..=2.0);
         }
         Pass::Crt { pitch, scan, grille, split } => {
             slider!("Pitch px", pitch, 2..=64);
