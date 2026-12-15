@@ -1,11 +1,19 @@
 //! Ordered linear-light passes. Only typed numbers survive review and native persistence.
 use serde::{Deserialize, Serialize};
 type Pixel = [f32; 4];
+type Native = fn(&[Pass], [f32; 3], usize, &[Pixel], &dyn Fn() -> bool) -> Option<Vec<Pixel>>;
+type Scaled = fn(&[Pass], [f32; 3], usize, f32, &[Pixel], &dyn Fn() -> bool) -> Option<Vec<Pixel>>;
+
+#[derive(Clone, Copy)]
+enum Dispatch {
+    Native(Native),
+    Scaled(Scaled),
+}
 
 /// One private video preview. A trusted adapter dispatches the admitted passes on its
 /// own device. Only counters survive the render, including across motion-blur samples.
 pub struct Comparison {
-    dispatch: fn(&[Pass], [f32; 3], usize, &[Pixel], &dyn Fn() -> bool) -> Option<Vec<Pixel>>,
+    dispatch: Dispatch,
     stats: std::sync::Mutex<Metrics>,
 }
 
@@ -18,13 +26,18 @@ struct Metrics {
 }
 
 impl Comparison {
-    pub fn new(dispatch: fn(&[Pass], [f32; 3], usize, &[Pixel], &dyn Fn() -> bool) -> Option<Vec<Pixel>>) -> Self {
-        Self { dispatch, stats: std::sync::Mutex::default() }
+    pub fn new(dispatch: Native) -> Self {
+        Self { dispatch: Dispatch::Native(dispatch), stats: std::sync::Mutex::default() }
+    }
+
+    /// The host receives scaled radii and split distances. CRT pitch stays in source pixels.
+    pub fn scaled(dispatch: Scaled) -> Self {
+        Self { dispatch: Dispatch::Scaled(dispatch), stats: std::sync::Mutex::default() }
     }
     pub fn report(&self) -> String {
         let stats = self.stats.lock().unwrap_or_else(|e| e.into_inner());
         if stats.different != 0 {
-            format!("CPU fallback · {} pixel differences · peak linear error {:.6} before Strength", stats.different, stats.peak)
+            format!("CPU fallback · {} pixel differences · peak linear error {:.3e} before Strength", stats.different, stats.peak)
         } else if stats.fallback != 0 {
             format!("CPU fallback on {} frame samples · unsupported scale, size, work or device", stats.fallback)
         } else if stats.matched == 0 {
@@ -257,7 +270,19 @@ impl Stack {
         let Some(c) = comparison else {
             return self.render(width, height, scale, primaries, read, stop);
         };
-        self.render_inner(size, scale, primaries, read, &stop, |passes, k, plane| (c.dispatch)(passes, k, width, plane, &stop), Some(c)).map(|v| v.0)
+        self.render_inner(
+            size,
+            scale,
+            primaries,
+            read,
+            &stop,
+            |passes, k, plane| match c.dispatch {
+                Dispatch::Native(run) => run(passes, k, width, plane, &stop),
+                Dispatch::Scaled(run) => run(passes, k, width, scale, plane, &stop),
+            },
+            Some(c),
+        )
+        .map(|v| v.0)
     }
 
     /// Hand the admitted, decoded input to a trusted backend. The fallback
@@ -316,14 +341,18 @@ impl Stack {
         let mut accelerated = false;
         let mut candidate = None;
         let native = scale == 1.0;
-        let supports_scale = native || (comparison.is_some() && !self.plan.passes.iter().any(|p| matches!(p, Pass::Crt { .. })));
+        let supports_scale = native
+            || comparison
+                .is_some_and(|c| matches!(c.dispatch, Dispatch::Scaled(_)) || !self.plan.passes.iter().any(|p| matches!(p, Pass::Crt { .. })));
         let scaled = |n: u8, lo: usize, hi: usize| ((n as f32 * scale).round() as usize).clamp(lo, hi);
         let mut adjusted;
         let passes = if !native && supports_scale {
             adjusted = self.plan.passes.clone();
             for pass in &mut adjusted {
-                if let Pass::Bloom { radius, .. } = pass {
-                    *radius = scaled(*radius, 1, 96) as u8;
+                match pass {
+                    Pass::Bloom { radius, .. } => *radius = scaled(*radius, 1, 96) as u8,
+                    Pass::Crt { split, .. } => *split = scaled(*split, 0, 32) as u8,
+                    _ => {}
                 }
             }
             adjusted.as_slice()
@@ -577,6 +606,42 @@ fn sample_period(prefix: &[f64], i: usize, scale: f32) -> f32 {
     ((area((i + 1) as f64 * length) - area(i as f64 * length)) / length).clamp(0.0, 1.0) as f32
 }
 
+/// Filtered column masks and row gains for one admitted CRT pass. These depend
+/// only on display geometry, never on the source pixels.
+pub struct ScanPattern {
+    pub columns: Vec<[f32; 3]>,
+    pub rows: Vec<f32>,
+}
+
+impl ScanPattern {
+    pub fn new([w, h]: [usize; 2], pitch: usize, scan: f32, grille: f32, scale: f32) -> Result<Self, &'static str> {
+        Stack::admit(w, h)?;
+        if !(2..=64).contains(&pitch) || !unit(scan) || !unit(grille) || !scale.is_finite() || scale <= 0.0 {
+            return Err("Invalid scan pattern.");
+        }
+        let mut vertical = [0.0f64; 65];
+        for y in 0..pitch {
+            let wave = std::f32::consts::TAU * y as f32 / pitch as f32;
+            vertical[y + 1] = vertical[y] + f64::from(1.0 - scan * (0.5 - 0.5 * wave.cos()));
+        }
+        let mut stripes = allocate(w, [1.0; 3])?;
+        for c in 0..3 {
+            let mut prefix = [0.0; 4];
+            for x in 0..3 {
+                prefix[x + 1] = prefix[x] + if x == c { 1.0 } else { f64::from(1.0 - grille) };
+            }
+            for (x, mask) in stripes.iter_mut().enumerate() {
+                mask[c] = sample_period(&prefix, x, scale);
+            }
+        }
+        let mut rows = allocate(h, 1.0)?;
+        for (y, gain) in rows.iter_mut().enumerate() {
+            *gain = sample_period(&vertical[..=pitch], y, scale);
+        }
+        Ok(Self { columns: stripes, rows })
+    }
+}
+
 fn crt(
     pixels: &mut [Pixel],
     w: usize,
@@ -587,28 +652,14 @@ fn crt(
     scale: f32,
     stop: &impl Fn() -> bool,
 ) -> Result<(), &'static str> {
-    let mut vertical = [0.0f64; 65];
-    for y in 0..pitch {
-        let wave = std::f32::consts::TAU * y as f32 / pitch as f32;
-        vertical[y + 1] = vertical[y] + f64::from(1.0 - scan * (0.5 - 0.5 * wave.cos()));
-    }
-    let mut stripes = allocate(w, [1.0; 3])?;
-    for c in 0..3 {
-        let mut prefix = [0.0; 4];
-        for x in 0..3 {
-            prefix[x + 1] = prefix[x] + if x == c { 1.0 } else { f64::from(1.0 - grille) };
-        }
-        for (x, mask) in stripes.iter_mut().enumerate() {
-            mask[c] = sample_period(&prefix, x, scale);
-        }
-    }
+    let ScanPattern { columns: stripes, rows } = ScanPattern::new([w, pixels.len() / w], pitch, scan, grille, scale)?;
     let mut src = allocate(if split > 0 { w } else { 0 }, [0.0; 4])?;
     for (y, row) in pixels.chunks_exact_mut(w).enumerate() {
         check(stop)?;
         if split > 0 {
             src.copy_from_slice(row);
         }
-        let gain = sample_period(&vertical[..=pitch], y, scale);
+        let gain = rows[y];
         for (x, p) in row.iter_mut().enumerate() {
             if split > 0 {
                 for (c, i) in [(0, x.saturating_sub(split)), (2, (x + split).min(w - 1))] {

@@ -354,7 +354,7 @@ impl PixelAccelerator for Gpu {
         linear: &[[f32; 4]],
         stop: &dyn Fn() -> bool,
     ) -> Option<Vec<[f32; 4]>> {
-        optics::dispatch(passes, luma, width, linear, stop)
+        optics::dispatch(passes, luma, width, 1.0, linear, stop)
     }
 
     fn preview(&self, plan: &ComputePlan, input: PixelInputs<'_>, stop: &dyn Fn() -> bool) -> Option<Vec<u8>> {
@@ -369,7 +369,7 @@ impl PixelAccelerator for Gpu {
 impl Gpu {
     /// Create a fresh report for one granted preview. No project or pixel state is retained.
     pub fn comparison() -> craft_field::optics::Comparison {
-        craft_field::optics::Comparison::new(optics::dispatch)
+        craft_field::optics::Comparison::scaled(optics::dispatch)
     }
 
     #[cfg(feature = "raster")]

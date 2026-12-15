@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 type Pixel = [f32; 4];
 const SHADER: &str = include_str!("optics.wgsl");
 
-pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, linear: &[Pixel], stop: &dyn Fn() -> bool) -> Option<Vec<Pixel>> {
+pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, scale: f32, linear: &[Pixel], stop: &dyn Fn() -> bool) -> Option<Vec<Pixel>> {
     if width == 0 || linear.len() > 2_097_152 || !linear.len().is_multiple_of(width) || passes.len() > 4 || stop() {
         return None;
     }
@@ -40,7 +40,7 @@ pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, linear: &[
         return None;
     }
     gpu.prepare(SHADER)?;
-    let result = checked(&gpu.device, || gpu.run_optics(passes, luma, width, height, linear, stop));
+    let result = checked(&gpu.device, || gpu.run_optics(passes, luma, [width, height], scale, linear, stop));
     if result.is_none() && !gpu.busy.load(Ordering::Acquire) {
         *state = None;
     }
@@ -52,8 +52,8 @@ impl Renderer {
         &self,
         passes: &[Pass],
         luma: [f32; 3],
-        width: usize,
-        height: usize,
+        [width, height]: [usize; 2],
+        scale: f32,
         linear: &[Pixel],
         stop: &dyn Fn() -> bool,
     ) -> Option<Vec<Pixel>> {
@@ -88,6 +88,7 @@ impl Renderer {
         let back = create(bytes, Usage::MAP_READ | Usage::COPY_DST, false);
         let mut encoder = device.create_command_encoder(&Default::default());
         let mut current = 0;
+        let unused = create(4, Usage::STORAGE, false);
         let mut record = |op: u32, radius: u32, args: [f32; 3], tint: [f32; 3], weights: [f32; 9]| -> Option<()> {
             if stop() {
                 return None;
@@ -103,7 +104,34 @@ impl Renderer {
             let uniform = create(112, Usage::UNIFORM, true);
             uniform.get_mapped_range_mut(..).ok()?.copy_from_slice(values.map(u32::to_le_bytes).as_flattened());
             uniform.unmap();
-            let entries = [&planes[current], &planes[1 - current], &uniform].map(|buf| buf.as_entire_binding());
+            let pattern;
+            let mask = if op == 3 {
+                let filtered = craft_field::optics::ScanPattern::new([width, height], radius as usize, args[0], args[1], scale).ok()?;
+                pattern = create((width * 3 + height) * 4, Usage::STORAGE, true);
+                {
+                    let mut mapped = pattern.get_mapped_range_mut(..).ok()?;
+                    let mut offset = 0;
+                    let mut scratch = [0u8; 4096];
+                    for axis in [filtered.columns.as_flattened(), filtered.rows.as_slice()] {
+                        for chunk in axis.chunks(1024) {
+                            if stop() {
+                                return None;
+                            }
+                            let len = chunk.len() * 4;
+                            for (word, value) in scratch[..len].chunks_exact_mut(4).zip(chunk) {
+                                word.copy_from_slice(&value.to_le_bytes());
+                            }
+                            mapped.slice(offset..offset + len).copy_from_slice(&scratch[..len]);
+                            offset += len;
+                        }
+                    }
+                }
+                pattern.unmap();
+                &pattern
+            } else {
+                &unused
+            };
+            let entries = [&planes[current], &planes[1 - current], &uniform, mask].map(|buf| buf.as_entire_binding());
             let entries =
                 entries.into_iter().enumerate().map(|(i, resource)| wgpu::BindGroupEntry { binding: i as u32, resource }).collect::<Vec<_>>();
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &layout, entries: &entries });

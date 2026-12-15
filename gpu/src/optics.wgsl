@@ -8,6 +8,7 @@ struct Config {
 @group(0) @binding(0) var<storage,read> src: array<vec4f>;
 @group(0) @binding(1) var<storage,read_write> dst: array<vec4f>;
 @group(0) @binding(2) var<uniform> cfg: Config;
+@group(0) @binding(3) var<storage,read> pattern: array<f32>;
 
 fn intensity(x:u32,y:u32)->f32{
     return dot(src[y*cfg.dims.x+x].rgb,cfg.luma.rgb);
@@ -82,9 +83,8 @@ fn shade(@builtin(global_invocation_id) id:vec3u){
         dst[i]=vec4f(p.rgb+cfg.args.x*(filtered-p.rgb),p.a);
     }else{
         let split=u32(cfg.args.z);
-        let wave=6.283185307179586*f32(y%radius)/f32(radius);
-        let gain=1.0-cfg.args.x*(0.5-0.5*cos(wave));
-        let mask=select(vec3f(1.0-cfg.args.y),vec3f(1.0),vec3u(x%3u)==vec3u(0,1,2));
+        let gain=pattern[3u*w+y];
+        let mask=vec3f(pattern[3u*x],pattern[3u*x+1u],pattern[3u*x+2u]);
         var rgb=p.rgb;
         if split>0u{
             let a=src[y*w+max(x,split)-split];
@@ -92,6 +92,7 @@ fn shade(@builtin(global_invocation_id) id:vec3u){
             rgb.r=a.r*min(p.a,a.a)/max(a.a,1e-8);
             rgb.b=c.b*min(p.a,c.a)/max(c.a,1e-8);
         }
-        dst[i]=vec4f(rgb*(gain*mask),p.a);
+        let attenuation=clamp(gain*mask,vec3f(0.0),vec3f(1.0));
+        dst[i]=vec4f(rgb*attenuation,p.a);
     }
 }

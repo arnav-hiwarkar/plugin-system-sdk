@@ -474,6 +474,22 @@ mod tests {
 
     #[cfg(feature = "gpu-preview")]
     #[test]
+    fn reduced_scanlines_share_the_native_pixel_grid() {
+        use craft_plugin_lab::optics::{Optics, Pass, Primaries};
+        let plan = Optics { version: 1, passes: vec![Pass::Crt { pitch: 5, scan: 0.55, grille: 0.28, split: 3 }] };
+        let stack = plan.bind(None, 1.0, 1.0, 1.0).unwrap();
+        let source = |i: usize| [(i % 23) as f32 / 12.0, 0.2, 1.1, 1.0];
+        for scale in [1.0, 0.5, 0.375, 0.2, 0.1] {
+            let compare = craft_pixel_gpu::Gpu::comparison();
+            let expected = stack.render(131, 79, scale, Primaries::Rec709, source, || false).unwrap();
+            let result = stack.render_checked([131, 79], scale, Primaries::Rec709, source, || false, Some(&compare)).unwrap();
+            assert!(expected == result);
+            eprintln!("CRT at {scale} · {}", compare.report());
+        }
+    }
+
+    #[cfg(feature = "gpu-preview")]
+    #[test]
     fn gpu_requests_preserve_the_cpu_sample() {
         let stop = AtomicBool::new(false);
         for name in ["Afterlight", "Etch", "Scanline", "Chisel", "Nightwire", "Harbor", "Prism", "Portal", "Trio"] {
