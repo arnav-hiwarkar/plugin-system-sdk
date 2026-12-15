@@ -1,6 +1,7 @@
 use eframe::egui;
 
 mod app;
+mod brushes;
 mod document;
 mod sample;
 mod widgets;

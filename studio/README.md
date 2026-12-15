@@ -52,3 +52,13 @@ drafts in memory. Discarding changes or closing clears this history.
 
 See the [author guide](../docs/plugin-author-path.md) for the CLI, expression meanings,
 resource limits, brush format and editor menus.
+
+## Share brushes
+
+Choose **Portrait** or **Mend**, then expand **Brush pack**. Create a pack or
+import a standalone JSON pack. Select the preset in the sample, duplicate it,
+adjust its size, flow, spacing or pressure response, then choose **Make first**
+to use it by default. The content of a pack is embedded in the exported plugin.
+**Save brushes…** writes a reusable copy for other recipes. **Detach** keeps
+the recipe and restores the editor’s standard brushes. Editing a pressure
+coefficient updates the pack’s pressure requirement for review.

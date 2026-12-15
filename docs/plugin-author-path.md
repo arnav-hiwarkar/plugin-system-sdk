@@ -22,6 +22,8 @@ Use `craft-ext guide` to read this page from the terminal.
 
 | Starter | Example | Author controls |
 |---|---|---|
+| `grade` | [Harbor](../examples/recipes/Harbor.json) | Cool shadows and warm highlights in a shared RGB transform |
+| `mend` | [Dust](../examples/recipes/Dust.json) | Donor lift, dust-speck and hairline brushes |
 | `portrait` | [Prism](../examples/recipes/Prism.json) | Shadow lift and split tone mix ink and paper colors |
 | `beacon` | [Pendulum](../examples/recipes/Pendulum.json) | Swings and swing size drive the animated path |
 | `dialogue` | [Crosstalk](../examples/recipes/Crosstalk.json) | Minimum RMS gap and starting microphone weight affect cut suggestions. Adjust before Enable |
@@ -230,6 +232,20 @@ storage. It has no loops in the author language, imports, neighboring reads or m
 state. Optimizations and latency still need measurement.
 
 ### Reuse brushes
+
+In Studio expand **Brush pack**. With the CLI you can carry Dust’s brushes to Prism.
+
+```text
+craft-ext brushes Dust.json
+craft-ext brushes Prism.json --attach Dust.brushes.json
+craft-ext pack Prism.with-brushes.json --revision
+```
+
+Use copies in a new directory. The source files stay unchanged. In Rust, create
+presets with `BrushSpec::round` and `PackFile::new`. After changing pressure
+values on the editable specs call `update_pressure()`, then use `source()` for
+standalone JSON or set `Draft::brushes` before packing. Imported packs must
+declare every requirement in their own bytes.
 
 Embed the object in [retouch-brushes.json](../crates/craft-brush-pack/examples/retouch-brushes.json)
 as `brushes` alongside Portrait or Mend settings. Other hosts can call `craft_brush_pack::Pack::load`

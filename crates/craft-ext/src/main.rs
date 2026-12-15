@@ -1,6 +1,10 @@
 use craft_ext::{bounded, publish, sync_dir};
 use craft_plugin_review::glow::{MAX_PACKAGE_BYTES, Package, SCHEMA_ID};
-use craft_plugin_review::{Review, SDK_PIN as SDK, recipe::Recipe, reference::Reference};
+use craft_plugin_review::{
+    Draft, Review, SDK_PIN as SDK,
+    recipe::{MAX_PACK_BYTES, PackFile, Recipe},
+    reference::Reference,
+};
 use std::{
     env,
     io::{self, Write},
@@ -13,7 +17,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext new <beacon|portrait|dialogue|grade|mend> --id <owned-id> [--controls] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <beacon|dialogue|portrait|grade|mend> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext new <beacon|portrait|dialogue|grade|mend> --id <owned-id> [--controls] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | brushes <recipe.json> [--attach <pack.json>] | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <beacon|dialogue|portrait|grade|mend> | inspect <artifact>";
 
 fn main() -> ExitCode {
     match run() {
@@ -41,7 +45,7 @@ fn run() -> Result<()> {
         }
         ["new", name, "--id", id, "--controls"] => {
             let (entry, _) = operation(name)?;
-            let source = craft_plugin_review::Draft::starter(entry, id)?;
+            let source = Draft::starter(entry, id)?;
             write_recipe(id, &source.source()?)
         }
         ["new", "glow", "--id", id] => project::new(id),
@@ -61,6 +65,20 @@ fn run() -> Result<()> {
             };
             publish(&file, &bytes, false)?;
             line(&format!("{} · {} · digest {} · Off", display(&file)?, status.id, status.digest))
+        }
+        ["brushes", path] | ["brushes", path, "--attach", _] => {
+            let path = Path::new(path);
+            let mut draft = Draft::read(&bounded(path, MAX_PACKAGE_BYTES)?)?;
+            let (file, data) = if let Some(pack) = args.get(3) {
+                let bytes = bounded(Path::new(pack), MAX_PACK_BYTES)?;
+                draft.brushes = Some(PackFile::read(&bytes).map_err(|e| format!("Invalid brush pack. {e:?}"))?);
+                (path.with_extension("with-brushes.json"), draft.source()?)
+            } else {
+                let pack = draft.brushes.as_ref().ok_or("This recipe does not embed a brush pack.")?;
+                (path.with_extension("brushes.json"), pack.source().map_err(|e| format!("Invalid brush pack. {e:?}"))?)
+            };
+            publish(&file, &data, false)?;
+            line(display(&file)?)
         }
         ["cube", path] => {
             let recipe = Recipe::from_source(&bounded(Path::new(path), MAX_PACKAGE_BYTES)?)?;

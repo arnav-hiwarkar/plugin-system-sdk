@@ -43,7 +43,7 @@ macro_rules! plugin {
 pub mod author {
     pub use craft_plugin_review::{
         Control, Draft, Settings, Slider,
-        recipe::{API, Field, Grade, Node, PackFile, Recipe, SCHEMA_ID},
+        recipe::{API, BrushSpec, Field, Grade, Node, PackFile, Recipe, SCHEMA_ID},
         reference::Reference,
     };
 }

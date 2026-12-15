@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
 pub const API: [u16; 2] = [1, 5];
-pub use craft_brush_pack::PackFile;
+pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, PackFile};
 pub use craft_field::{Field, Node, grade::Grade};
 
 /// A declaration can be edited in JSON or built from the typed SDK. Only validated bytes cross into review.

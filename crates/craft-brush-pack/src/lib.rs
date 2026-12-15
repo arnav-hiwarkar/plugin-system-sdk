@@ -41,22 +41,28 @@ pub enum Refusal {
 #[serde(deny_unknown_fields)]
 pub struct PackFile {
     format: u32,
-    name: String,
+    pub name: String,
     requires: Vec<String>,
-    brushes: Vec<BrushSpec>,
+    pub brushes: Vec<BrushSpec>,
 }
 
 /// One procedural round brush. Pressure scales size and flow towards zero by the given amounts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct BrushSpec {
-    name: String,
-    radius: f32,
-    hardness: f32,
-    spacing: f32,
-    flow: f32,
-    pressure_size: f32,
-    pressure_flow: f32,
+pub struct BrushSpec {
+    pub name: String,
+    pub radius: f32,
+    pub hardness: f32,
+    pub spacing: f32,
+    pub flow: f32,
+    pub pressure_size: f32,
+    pub pressure_flow: f32,
+}
+
+impl BrushSpec {
+    pub fn round(name: impl Into<String>, radius: f32) -> Self {
+        Self { name: name.into(), radius, hardness: 0.8, spacing: 0.15, flow: 1.0, pressure_size: 0.0, pressure_flow: 0.0 }
+    }
 }
 
 /// A preset checked against the host's current brush capabilities.
@@ -105,6 +111,38 @@ fn name_ok(name: &str) -> bool {
 }
 
 impl PackFile {
+    pub fn new(name: impl Into<String>, brushes: Vec<BrushSpec>) -> Result<Self, Refusal> {
+        let mut file = Self { format: FORMAT, name: name.into(), requires: vec!["mask.paint".into()], brushes };
+        file.update_pressure();
+        file.bind(&KNOWN_CAPABILITIES)?;
+        Ok(file)
+    }
+
+    /// Refresh the pressure declaration after editing a preset. Import never changes requirements.
+    pub fn update_pressure(&mut self) {
+        let needed = self.brushes.iter().any(|b| b.pressure_size > 0.0 || b.pressure_flow > 0.0);
+        if needed && !self.uses_pressure() {
+            self.requires.push("input.pressure".into());
+        } else if !needed {
+            self.requires.retain(|c| c != "input.pressure");
+        }
+    }
+
+    pub fn read(bytes: &[u8]) -> Result<Self, Refusal> {
+        if bytes.len() > MAX_PACK_BYTES {
+            return Err(Refusal::TooLarge);
+        }
+        let file: Self = serde_json::from_slice(bytes).map_err(|e| Refusal::Malformed(e.to_string()))?;
+        file.bind(&KNOWN_CAPABILITIES)?;
+        Ok(file)
+    }
+
+    pub fn source(&self) -> Result<Vec<u8>, Refusal> {
+        self.bind(&KNOWN_CAPABILITIES)?;
+        let pretty = serde_json::to_vec_pretty(self).map_err(|e| Refusal::Malformed(e.to_string()))?;
+        if pretty.len() <= MAX_PACK_BYTES { Ok(pretty) } else { serde_json::to_vec(self).map_err(|e| Refusal::Malformed(e.to_string())) }
+    }
+
     /// Embedded packs share the same size and capability rules as standalone packs.
     pub fn bind(&self, host: &[&str]) -> Result<Pack, Refusal> {
         if serde_json::to_vec(self).map_err(|e| Refusal::Malformed(e.to_string()))?.len() > MAX_PACK_BYTES {
