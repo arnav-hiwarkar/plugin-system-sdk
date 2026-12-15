@@ -99,6 +99,7 @@ pub struct Capabilities {
     pub raster: bool,
     pub offset_samples: bool,
     pub frame_signals: bool,
+    pub object_time: bool,
     pub variations: bool,
     pub sliders: bool,
     pub colors: bool,
@@ -116,6 +117,7 @@ impl Capabilities {
         raster: true,
         offset_samples: true,
         frame_signals: true,
+        object_time: true,
         variations: true,
         sliders: true,
         colors: true,
@@ -140,6 +142,7 @@ impl Capabilities {
             raster: field.is_some_and(craft_field::Field::uses_raster),
             offset_samples: field.is_some_and(|f| f.version == 6),
             frame_signals: field.is_some_and(craft_field::Field::uses_meter),
+            object_time: field.is_some_and(craft_field::Field::uses_time),
             lut: recipe.is_some_and(|r| r.lut.is_some()),
             colors: recipe.is_some_and(|r| !r.colors.is_empty()),
             sliders: recipe.is_some_and(|r| !r.sliders.is_empty()),
@@ -168,6 +171,9 @@ impl Capabilities {
         }
         if required.offset_samples && !self.offset_samples {
             return Err("This adapter cannot sample offset colors from the selection.".into());
+        }
+        if required.object_time && !self.object_time {
+            return Err("This adapter cannot write animated solid layers.".into());
         }
         if required.frame_signals && !self.frame_signals {
             return Err("This adapter cannot supply Pulse color, tone and shot measurements.".into());
@@ -225,6 +231,10 @@ impl Offer {
             Settings::Pulse { .. } if required.outputs => {
                 message.push_str(" · exposure, temperature, tint, saturation, contrast, highlights and shadows")
             }
+            Settings::Formation(_) if required.object_time && required.outputs => {
+                message.push_str(" · 33 samples of position, tint, size, pitch and roll")
+            }
+            Settings::Formation(_) if required.object_time => message.push_str(" · 33 samples of 3D position"),
             Settings::Formation(_) if required.outputs => message.push_str(" · position, tint, size, pitch and roll"),
             Settings::Beacon { .. } if required.outputs => message.push_str(" · 65 samples of position, intensity, tint, size, streak and ring"),
             Settings::Grade { .. } => message.push_str(" · 4913 RGB samples"),
@@ -324,6 +334,9 @@ impl Review {
             }
             (Reference::Portrait, _) if required.raster => {
                 "Preview selected RGB, local pixel differences and coverage. Apply changes color inside the selection and brush mask. Opacity stays unchanged."
+            }
+            (Reference::Formation, _) if required.object_time => {
+                "Preview an animated 3D layout. Apply creates up to 24 editable solid layers with up to 33 keys per changing property across the selected layer span."
             }
             (Reference::Pulse, _) if required.frame_signals && required.outputs => {
                 "Measure mean color, tonal range and shot boundaries on up to 360 frames. Apply writes one editable color and exposure effect. Audio stays unchanged."

@@ -99,10 +99,13 @@ pub fn parameters(ui: &mut Ui, settings: &mut Settings, inputs: Option<craft_plu
     changed
 }
 
-pub fn sample_settings(ui: &mut Ui, view: &mut View, operation: Reference, brushes: &[String]) -> bool {
+pub fn sample_settings(ui: &mut Ui, view: &mut View, operation: Reference, brushes: &[String], timed: bool) -> bool {
     let mut changed = false;
     if operation == Reference::Formation {
         changed |= ui.add(egui::Slider::new(&mut view.orbit, -180.0..=180.0).text("Orbit view °")).changed();
+    }
+    if operation == Reference::Formation && timed {
+        changed |= ui.add(egui::Slider::new(&mut view.time, 0..=Formation::SAMPLES - 1).text("Motion sample")).changed();
     }
     if matches!(operation, Reference::Beacon | Reference::Drift) {
         changed |= ui.add(egui::Slider::new(&mut view.time, 0..=64).text("Motion sample")).changed();
@@ -130,7 +133,7 @@ pub fn guide(ui: &mut Ui, operation: Reference) {
     ui.label(match operation {
         Reference::Pulse => "Source is brightness, relative correction size and time. Return lift weight, lowering weight and a gate.",
         Reference::Drift => "Source repeats time. Return age, size and intensity multipliers.",
-        Reference::Formation => "Source repeats the instance fraction. Return normalized x, y and depth.",
+        Reference::Formation => "Source repeats the instance fraction. API 1.20 adds time across the layer. Return normalized x, y and depth.",
         Reference::Grade => "Source is RGB after saturation, contrast and any embedded look. Output supplies table RGB.",
         Reference::Portrait => "Source is RGB after retouch. Position gives centered x and y coordinates and zero depth.",
         Reference::Beacon => "Source repeats time from 0 to 1. Return x, y and brightness.",

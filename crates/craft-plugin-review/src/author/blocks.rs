@@ -14,6 +14,10 @@ macro_rules! operators {
                 matches!(self, Self::Position | Self::Offset | Self::Original | Self::Mean | Self::Detail | Self::Slope | Self::Coverage)
             }
 
+            pub fn formation_only(self) -> bool {
+                self == Self::Time
+            }
+
             pub fn pulse_only(self) -> bool {
                 matches!(self, Self::Meter | Self::Tones | Self::Shot)
             }
@@ -73,6 +77,7 @@ macro_rules! operators {
 
 operators! {
     readers {
+        Time "time" "Normalized time from the first frame to the last visible frame. Source still gives object order." ,
         Meter "meter" "Frame mean RGB in linear Rec.709, weighted by opacity.",
         Tones "tones" "Share of dark cells, share of bright cells and exposure range divided by 12 stops.",
         Shot "shot" "Local shot progress, first-frame flag and last-frame flag.",

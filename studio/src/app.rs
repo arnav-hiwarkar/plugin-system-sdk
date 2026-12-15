@@ -509,7 +509,8 @@ impl Studio {
                 return;
             }
         };
-        let mut changed = widgets::sample_settings(ui, &mut self.view, operation, &artifact.brushes);
+        let mut changed =
+            widgets::sample_settings(ui, &mut self.view, operation, &artifact.brushes, artifact.inputs.is_some_and(|info| info.version == 8));
         if self.media.current.is_some() && (operation == Reference::Mend || (operation == Reference::Portrait && self.view.paint)) {
             ui.horizontal_wrapped(|ui| {
                 for (component, name) in self.view.focus.iter_mut().zip(["Stroke X", "Stroke Y"]) {

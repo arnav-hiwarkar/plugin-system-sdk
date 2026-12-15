@@ -193,7 +193,9 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
         return Ok(Output::Exposure { values, curve, local: false });
     }
     if let Settings::Formation(layout) = recipe.settings {
-        let image = craft_plugin_lab::scene::formation::sample(&layout, recipe.field.as_ref(), view.orbit)?;
+        let end = craft_plugin_review::recipe::Formation::SAMPLES - 1;
+        let image =
+            craft_plugin_lab::scene::formation::sample_at(&layout, recipe.field.as_ref(), view.orbit, view.time.min(end) as f32 / end as f32)?;
         return Ok(Output::Scene(image.rgb.into_flattened()));
     }
     if let Settings::Dialogue { hold_windows, confirm_windows, margin_db } = recipe.settings {

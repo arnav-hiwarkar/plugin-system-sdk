@@ -50,10 +50,15 @@ fn unit_mesh(kind: Solid, mut triangle: impl FnMut([[f32; 3]; 3])) {
 
 /// A bounded faceted preview with a fixed perspective camera. The editor uses its own camera and materials.
 pub fn sample(layout: &Formation, field: Option<&Field>, orbit: f32) -> Result<Image, String> {
+    sample_at(layout, field, orbit, 0.0)
+}
+
+/// Draw one pose of a timed Formation using the same evaluator as the native keys.
+pub fn sample_at(layout: &Formation, field: Option<&Field>, orbit: f32, time: f32) -> Result<Image, String> {
     if !(-180.0..=180.0).contains(&orbit) {
         return Err("Choose a view angle within ±180 degrees.".into());
     }
-    let points = layout.instances(field)?;
+    let points = layout.at(field, time)?;
     let mut triangles = Vec::with_capacity(points.len() * 32);
     let (sin, cos) = orbit.to_radians().sin_cos();
     let mut mesh = Vec::with_capacity(32);

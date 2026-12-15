@@ -300,7 +300,13 @@ impl Workspace {
                     .filter_map(|t| {
                         let blocks = t.create("studio.example.source").and_then(|draft| draft.blocks()).ok()?;
                         let multi = blocks.last()?.op == Op::Outputs;
-                        if (multi && target != t.operation) || (target != Reference::Portrait && blocks.iter().any(|b| b.op.portrait_only())) {
+                        if (multi && target != t.operation)
+                            || blocks.iter().any(|b| {
+                                (b.op.portrait_only() && target != Reference::Portrait)
+                                    || (b.op.formation_only() && target != Reference::Formation)
+                                    || (b.op.pulse_only() && target != Reference::Pulse)
+                            })
+                        {
                             return None;
                         }
                         Some((t, multi))
@@ -484,6 +490,7 @@ fn properties(ui: &mut Ui, prior: &[Block], b: &mut Block, target: Reference, la
             for &op in Op::ALL {
                 if (op == Op::Outputs && (!last || !matches!(target, Reference::Beacon | Reference::Formation | Reference::Pulse)))
                     || (op.portrait_only() && target != Reference::Portrait)
+                    || (op.formation_only() && target != Reference::Formation)
                     || (op.pulse_only() && target != Reference::Pulse)
                     || (prior.is_empty() && !op.ports().is_empty())
                 {
