@@ -23,6 +23,7 @@ impl Template {
     pub const ALL: &'static [Self] = templates![
         Grade "Harbor" "Cool shadows and warm highlights.",
         Grade "Tritone" "Map shadows, midtones and highlights to three editable colors.",
+        Grade "Dusk" "Lift deep blues and soften whites with an embedded 3D look.",
         Grade "Cove" "Shape a four-color palette over luminance with a cubic curve.",
         Grade "Copper" "Shift reds toward copper with a feathered color key.",
         Beacon "Pendulum" "Swing a light along an adjustable path.",

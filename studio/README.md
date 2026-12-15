@@ -9,6 +9,14 @@ and open the resulting `craft-plugin-studio` executable.
 
 Use **Templates…** to start with a shipped example. Choose **Grade → Copper** for selective color, **Portrait → Newsprint** for an adjustable screen or **Formation → Scatter** for a seeded 3D pattern. Hover over a template to see what it changes. Choose your own ID before exporting.
 
+## Make a plugin from a color table
+
+Choose **Open or fork…** and open [Dusk.cube](../examples/recipes/Dusk.cube) or your own normalized 3D SDR cube. Studio starts a Grade with neutral settings. Change the ID and strength. Use **Edit blocks** to process the mapped RGB values, then save source and export the package.
+
+To combine an existing Grade with a look, choose **Attach .cube…**. **Replace .cube…** and **Detach look** preserve the program. Each change supports **Undo edit**. The JSON editor hides the long embedded table and preserves it on Apply. **Export grade as .cube…** bakes the full correction including the program. The package always carries its own table.
+
+Input edges of 2–65 are resampled to 17³ with 16-bit channels. Inspect fine transitions before depending on the result. See the [input limits](../docs/plugin-author-path.md#make-a-plugin-from-a-color-table).
+
 ## Make an adjustable grade without typing a program
 
 1. Choose **Grade**, select **With controls** and click **New**. Choose **Edit blocks**.

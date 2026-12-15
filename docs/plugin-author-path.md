@@ -176,10 +176,30 @@ The same package opens in EffectCraft **Effect → Plugin Package…**, FilmCraf
 The optional third command exports the default correction as a standard `.cube` file beside
 the source. The plugin itself needs no sidecar.
 
+### Make a plugin from a color table
+
+[The Dusk cube](../examples/recipes/Dusk.cube) is a small editable example with blue shadows and warm whites. Starting in an empty folder with a copy of that file, use these commands once the CLI is built.
+
+```text
+craft-ext from-cube Dusk.cube --id studio.example.dusk
+craft-ext pack studio.example.dusk.json
+craft-ext inspect studio.example.dusk.craftplugin
+```
+
+This uses neutral contrast, saturation and full strength. Use your own ID for a new plugin. To put a look before an existing color program, use `craft-ext lut Harbor.json --attach Dusk.cube` and pack `Harbor.with-lut.json`. The program keeps its controls. Use `craft-ext lut Harbor.with-lut.json --detach` for a separate copy without the look. The `cube` command exports the entire default correction, including any program. Applying that export as an input to the same program would apply it twice.
+
+In the Rust SDK use `Draft::from_cube(id, bytes)?`, `draft.with_cube(bytes)?` or set `recipe.lut = Some(Lut::from_grid(edge, &rgb)?)` with API 1.12. The grid is red-fastest, then green, then blue. Use `recipe.grade()?.cube()` to export the result.
+
+Choose one normalized 3D SDR cube with 2–65 points per axis. Use UTF-8, a single `LUT_3D_SIZE`, optional quoted title, comments and optional unit domain headers. Supply exactly one RGB triple per sample with each channel in 0–1. No 1D shaper, log conversion, extended range or external resources. The reader accepts up to 12 MiB, 300,000 lines and 4 KiB per line.
+
+Import resamples once by trilinear interpolation and rounds each channel to 16 bits. Fine color detail can change. The optional `lut` string holds 4,913 RGB triples with four lowercase hexadecimal digits per channel, most significant first. Its 58,956 bytes count against the 64 KiB declaration cap. The 3D look travels inside the package. Only author tools parse the original cube. An editor must advertise the LUT capability before consent.
+
+### What a grade computes
+
 Grade takes normalized, straight SDR RGB in the host's channel encoding.
 Saturation scales the difference from luma (weights 0.2126, 0.7152 and 0.0722).
-Contrast pivots at 0.5. Both range from 0 to 2 with 1 neutral. The optional field sees
-the clamped result through `source`, without time or position. Strength (0–1) mixes the
+Contrast pivots at 0.5. Both range from 0 to 2 with 1 neutral. An embedded look, if present, maps the clamped RGB triple. The optional field sees
+the result through `source`, without time or position. Strength (0–1) mixes the
 correction back onto the input. The kit evaluates a 17 × 17 × 17 table, red varying
 fastest. The expression runs only for those 4,913 samples.
 
@@ -254,9 +274,9 @@ keys. Lights add to the layer in linear color and respect existing opacity. Use
 a visible layer at least two frames long. This is a prescribed flow without
 collisions, emission masks or pressure simulation.
 
-## API 1.11
+## API 1.12
 
-The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. `version` is the author's release triple.
+The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. API 1.12 adds an optional embedded 3D table to Grade. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested
 minor must be supported. API 1.0 supports settings. 1.1 adds Portrait fields and brush
 packs. 1.2 adds motion and audio fields plus Sin and Div. 1.3 adds up to eight sliders.
@@ -330,7 +350,7 @@ Start with [Copper](../examples/recipes/Copper.json) to isolate reds across all 
 | Pulse | Geometric mean brightness, unsigned correction divided by the limit, normalized frame index | Brightening weight, darkening weight and a gate. A gate under 0.5 suppresses correction |
 | Drift | [t, t, t] for 65 samples across the layer | Fractions of the configured time, size and intensity |
 | Mend | Estimated donor RGB in normalized layer encoding | RGB for the sparse repair layer before brush alpha |
-| Grade | A normalized RGB lattice point after saturation and contrast | Corrected RGB for the table, before the strength mix |
+| Grade | A normalized RGB lattice point after saturation, contrast and the optional embedded look | Corrected RGB for the table, before the strength mix |
 | Beacon | [t, t, t] for 65 samples across the layer, t from 0 to 1 | [x, y, intensity multiplier]. Light Position offsets the normalized path. At least two frames are needed |
 | Dialogue | RMS of starting and alternate microphones, then elapsed fraction | Two energy multipliers and a gate. Gate below 0.5 resets confirmation. Hold, silence floor and margin remain in force |
 | Portrait | Normalized straight RGB8 in document encoding after tone and detail adjustment | Straight RGB, blended once under selection and brush coverage. Transparent pixels retain their RGB |
