@@ -4,7 +4,7 @@ use crate::sample::{Output, View};
 use craft_plugin_lab::dialogue::{Angle, Cut, Region, RegionKind, WINDOW};
 use craft_plugin_review::{
     Settings,
-    recipe::{Formation, Solid},
+    recipe::{Drift, Formation, Solid},
     reference::Reference,
 };
 use eframe::egui::{self, Color32, Rect, TextureHandle, Ui, pos2, vec2};
@@ -25,11 +25,11 @@ pub fn parameters(ui: &mut Ui, settings: &mut Settings, inputs: Option<craft_plu
         }
         Settings::Drift(p) => {
             slider!("Seed", &mut p.seed, 0..=65535);
-            slider!("Particles", &mut p.count, 1..=2048);
+            slider!("Particles", &mut p.count, 1..=Drift::LIMIT);
             slider!("Flow speed", &mut p.speed, 0.0..=1.0);
             slider!("Drag", &mut p.drag, 0.0..=20.0);
-            slider!("Seconds", &mut p.seconds, 0.0..=8.0);
-            slider!("Radius px", &mut p.size, 0.0..=24.0);
+            slider!("Seconds", &mut p.seconds, 0.0..=Drift::seconds_limit(p.count));
+            slider!("Radius px", &mut p.size, 0.0..=Drift::radius_limit(p.count));
             slider!("Intensity", &mut p.intensity, 0.0..=8.0);
             ui.horizontal(|ui| {
                 changed |= ui.color_edit_button_rgb(&mut p.color).changed();
@@ -42,7 +42,8 @@ pub fn parameters(ui: &mut Ui, settings: &mut Settings, inputs: Option<craft_plu
                     changed |= ui.selectable_value(&mut layout.shape, shape, format!("{shape:?}")).changed();
                 }
             });
-            slider!("Layers", &mut layout.count, 1..=Formation::LIMIT);
+            let max_count = if inputs.is_some_and(|info| info.reads_time) { Formation::MOTION_LIMIT } else { Formation::LIMIT };
+            slider!("Layers", &mut layout.count, 1..=max_count);
             slider!("Size", &mut layout.size, 0.005..=0.5);
             slider!("Spread", &mut layout.spread, 0.0..=1.0);
             slider!("Depth", &mut layout.depth, 0.0..=1.0);

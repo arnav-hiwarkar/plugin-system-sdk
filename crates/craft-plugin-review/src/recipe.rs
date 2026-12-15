@@ -5,7 +5,7 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 24];
+pub const API: [u16; 2] = [1, 25];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
     Appearance, CameraFrame, ComputePlan, Field, FieldInfo, FrameSignals, Node, RasterRow, Timeline,
@@ -136,6 +136,12 @@ impl Recipe {
         if major != API[0] || minor > API[1] {
             return Err(format!("Recipe requires API {major}.{minor}. This kit supports {}.{}.", API[0], API[1]));
         }
+        if self.settings.large_scene() && minor < 25 {
+            return Err("Larger formations and particle counts require recipe API 1.25.".into());
+        }
+        if let Settings::Formation(layout) = self.settings {
+            layout.admit_motion(self.field.as_ref().is_some_and(Field::uses_time))?;
+        }
         if let Some(tool) = self.tool {
             if minor < 23 {
                 return Err("Native tool defaults require recipe API 1.23.".into());
@@ -217,6 +223,14 @@ impl Recipe {
 }
 
 impl Settings {
+    pub fn large_scene(self) -> bool {
+        match self {
+            Self::Formation(f) => f.count > Formation::LEGACY_LIMIT,
+            Self::Drift(d) => d.count > Drift::LEGACY_LIMIT,
+            _ => false,
+        }
+    }
+
     pub(crate) fn bake_grade(self, field: Option<&Field>, lut: Option<&Lut>) -> Result<Grade, String> {
         let Self::Grade { contrast, saturation, strength } = self else {
             return Err("Use grade controls.".into());

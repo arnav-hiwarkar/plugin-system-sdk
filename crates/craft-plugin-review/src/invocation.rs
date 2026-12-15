@@ -80,7 +80,7 @@ impl Reference {
                 "Analyze two camera microphones. Choose one reviewed edit to apply, either picture cuts or sequence markers for microphone activity. Audio stays unchanged."
             }
             Self::Formation => {
-                "Preview up to 24 editable solids over the selected layer span. Camera placement needs a separate choice. Apply can group solids under one 3D null."
+                "Preview up to 96 static solids over the selected layer span. Camera placement needs a separate choice. Apply can group solids under one 3D null."
             }
             Self::Pulse => {
                 "Measure up to 360 frames of the selected clip. Apply adds editable exposure keys to this clip only. Audio stays unchanged."
@@ -100,6 +100,7 @@ pub struct Capabilities {
     pub field_v2: bool,
     pub field_v3: bool,
     pub extended_math: bool,
+    pub large_scene: bool,
     pub outputs: bool,
     pub raster: bool,
     pub reference: bool,
@@ -124,6 +125,7 @@ impl Capabilities {
         field_v2: true,
         field_v3: true,
         extended_math: true,
+        large_scene: true,
         outputs: true,
         raster: true,
         reference: true,
@@ -153,6 +155,7 @@ impl Capabilities {
             field_v1: field.is_some(),
             field_v2: field.is_some_and(|f| f.version >= 2),
             field_v3: field.is_some_and(|f| f.version >= 3),
+            large_scene: recipe.is_some_and(|r| r.settings.large_scene()),
             extended_math: field.is_some_and(|f| f.version >= 11),
             outputs: field.is_some_and(craft_field::Field::has_outputs),
             variations: recipe.is_some_and(|r| !r.variations.is_empty()),
@@ -181,6 +184,9 @@ impl Capabilities {
         }
         if required.field_v2 && !self.field_v2 {
             return Err("This adapter lacks vector fields v2.".into());
+        }
+        if required.large_scene && !self.large_scene {
+            return Err("Large scenes require EffectLayerV6.".into());
         }
         if required.extended_math && !self.extended_math {
             return Err("This adapter lacks field v11 math.".into());
@@ -389,7 +395,7 @@ impl Review {
                 "Preview selected RGB, local pixel differences and coverage. Apply changes color inside the selection and brush mask. Opacity stays unchanged."
             }
             (Reference::Formation, _) if required.object_time => {
-                "Preview up to 24 solids with up to 33 keys per changing property. Camera placement needs a separate choice. Apply can group solids under one 3D null."
+                "Preview up to 48 moving solids with up to 33 keys per changing property. Camera placement needs a separate choice. Apply can group solids under one 3D null."
             }
             (Reference::Pulse, _) if required.frame_signals && required.outputs => {
                 "Measure mean color, tonal range and shot boundaries on up to 360 frames. Apply writes one editable color and exposure effect. Audio stays unchanged."
@@ -544,6 +550,9 @@ impl<T: PartialEq> Grant<T> {
         }
         settings.validate()?;
         let field = self.field_with(review, current, values)?;
+        if let Settings::Formation(layout) = settings {
+            layout.admit_motion(field.as_ref().is_some_and(craft_field::Field::uses_time))?;
+        }
         let lut = match review.0.as_ref().map(|i| &i.package) {
             Some(crate::ReviewedPackage::Recipe { recipe, .. }) => recipe.lut.clone(),
             _ => None,

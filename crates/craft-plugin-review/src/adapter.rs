@@ -10,20 +10,24 @@ pub enum Adapter {
     EffectLayerV3,
     EffectLayerV4,
     EffectLayerV5,
+    EffectLayerV6,
     FilmClipV1,
     FilmClipV2,
     FilmClipV3,
     FilmClipV4,
     FilmClipV5,
+    FilmClipV6,
     FilmDialogueV1,
     FilmDialogueV2,
     FilmDialogueV3,
     FilmDialogueV4,
+    FilmDialogueV5,
     PhotoSelectionV1,
     PhotoSelectionV2,
     PhotoSelectionV3,
     PhotoSelectionV4,
     PhotoSelectionV5,
+    PhotoSelectionV6,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -42,20 +46,24 @@ impl Adapter {
             EffectLayerV2 => (Surface::Layer, 2),
             EffectLayerV3 => (Surface::Layer, 3),
             EffectLayerV4 => (Surface::Layer, 4),
+            EffectLayerV6 => (Surface::Layer, 6),
             EffectLayerV5 => (Surface::Layer, 5),
             FilmClipV1 => (Surface::Clip, 1),
             FilmClipV2 => (Surface::Clip, 2),
             FilmClipV3 => (Surface::Clip, 3),
             FilmClipV4 => (Surface::Clip, 4),
+            FilmClipV6 => (Surface::Clip, 6),
             FilmClipV5 => (Surface::Clip, 5),
             FilmDialogueV1 => (Surface::DialoguePicker, 1),
             FilmDialogueV2 => (Surface::DialoguePicker, 2),
             FilmDialogueV3 => (Surface::DialoguePicker, 3),
+            FilmDialogueV5 => (Surface::DialoguePicker, 5),
             FilmDialogueV4 => (Surface::DialoguePicker, 4),
             PhotoSelectionV1 => (Surface::Selection, 1),
             PhotoSelectionV2 => (Surface::Selection, 2),
             PhotoSelectionV3 => (Surface::Selection, 3),
             PhotoSelectionV4 => (Surface::Selection, 4),
+            PhotoSelectionV6 => (Surface::Selection, 6),
             PhotoSelectionV5 => (Surface::Selection, 5),
         }
     }
@@ -83,6 +91,7 @@ impl Adapter {
             field_v1: true,
             field_v2: true,
             field_v3: true,
+            large_scene: layer && revision >= 6,
             extended_math: revision >= if dialogue { 4 } else { 5 },
             variations: true,
             sliders: true,
@@ -128,7 +137,7 @@ impl Offer {
         use Adapter::*;
         use Reference::*;
         let op = self.settings.operation();
-        [EffectLayerV5, FilmClipV5, FilmDialogueV4, PhotoSelectionV5]
+        [EffectLayerV6, FilmClipV6, FilmDialogueV5, PhotoSelectionV6]
             .into_iter()
             .filter(|adapter| adapter.operations().contains(&op))
             .map(|adapter| {

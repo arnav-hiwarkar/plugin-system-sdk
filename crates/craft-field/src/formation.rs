@@ -56,7 +56,16 @@ impl Default for Formation {
 }
 
 impl Formation {
-    pub const LIMIT: u8 = 24;
+    pub const LEGACY_LIMIT: u8 = 24;
+    pub const LIMIT: u8 = 96;
+    pub const MOTION_LIMIT: u8 = 48;
+    pub fn admit_motion(self, animated: bool) -> Result<(), &'static str> {
+        self.validate()?;
+        if animated && self.count > Self::MOTION_LIMIT {
+            return Err("Use at most 48 moving solids across 33 poses, or choose a static formation.");
+        }
+        Ok(())
+    }
     pub fn validate(&self) -> Result<(), &'static str> {
         if !(1..=Self::LIMIT).contains(&self.count)
             || !(0.005..=0.5).contains(&self.size)
@@ -68,7 +77,7 @@ impl Formation {
                 .chain([self.spread, self.depth, self.metallic, self.roughness])
                 .all(|v| (0.0..=1.0).contains(&v))
         {
-            return Err("Use 1–24 solids, size 0.005–0.5, twist within ±720 degrees and unit colors, material and spans.");
+            return Err("Use 1–96 solids, size 0.005–0.5, twist within ±720 degrees and unit colors, material and spans.");
         }
         Ok(())
     }
@@ -103,7 +112,7 @@ impl Formation {
     }
 
     fn sample(&self, field: Option<&Field>, times: &[f32]) -> Result<Vec<Instance>, &'static str> {
-        self.validate()?;
+        self.admit_motion(field.is_some_and(Field::uses_time))?;
         let count = usize::from(self.count);
         let mut styles = [Appearance { tint: [1.0; 3], shape: [1.0, 0.5, 0.5] }; Self::LIMIT as usize];
         let mut points = [[0.0; 3]; Self::LIMIT as usize];

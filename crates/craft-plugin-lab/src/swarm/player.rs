@@ -5,7 +5,7 @@ const HZ: u32 = 48;
 const INTERVAL: u64 = 48;
 const SLOTS: usize = 8;
 
-/// One render lane. Snapshots hold at most eight one-second checkpoints of 2048 particles.
+/// One render lane. Snapshots hold at most 16,384 particles across eight one-second checkpoints.
 #[derive(Default)]
 pub struct Player {
     simulation: Option<Swarm>,
@@ -25,6 +25,9 @@ impl Player {
     fn sample(&mut self, p: Drift) -> Result<(&[Particle], f32), &'static str> {
         if self.simulation.as_ref().is_none_or(|s| s.seed != u64::from(p.seed) || s.count != p.count || s.strength != p.speed || s.drag != p.drag) {
             for snapshot in &mut self.snapshots {
+                if snapshot.capacity() != p.count {
+                    *snapshot = Vec::new();
+                }
                 snapshot.clear();
             }
             self.simulation = Some(Swarm::new(u64::from(p.seed), p.count, HZ, p.speed, p.drag).map_err(|_| "Invalid particle settings.")?);
@@ -47,6 +50,7 @@ impl Player {
             if s.step.is_multiple_of(INTERVAL) {
                 let slot = &mut self.snapshots[(s.step / INTERVAL - 1) as usize];
                 if slot.is_empty() {
+                    slot.try_reserve_exact(p.count).map_err(|_| "Particle checkpoint allocation failed.")?;
                     slot.extend_from_slice(&s.particles);
                 }
             }
@@ -80,7 +84,7 @@ impl Player {
         }
         let height = pixels.len() / width;
         let (particles, dt) = self.sample(settings)?;
-        let radius = (settings.size * scale).clamp(0.6, 24.0);
+        let radius = (settings.size * scale).clamp(0.6, Drift::radius_limit(settings.count));
         let falloff = 1.0 / (radius * radius);
         for particle in particles {
             let axis = |c: usize| origin[c] + (particle.position[c] + dt * particle.velocity[c]).rem_euclid(1.0) * extent[c];

@@ -22,9 +22,18 @@ impl Default for Drift {
 }
 
 impl Drift {
+    pub const LEGACY_LIMIT: usize = 2048;
+    pub const LIMIT: usize = 4096;
+    pub const PARTICLE_SECONDS: usize = Self::LEGACY_LIMIT * 8;
+    pub fn seconds_limit(count: usize) -> f32 {
+        (Self::PARTICLE_SECONDS as f32 / count.max(1) as f32).min(8.0)
+    }
+    pub fn radius_limit(count: usize) -> f32 {
+        ((Self::LEGACY_LIMIT * 24 * 24) as f32 / count.max(1) as f32).sqrt().min(24.0)
+    }
     pub fn validate(self) -> Result<(), &'static str> {
         if self.seed > 65535
-            || !(1..=2048).contains(&self.count)
+            || !(1..=Self::LIMIT).contains(&self.count)
             || !(0.0..=1.0).contains(&self.speed)
             || !(0.0..=20.0).contains(&self.drag)
             || !(0.0..=8.0).contains(&self.seconds)
@@ -32,7 +41,10 @@ impl Drift {
             || !(0.0..=8.0).contains(&self.intensity)
             || !self.color.iter().all(|v| (0.0..=1.0).contains(v))
         {
-            return Err("Use seed 0–65535, 1–2048 particles, unit speed and RGB, drag 0–20, time 0–8 s, size 0–24 px and intensity 0–8.");
+            return Err("Use seed 0–65535, 1–4096 particles, unit speed and RGB, drag 0–20, time 0–8 s, size 0–24 px and intensity 0–8.");
+        }
+        if self.seconds > Self::seconds_limit(self.count) || self.size > Self::radius_limit(self.count) {
+            return Err("Reduce time or radius for this count. Use at most 16,384 particle seconds and 1,179,648 squared radius units in total.");
         }
         Ok(())
     }
