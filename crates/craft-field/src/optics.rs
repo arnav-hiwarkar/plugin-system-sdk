@@ -1,0 +1,365 @@
+//! Ordered linear-light passes. Only typed numbers survive review and native persistence.
+use serde::{Deserialize, Serialize};
+type Pixel = [f32; 4];
+const LIMIT: usize = 4096 * 2304;
+const SIDE: usize = 16384;
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum Pass {
+    Bloom { radius: u8, threshold: f32, knee: f32, gain: f32, tint: [f32; 3] },
+    Outline { threshold: f32, softness: f32, gain: f32, tint: [f32; 3] },
+    Crt { pitch: u8, scan: f32, grille: f32, split: u8 },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Optics {
+    pub version: u8,
+    pub passes: Vec<Pass>,
+}
+
+/// Linear working primaries supplied by the editor. The host owns transfer functions.
+#[derive(Clone, Copy, Debug)]
+pub enum Primaries {
+    Rec709,
+    DisplayP3,
+    Rec2020,
+    AcesCg,
+}
+
+impl Primaries {
+    fn coefficients(self) -> [f32; 3] {
+        match self {
+            Self::Rec709 => [0.2126, 0.7152, 0.0722],
+            Self::DisplayP3 => [0.2289746, 0.6917385, 0.0792869],
+            Self::Rec2020 => [0.2627, 0.6780, 0.0593],
+            Self::AcesCg => [0.2722287, 0.6740818, 0.0536895],
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stack {
+    plan: Optics,
+    contrast: f32,
+    saturation: f32,
+    strength: f32,
+}
+
+impl Optics {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.version != 1 || !(1..=4).contains(&self.passes.len()) {
+            return Err("Use optics v1 with one to four passes.");
+        }
+        for &p in &self.passes {
+            let valid = match p {
+                Pass::Bloom { radius, threshold, knee, gain, tint } => {
+                    (1..=96).contains(&radius)
+                        && (0.0..=16.0).contains(&threshold)
+                        && (0.0..=4.0).contains(&knee)
+                        && (0.0..=8.0).contains(&gain)
+                        && tint.into_iter().all(unit)
+                }
+                Pass::Outline { threshold, softness, gain, tint } => {
+                    (0.0..=16.0).contains(&threshold)
+                        && (0.001..=4.0).contains(&softness)
+                        && (0.0..=8.0).contains(&gain)
+                        && tint.into_iter().all(unit)
+                }
+                Pass::Crt { pitch, scan, grille, split } => (2..=64).contains(&pitch) && unit(scan) && unit(grille) && split <= 32,
+            };
+            if !valid {
+                return Err("Check optical radius, light, threshold, tint and scanline ranges.");
+            }
+        }
+        Ok(())
+    }
+
+    /// Evaluate the field once per pass. Source runs from zero to one in stack order.
+    /// RGB controls light gain, threshold and radius or softness. CRT uses scan, grille and split.
+    pub fn bind(&self, field: Option<&crate::Field>, contrast: f32, saturation: f32, strength: f32) -> Result<Stack, &'static str> {
+        self.validate()?;
+        let mut plan = self.clone();
+        if let Some(f) = field {
+            let n = plan.passes.len();
+            let mut controls = std::array::from_fn::<_, 4, _>(|i| [i as f32 / n.saturating_sub(1).max(1) as f32; 3]);
+            f.prepare(n, 1)?.row(0, &mut controls[..n])?;
+            for (p, [a, b, c]) in plan.passes.iter_mut().zip(controls) {
+                match p {
+                    Pass::Bloom { radius, threshold, gain, .. } => {
+                        *radius = ((*radius as f32 * c).round() as u8).max(1);
+                        *threshold *= b;
+                        *gain *= a;
+                    }
+                    Pass::Outline { threshold, softness, gain, .. } => {
+                        *softness = (*softness * c).max(0.001);
+                        *threshold *= b;
+                        *gain *= a;
+                    }
+                    Pass::Crt { scan, grille, split, .. } => {
+                        *scan *= a;
+                        *grille *= b;
+                        *split = (*split as f32 * c).round() as u8;
+                    }
+                }
+            }
+        }
+        let stack = Stack { plan, contrast, saturation, strength };
+        stack.validate()?;
+        Ok(stack)
+    }
+}
+
+fn unit(v: f32) -> bool {
+    (0.0..=1.0).contains(&v)
+}
+fn luma(p: Pixel, k: [f32; 3]) -> f32 {
+    p[0] * k[0] + p[1] * k[1] + p[2] * k[2]
+}
+fn allocate<T: Copy>(n: usize, v: T) -> Result<Vec<T>, &'static str> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(n).map_err(|_| "Insufficient optical workspace.")?;
+    out.resize(n, v);
+    Ok(out)
+}
+fn check(stop: &impl Fn() -> bool) -> Result<(), &'static str> {
+    if stop() { Err("Optics cancelled.") } else { Ok(()) }
+}
+
+impl Stack {
+    pub fn with_strength(mut self, strength: f32) -> Result<Self, &'static str> {
+        self.strength = strength;
+        self.validate()?;
+        Ok(self)
+    }
+
+    pub fn strength(&self) -> f32 {
+        self.strength
+    }
+
+    pub fn validate(&self) -> Result<(), &'static str> {
+        self.plan.validate()?;
+        if !unit(self.strength) || ![self.contrast, self.saturation].into_iter().all(|v| (0.0..=2.0).contains(&v)) {
+            return Err("Invalid optical mix.");
+        }
+        Ok(())
+    }
+
+    /// Budget a private RGBA plane, a row ring and column sums before reading any pixels.
+    pub fn admit(width: usize, height: usize) -> Result<(), &'static str> {
+        if !(1..=SIDE).contains(&width) || !(1..=SIDE).contains(&height) || width * height > LIMIT {
+            return Err("Optics accepts up to 4096 × 2304 pixels, at most 16384 on a side.");
+        }
+        Ok(())
+    }
+
+    /// Read immutable associated linear pixels. Keep the same working primaries and alpha.
+    /// Returns a complete private plane or an error. Partial rows never reach the caller.
+    pub fn render(
+        &self,
+        width: usize,
+        height: usize,
+        scale: f32,
+        primaries: Primaries,
+        read: impl Fn(usize) -> Pixel,
+        stop: impl Fn() -> bool,
+    ) -> Result<Vec<Pixel>, &'static str> {
+        self.validate()?;
+        Self::admit(width, height)?;
+        if !scale.is_finite() || scale <= 0.0 {
+            return Err("Invalid optical scale.");
+        }
+        check(&stop)?;
+        let k = primaries.coefficients();
+        let mut pixels = Vec::new();
+        pixels.try_reserve_exact(width * height).map_err(|_| "Insufficient optical frame memory.")?;
+        for y in 0..height {
+            check(&stop)?;
+            for x in 0..width {
+                let mut p = read(y * width + x);
+                if !unit(p[3]) || p[..3].iter().any(|v| !(-65504.0..=65504.0).contains(v)) {
+                    return Err("Optics requires finite half-float range RGB and unit alpha.");
+                }
+                if p[3] == 0.0 {
+                    p = [0.0; 4];
+                } else if self.contrast != 1.0 || self.saturation != 1.0 {
+                    let grey = luma(p, k);
+                    let pivot = 0.18 * p[3];
+                    for v in &mut p[..3] {
+                        *v = pivot + self.contrast * ((grey + self.saturation * (*v - grey)) - pivot);
+                    }
+                }
+                pixels.push(p);
+            }
+        }
+        let scaled = |n: u8, lo: usize, hi: usize| ((n as f32 * scale).round() as usize).clamp(lo, hi);
+        for &pass in &self.plan.passes {
+            check(&stop)?;
+            match pass {
+                Pass::Bloom { radius, threshold, knee, gain, tint } => {
+                    bloom(&mut pixels, width, scaled(radius, 1, 96), k, threshold, knee, tint.map(|t| t * gain), &stop)?
+                }
+                Pass::Outline { threshold, softness, gain, tint } => {
+                    outline(&mut pixels, width, k, threshold, softness, tint.map(|t| t * gain), &stop)?
+                }
+                Pass::Crt { pitch, scan, grille, split } => crt(&mut pixels, width, scaled(pitch, 2, 64), scan, grille, scaled(split, 0, 32), &stop)?,
+            }
+        }
+        if self.strength != 1.0 {
+            for (y, row) in pixels.chunks_exact_mut(width).enumerate() {
+                check(&stop)?;
+                for (x, p) in row.iter_mut().enumerate() {
+                    let orig = read(y * width + x);
+                    for c in 0..3 {
+                        p[c] = if self.strength == 0.0 { orig[c] } else { orig[c] + self.strength * (p[c] - orig[c]) };
+                    }
+                }
+            }
+        }
+        check(&stop)?;
+        Ok(pixels)
+    }
+}
+
+fn bloom(
+    pixels: &mut [Pixel],
+    w: usize,
+    r: usize,
+    k: [f32; 3],
+    threshold: f32,
+    knee: f32,
+    tint: [f32; 3],
+    stop: &impl Fn() -> bool,
+) -> Result<(), &'static str> {
+    if tint == [0.0; 3] {
+        return Ok(());
+    }
+    let h = pixels.len() / w;
+    let rows = (2 * r + 1).min(h);
+    let mut ring = allocate(rows * w, [0.0f32; 3])?;
+    let mut light = allocate(w, [0.0f32; 3])?;
+    let mut columns = allocate(w, [0.0f64; 3])?;
+    for step in 0..h + r {
+        check(stop)?;
+        let slot = step % rows * w;
+        if step > 2 * r {
+            let old = (step - 2 * r - 1) % rows * w;
+            for (sum, p) in columns.iter_mut().zip(&ring[old..old + w]) {
+                for i in 0..3 {
+                    sum[i] -= p[i] as f64;
+                }
+            }
+        }
+        if step < h {
+            for (out, &p) in light.iter_mut().zip(&pixels[step * w..][..w]) {
+                let l = luma(p, k);
+                let d = l - threshold * p[3];
+                let soft = knee * p[3];
+                let excess = if soft > 0.0 && d.abs() < soft { (d + soft).powi(2) / (4.0 * soft) } else { d.max(0.0) };
+                let factor = if l > 0.0 { (excess / l).min(1.0) } else { 0.0 };
+                *out = std::array::from_fn(|i| p[i].max(0.0) * factor);
+            }
+            let mut sum = [0.0f64; 3];
+            for j in 0..w + r {
+                for c in 0..3 {
+                    if j > 2 * r {
+                        sum[c] -= light[j - 2 * r - 1][c] as f64;
+                    }
+                    if j < w {
+                        sum[c] += light[j][c] as f64;
+                    }
+                }
+                if j >= r {
+                    let x = j - r;
+                    let n = ((j + 1).min(w) - x.saturating_sub(r)) as f64;
+                    let v = sum.map(|s| (s / n) as f32);
+                    ring[slot + x] = v;
+                    for c in 0..3 {
+                        columns[x][c] += v[c] as f64;
+                    }
+                }
+            }
+        }
+        if step >= r {
+            let y = step - r;
+            let n = ((step + 1).min(h) - y.saturating_sub(r)) as f32;
+            for (p, sum) in pixels[y * w..][..w].iter_mut().zip(&columns) {
+                let gain = p[3] / n;
+                for i in 0..3 {
+                    p[i] += (sum[i].max(0.0) as f32) * gain * tint[i];
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn outline(
+    pixels: &mut [Pixel],
+    w: usize,
+    k: [f32; 3],
+    threshold: f32,
+    softness: f32,
+    tint: [f32; 3],
+    stop: &impl Fn() -> bool,
+) -> Result<(), &'static str> {
+    if tint == [0.0; 3] {
+        return Ok(());
+    }
+    let h = pixels.len() / w;
+    let mut ring = allocate(3 * w, 0.0f32)?;
+    for j in 0..=h {
+        check(stop)?;
+        if j < h {
+            for (dest, p) in ring[j % 3 * w..][..w].iter_mut().zip(&pixels[j * w..][..w]) {
+                *dest = luma(*p, k);
+            }
+        }
+        if j == 0 {
+            continue;
+        }
+        let y = j - 1;
+        let top = y.saturating_sub(1) % 3 * w;
+        let mid = y % 3 * w;
+        let bot = j.min(h - 1) % 3 * w;
+        for (x, p) in pixels[y * w..][..w].iter_mut().enumerate() {
+            let l = x.saturating_sub(1);
+            let r = (x + 1).min(w - 1);
+            let across = |i: usize| ring[i + r] - ring[i + l];
+            let down = |i: usize| ring[bot + i] - ring[top + i];
+            let dx = across(top) + 2.0 * across(mid) + across(bot);
+            let dy = down(l) + 2.0 * down(x) + down(r);
+            let edge = (((dx * dx + dy * dy).sqrt() * 0.25 - threshold) / softness).clamp(0.0, 1.0);
+            let amount = edge * edge * (3.0 - 2.0 * edge) * p[3];
+            for c in 0..3 {
+                p[c] += amount * tint[c];
+            }
+        }
+    }
+    Ok(())
+}
+
+fn crt(pixels: &mut [Pixel], w: usize, pitch: usize, scan: f32, grille: f32, split: usize, stop: &impl Fn() -> bool) -> Result<(), &'static str> {
+    let mut src = allocate(if split > 0 { w } else { 0 }, [0.0; 4])?;
+    for (y, row) in pixels.chunks_exact_mut(w).enumerate() {
+        check(stop)?;
+        if split > 0 {
+            src.copy_from_slice(row);
+        }
+        let wave = std::f32::consts::TAU * (y % pitch) as f32 / pitch as f32;
+        let gain = 1.0 - scan * (0.5 - 0.5 * wave.cos());
+        for (x, p) in row.iter_mut().enumerate() {
+            if split > 0 {
+                for (c, i) in [(0, x.saturating_sub(split)), (2, (x + split).min(w - 1))] {
+                    p[c] = src[i][c] * p[3].min(src[i][3]) / src[i][3].max(1e-8);
+                }
+            }
+            for c in 0..3 {
+                p[c] *= if x % 3 == c { gain } else { gain * (1.0 - grille) };
+            }
+        }
+    }
+    Ok(())
+}
