@@ -43,7 +43,7 @@ pub fn propose<'a>(left: &[i16], right: &[i16], master: &'a [i16]) -> Result<Pro
 
 /// Up to one second of 48 kHz mono or stereo, reduced to window energies before the next camera is read.
 /// A mono source passes the same slice twice. No decoded audio is retained.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub struct Levels {
     values: [i64; 10],
     len: usize,
@@ -70,6 +70,82 @@ impl Levels {
             *total = sum;
         }
         Ok(out)
+    }
+}
+
+fn rms(e: i64) -> f32 {
+    ((e as f64 / WINDOW as f64).sqrt() / 32768.0) as f32
+}
+
+/// Two microphone energies per 100 ms. At most 600 one-second blocks, with no retained PCM.
+pub struct Tracks {
+    windows: usize,
+    seen: usize,
+    blocks: Vec<[Levels; 2]>,
+}
+
+impl Tracks {
+    pub fn new(samples: usize) -> Result<Self, &'static str> {
+        if !(WINDOW * 5..=WINDOW * 6000).contains(&samples) || !samples.is_multiple_of(WINDOW) {
+            return Err("Measure from 0.5 to 600 seconds in whole 100 ms windows.");
+        }
+        let windows = samples / WINDOW;
+        Ok(Self { windows, seen: 0, blocks: Vec::with_capacity(windows.div_ceil(10)) })
+    }
+
+    /// Append one second or the exact remaining tail, without retaining a reference to media.
+    pub fn append(&mut self, pair: [Levels; 2]) -> Result<(), &'static str> {
+        let expected = (self.windows - self.seen).min(10);
+        if expected == 0 || pair.iter().any(|p| p.len != expected) {
+            return Err("Supply synchronized one-second microphone blocks and one final remainder.");
+        }
+        self.blocks.push(pair);
+        self.seen += expected;
+        Ok(())
+    }
+
+    /// Interleaved signed 16-bit little-endian stereo with one 48 kHz microphone per channel.
+    pub fn append_pcm16(&mut self, data: &[u8]) -> Result<(), &'static str> {
+        let windows = (self.windows - self.seen).min(10);
+        if windows == 0 || data.len() != windows * WINDOW * 4 {
+            return Err("Expected one complete pair of microphone blocks.");
+        }
+        let mut pair = [Levels { len: windows, ..Levels::default() }; 2];
+        for (i, window) in data.chunks_exact(WINDOW * 4).enumerate() {
+            for &[a, b, c, d] in window.as_chunks::<4>().0 {
+                pair[0].values[i] += i64::from(i16::from_le_bytes([a, b])).pow(2);
+                pair[1].values[i] += i64::from(i16::from_le_bytes([c, d])).pow(2);
+            }
+        }
+        self.append(pair)
+    }
+
+    /// Unweighted RMS for the two preview lanes. Use the measured energies for all detector decisions.
+    pub fn levels(&self) -> impl Iterator<Item = [f32; 2]> + '_ {
+        self.blocks.iter().flat_map(|[a, b]| (0..a.len).map(move |i| [rms(a.values[i]), rms(b.values[i])]))
+    }
+
+    pub fn detect(
+        &self,
+        hold: usize,
+        confirm: usize,
+        margin_db: f32,
+        field: Option<&craft_field::Field>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Vec<Cut>, &'static str> {
+        if self.seen != self.windows {
+            return Err("Measure both microphones through the last window first.");
+        }
+        let mut detector = Detector::configured(self.windows * WINDOW, hold, confirm, margin_db)
+            .map_err(|_| "Check the margin and confirmation time. The minimum shot must fit the overlap.")?;
+        let mut weights = field.map(Weights::prepare).transpose()?;
+        for &block in &self.blocks {
+            if cancelled() {
+                return Err("Analysis cancelled.");
+            }
+            detector.push_weighted(block, weights.as_mut()).map_err(|_| "Cannot apply this rule to the microphone levels.")?;
+        }
+        detector.finish().map_err(|_| "Analysis ended before the final window.")
     }
 }
 
@@ -151,7 +227,6 @@ impl Detector {
             return Err(Refusal::Duration);
         }
         if let Some(weights) = weights {
-            let rms = |e: i64| ((e as f64 / WINDOW as f64).sqrt() / 32768.0) as f32;
             let mut row = [[0.0; 3]; 10];
             for (i, p) in row.iter_mut().take(left.len).enumerate() {
                 *p = [rms(left.values[i]), rms(right.values[i]), (self.seen + i) as f32 / (self.windows - 1) as f32];
