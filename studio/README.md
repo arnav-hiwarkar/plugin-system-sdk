@@ -185,7 +185,7 @@ Open **Portrait → Portal** to reveal a striped reference inside a soft oval. U
 
 ## Optional GPU samples
 
-The separate Studio feature `gpu-preview` enables **Try GPU for this sample** on Portrait. It starts off. Try Prism or Portal at detail and tone 1, then paint part of the image. Relief and displacement also use this path when admitted. The caption names the backend. Unsupported fields, a busy device, adapter failure or refused readback use the original CPU path.
+The separate Studio feature `gpu-preview` enables **Try GPU for this sample** on Portrait and Grade. It starts off. Try Prism or Portal at detail and tone 1, then paint part of the image. Relief and displacement also use this path when admitted. The caption names the backend. Unsupported fields, a busy device, adapter failure or refused readback use the original CPU path.
 
 The worker dispatches an 8 × 8 compute grid against private RGBA8 inputs. It reuses the last pipeline when only control values or dimensions change. Input, output and readback buffers belong to one preview. A cancelled preview never replaces the active one. Submitted GPU work can still finish. The two-second queue wait excludes adapter setup, compilation and driver cleanup. Numeric agreement and performance have not been measured. PhotoCraft can opt into the same adapter with its separate plugin-gpu feature. Apply keeps the exact preview result.
 
@@ -202,3 +202,11 @@ In **Dialogue → Minutes** adjust **Include marker defaults** and hover the act
 ## Repeat a fragment
 
 Select a block and open Fragments. Choose an example or a local fragment file. Set Passes from 1 to 8 and choose the input that receives the previous result. The block count includes the repeated math and a single copy of each shared parameter. Try Contour with Prism's luma and three passes. You can inspect every expanded expression before keeping it.
+
+## Learn colors and arrange controls
+
+Choose **Learn colors…** to start with the Marigold sample groups. Edit swatches or choose a probe and add it to Include or Exclude. Change the cluster count to split distinct shades. The signed distance margin updates with the probe. Save the swatches separately before leaving the page if you want to retrain. **Create editable draft** builds a normal Grade or Portrait program with threshold, softness, tint, amount and a mask switch. The host evaluates the fitted centers as ordinary bounded math. Tiny boundaries may soften on Grade's 17³ lattice. See the [local inference limits](../docs/plugin-author-path.md#fit-a-local-color-key).
+
+Expand **Control layout**, select a scalar, enter an optional heading or short hint, then **Save layout**. Continuous sliders above zero can use logarithmic editing. The numerical units stay the same. Layout keys are exact labels. After renaming a control, review its presentation. The editor retains styles for unchanged labels.
+
+Try **Portrait → Trio** and choose a target and two matching reference images. Drag Left and Right independently, then adjust overlap. **Formation → Crown** and **Drift → Squall** demonstrate the expanded scene budgets. Author preview uses sample data. Placement and edit permissions belong to the editor at import.
