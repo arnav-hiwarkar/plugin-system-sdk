@@ -15,7 +15,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | compact <source.json> --id <new-id> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve] | fork <package> --id <new-id> | pack <recipe.json> [--revision] [--for <effectcraft|filmcraft|photocraft>] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | compact <source.json> --id <new-id> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
 
 fn main() -> ExitCode {
     match run() {
@@ -69,17 +69,31 @@ fn run() -> Result<()> {
             let recipe = Recipe::new(id, [1, 0, 0], entry.defaults())?;
             write_recipe(id, &serde_json::to_vec_pretty(&recipe)?)
         }
-        ["pack", path] | ["pack", path, "--revision"] => {
+        ["pack", path] | ["pack", path, "--revision"] | ["pack", path, "--for", _] | ["pack", path, "--revision", "--for", _] => {
             let recipe = Recipe::from_source(&bounded(Path::new(path), MAX_PACKAGE_BYTES)?)?;
             let bytes = recipe.pack()?;
-            let status = Review::default().import(&bytes)?;
-            let file = if args.len() == 3 {
+            let mut review = Review::default();
+            let status = review.import(&bytes)?;
+            let offer = review.offer_with(recipe.settings.operation(), craft_plugin_review::Capabilities::ALL)?;
+            let destinations = offer.destinations();
+            let revision = args.get(2) == Some(&"--revision");
+            if let ["pack", _, "--for", target] | ["pack", _, "--revision", "--for", target] = args.as_slice() {
+                let destination = destinations.iter().find(|d| d.editor.eq_ignore_ascii_case(target)).ok_or_else(|| {
+                    let editors = destinations.iter().map(|d| d.editor).collect::<Vec<_>>().join(" or ");
+                    format!("{} needs {editors}. Choose a supported editor.", recipe.settings.operation().name())
+                })?;
+                if let Err(e) = &destination.compatible {
+                    return Err(format!("{} cannot import this package. {e}", destination.editor).into());
+                }
+            }
+            let file = if revision {
                 Path::new(path).with_file_name(format!("{}-{}.craftplugin", status.id, &status.digest[..12]))
             } else {
                 Path::new(path).with_extension("craftplugin")
             };
             publish(&file, &bytes, false)?;
-            line(&format!("{} · {} · digest {} · Off", display(&file)?, status.id, status.digest))
+            line(&format!("{} · {} · digest {} · Off", display(&file)?, status.id, status.digest))?;
+            describe_destinations(&destinations)
         }
         ["transition", path, "--from", from, "--to", to, mode, "--id", id] => {
             let mode = match *mode {
@@ -261,6 +275,16 @@ fn reference(name: &str) -> Result<()> {
     line(&format!("{file} · {} · digest {} · Off", status.id, status.digest))
 }
 
+fn describe_destinations(destinations: &[craft_plugin_review::Destination]) -> Result<()> {
+    for d in destinations {
+        match &d.compatible {
+            Ok(()) => line(&format!("{} · {} · {}", d.editor, d.menu, d.selection))?,
+            Err(e) => line(&format!("{} · Unsupported package. {e}", d.editor))?,
+        }
+    }
+    Ok(())
+}
+
 fn inspect(path: &Path) -> Result<()> {
     if !path.try_exists()? {
         return Err("Artifact is missing. Check the printed path and inspect the existing file.".into());
@@ -290,7 +314,7 @@ fn inspect(path: &Path) -> Result<()> {
             let [r, g, b] = color.default;
             write!(controls, "\n  {} = RGB({r}, {g}, {b})", color.label)?;
         }
-        return line(&format!(
+        line(&format!(
             "OFF — {} · {}\nID {} · version {major}.{minor}.{patch} · digest {}\nSchema {} · no guest code or extra grants\n{}\n{:?}\nRequires {:?}{controls}",
             entry.host(),
             entry.name(),
@@ -300,7 +324,8 @@ fn inspect(path: &Path) -> Result<()> {
             offer.permission,
             offer.settings,
             offer.required
-        ));
+        ))?;
+        return describe_destinations(&offer.destinations());
     }
     let p = Package::read(&bytes, SDK).map_err(|_| invalid)?;
     let [major, minor, patch] = p.version();

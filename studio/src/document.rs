@@ -5,6 +5,7 @@ use std::path::Path;
 
 pub struct Artifact {
     pub status: Status,
+    pub destinations: Vec<craft_plugin_review::Destination>,
     pub controls: Vec<Control>,
     pub colors: Vec<craft_plugin_review::ColorControl>,
     pub brushes: Vec<String>,
@@ -33,6 +34,7 @@ impl Artifact {
             package,
             status,
             inputs: offer.field,
+            destinations: offer.destinations(),
             field: offer.field_summary().map(str::to_owned),
             controls: offer.controls,
             colors: offer.colors,

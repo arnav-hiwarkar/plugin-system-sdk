@@ -253,6 +253,11 @@ impl Studio {
             if ui.add_enabled(self.artifact.is_ok(), egui::Button::new("Save source…")).clicked() {
                 self.save(true);
             }
+            if let Ok(artifact) = &self.artifact
+                && artifact.destinations.iter().all(|d| d.compatible.is_err())
+            {
+                ui.colored_label(ui.visuals().warn_fg_color, "No compatible editor. See Review for details.");
+            }
             if ui.add_enabled(self.artifact.is_ok(), egui::Button::new("Export .craftplugin…")).clicked() {
                 self.save(false);
             }
@@ -514,6 +519,17 @@ impl Studio {
         } else {
             ui.strong("Review · Off");
             ui.label(artifact.permission);
+            for target in &artifact.destinations {
+                match &target.compatible {
+                    Ok(()) => {
+                        ui.label(format!("{} · {}", target.editor, target.menu));
+                        ui.weak(target.selection);
+                    }
+                    Err(e) => {
+                        ui.colored_label(ui.visuals().warn_fg_color, format!("{} cannot import this package. {e}", target.editor));
+                    }
+                }
+            }
             ui.small(format!("SHA-256  {}", artifact.status.digest));
         }
         if self.editing() {

@@ -9,6 +9,8 @@ and open the resulting `craft-plugin-studio` executable.
 
 Use **Templates…** to start with a shipped example. Choose **Grade → Copper** for selective color, **Portrait → Newsprint** for an adjustable screen or **Formation → Scatter** for a seeded 3D pattern. Hover over a template to see what it changes. Choose your own ID before exporting.
 
+Check **Review · Off** for each editor's picker, selection requirements and any unsupported capabilities. A warning still allows export for reuse in another draft. For a target-specific export gate see [Check the destination](../docs/plugin-author-path.md#check-the-destination-before-export). The editor verifies the actual layer or clip when you import.
+
 ## Combine two programs
 
 Open **Templates… → Grade → Harbor**. In **Edit blocks → Reuse program… → Blend outputs** choose **Portrait · Prism**. The new **Program blend** slider chooses the balance between the two branches. Keep the program, then move the slider under defaults. The source for [Estuary](../examples/recipes/Estuary.json) shows the resulting connections.

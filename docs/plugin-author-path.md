@@ -16,7 +16,7 @@ After the CLI build, try a starter in an empty directory.
 
 ```text
 craft-ext new portrait --id studio.example.print --controls
-craft-ext pack studio.example.print.json --revision
+craft-ext pack studio.example.print.json --revision --for photocraft
 ```
 
 Choose the printed file in PhotoCraft. Try Shadow lift and Split tone, then Preview.
@@ -34,6 +34,14 @@ Use `craft-ext guide` to read this page from the terminal.
 | `portrait` | [Prism](../examples/recipes/Prism.json) | Shadow lift and split tone mix ink and paper colors |
 | `beacon` | [Pendulum](../examples/recipes/Pendulum.json) | Swings and swing size drive the animated path |
 | `dialogue` | [Crosstalk](../examples/recipes/Crosstalk.json) | Minimum RMS gap and starting microphone weight affect cut suggestions. Adjust before Enable |
+
+### Check the destination before export
+
+Studio's **Review · Off** section, `craft-ext pack` and `craft-ext inspect` list each applicable editor with its picker and selection requirements. For example, a Grade lists three editors. A Dialogue program with RGB pickers shows a warning because the microphone form supports numeric controls only. Replace each picker with a fixed vector or a group of sliders. For a Beacon pack that needs pressure, choose **Bake all presets** in Studio and review the stroke again.
+
+To require a specific editor, add `--for effectcraft`, `--for filmcraft` or `--for photocraft` after any `--revision` flag. The CLI stops before writing if that editor cannot accept the operation or its required capabilities. The flag leaves package bytes and portability unchanged. Untargeted export permits sharing a package as a source of reusable parts.
+
+In the SDK, `recipe.destinations()?` returns each candidate's `editor`, `menu`, `selection` and `compatible` result. Editors select the same versioned profile through `Review::offer_for`. They still check the current target, project and media locally. Compatibility grants no access. Enable is a separate user action for each import.
 
 ### Reuse another program
 
