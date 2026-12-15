@@ -25,7 +25,7 @@ macro_rules! plugin {
     };
 }
 
-/// Recipe API 1.22. Author programs can construct a package offline. No author code runs in the editor.
+/// Recipe API 1.23. Author programs can construct a package offline. No author code runs in the editor.
 ///
 /// ```
 /// use craft_plugin::author::{Field, Node, Recipe, Settings};
@@ -47,7 +47,7 @@ pub mod author {
         read_cube,
         recipe::{
             API, Appearance, BrushSpec, CameraFrame, ComputePlan, Drift, Field, FieldInfo, Formation, FrameSignals, Grade, Instance, Lut, Node,
-            PackFile, RasterRow, Recipe, SCHEMA_ID, Solid, Timeline,
+            PackFile, RasterRow, Recipe, SCHEMA_ID, Solid, Timeline, ToolDefaults,
         },
         reference::Reference,
     };

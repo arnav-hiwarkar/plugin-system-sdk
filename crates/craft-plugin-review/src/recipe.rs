@@ -5,7 +5,7 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 22];
+pub const API: [u16; 2] = [1, 23];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
     Appearance, CameraFrame, ComputePlan, Field, FieldInfo, FrameSignals, Node, RasterRow, Timeline,
@@ -13,6 +13,47 @@ pub use craft_field::{
     formation::{Formation, Instance, Solid},
     grade::{Grade, Lut},
 };
+
+/// Optional starting values for host tools. No camera, media, object identifier or authorization is stored.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum ToolDefaults {
+    Rig { distance_zoom: f32, follow: bool, face: bool, group: bool, segments: u16 },
+    Regions { floor_db: f32, overlap_db: f32, min_windows: usize },
+}
+
+impl ToolDefaults {
+    pub fn validate(self, settings: Settings) -> Result<(), &'static str> {
+        match (self, settings) {
+            (Self::Rig { distance_zoom, segments, .. }, Settings::Formation(_)) => {
+                if !(0.1..=20.0).contains(&distance_zoom) || !(8..=64).contains(&segments) {
+                    return Err("Use a distance from 0.1 to 20 times zoom and 8–64 segments.");
+                }
+            }
+            (Self::Regions { floor_db, overlap_db, min_windows }, Settings::Dialogue { .. }) => {
+                if !(-90.0..=-6.0).contains(&floor_db) || !(0.0..=24.0).contains(&overlap_db) || !(1..=100).contains(&min_windows) {
+                    return Err("Use a floor from -90 to -6 dBFS, 0–24 dB overlap and 1–100 windows.");
+                }
+            }
+            _ => return Err("Use Rig with Formation or Regions with Dialogue."),
+        }
+        Ok(())
+    }
+
+    pub fn description(self) -> String {
+        match self {
+            Self::Rig { distance_zoom, follow, face, group, segments } => {
+                let placement = if follow { "follow" } else { "fixed" };
+                let angle = if face { "camera angles" } else { "world angles" };
+                let parent = if group { "grouped" } else { "separate" };
+                format!("Solids {parent}, {segments} segments · if camera enabled, {distance_zoom}× zoom, {placement}, {angle}")
+            }
+            Self::Regions { floor_db, overlap_db, min_windows } => {
+                format!("Optional markers · floor {floor_db} dBFS, overlap {overlap_db} dB, minimum {} ms", min_windows.saturating_mul(100))
+            }
+        }
+    }
+}
 
 /// A declaration can be edited in JSON or built from the typed SDK. Only validated bytes cross into review.
 #[derive(Debug, Serialize, Deserialize)]
@@ -35,6 +76,8 @@ pub struct Recipe {
     pub lut: Option<Lut>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variations: Vec<crate::Variation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<ToolDefaults>,
 }
 
 impl Recipe {
@@ -52,6 +95,7 @@ impl Recipe {
             colors: Vec::new(),
             lut: None,
             variations: Vec::new(),
+            tool: None,
         };
         recipe.validate()?;
         Ok(recipe)
@@ -91,6 +135,12 @@ impl Recipe {
         let [major, minor] = self.api;
         if major != API[0] || minor > API[1] {
             return Err(format!("Recipe requires API {major}.{minor}. This kit supports {}.{}.", API[0], API[1]));
+        }
+        if let Some(tool) = self.tool {
+            if minor < 23 {
+                return Err("Native tool defaults require recipe API 1.23.".into());
+            }
+            tool.validate(self.settings)?;
         }
         if self.lut.is_some() && (minor < 12 || !matches!(self.settings, Settings::Grade { .. })) {
             return Err("Embedded 3D tables require a Grade recipe using API 1.12 or later.".into());

@@ -110,6 +110,7 @@ pub struct Capabilities {
     pub variations: bool,
     pub sliders: bool,
     pub discrete: bool,
+    pub tool_defaults: bool,
     pub colors: bool,
     pub lut: bool,
     pub mask_paint: bool,
@@ -132,6 +133,7 @@ impl Capabilities {
         variations: true,
         sliders: true,
         discrete: true,
+        tool_defaults: true,
         colors: true,
         lut: true,
         mask_paint: true,
@@ -160,6 +162,7 @@ impl Capabilities {
             object_time: field.is_some_and(craft_field::Field::uses_time),
             lut: recipe.is_some_and(|r| r.lut.is_some()),
             colors: recipe.is_some_and(|r| !r.colors.is_empty()),
+            tool_defaults: recipe.is_some_and(|r| r.tool.is_some()),
             discrete: recipe.is_some_and(|r| r.sliders.iter().any(|s| !s.kind.is_continuous())),
             sliders: recipe.is_some_and(|r| !r.sliders.is_empty()),
             mask_paint: repair || recipe.is_some_and(|r| r.brushes.is_some()),
@@ -206,6 +209,9 @@ impl Capabilities {
         if required.outputs && !self.outputs {
             return Err("This adapter cannot apply multiple field outputs.".into());
         }
+        if required.tool_defaults && !self.tool_defaults {
+            return Err("This adapter cannot use the requested native tool defaults.".into());
+        }
         if required.discrete && !self.discrete {
             return Err("This editor cannot display discrete controls.".into());
         }
@@ -233,6 +239,7 @@ impl Capabilities {
 pub struct Offer {
     pub status: Status,
     pub permission: &'static str,
+    pub tool: Option<crate::recipe::ToolDefaults>,
     pub required: Capabilities,
     pub field: Option<crate::recipe::FieldInfo>,
     summary: Option<String>,
@@ -405,17 +412,25 @@ impl Review {
             }
             _ => wanted.permission(),
         };
-        let (controls, colors, field, variations) = match &import.package {
+        let (controls, colors, field, variations, tool) = match &import.package {
             crate::ReviewedPackage::Recipe { recipe, .. } => {
                 let controls = recipe.controls()?;
                 let colors = recipe.colors()?;
                 let variations = recipe.resolve_variations(&controls, &colors)?;
-                (controls, colors, recipe.field.as_ref().map(craft_field::Field::info).transpose()?, variations)
+                (controls, colors, recipe.field.as_ref().map(craft_field::Field::info).transpose()?, variations, recipe.tool)
             }
-            _ => (Vec::new(), Vec::new(), None, Vec::new()),
+            _ => (Vec::new(), Vec::new(), None, Vec::new(), None),
         };
-        let summary = field.map(|info| Offer::describe(settings, info, required));
+        let mut summary = field.map(|info| Offer::describe(settings, info, required));
+        if let Some(tool) = tool {
+            let text = tool.description();
+            summary = Some(match summary {
+                Some(field) => format!("{field} · {text}"),
+                None => text,
+            });
+        }
         Ok(Offer {
+            tool,
             field,
             summary,
             variations,
@@ -436,6 +451,7 @@ impl Review {
             || current.field != offer.field
             || current.required != offer.required
             || current.status != offer.status
+            || current.tool != offer.tool
             || current.settings != offer.settings
             || current.controls != offer.controls
             || current.variations != offer.variations

@@ -44,6 +44,7 @@ impl Template {
         Beacon "Lustre" "Sweep an icy light into a warm ember along a diagonal path.",
         Drift "Fireflies" "Pulse a swarm of moving lights.",
         Formation "Helix" "Arrange editable solids along a helix.",
+        Formation "Carousel" "Group orbiting cylinders and offer camera follow at a selected distance.",
         Formation "Ribbon" "Blend a cubic bridge with the path of a swinging light.",
         Formation "Bridge" "Place a line of cubes along an editable 3D curve.",
         Formation "Festival" "Arrange colored bands of spheres along an arch.",
@@ -55,6 +56,7 @@ impl Template {
         Formation "Blossom" "Unfold a ring of cones in staggered order.",
         Dialogue "Crosstalk" "Suppress camera switches while voices overlap.",
         Dialogue "Chair" "Pick microphone priority and decide whether to hold during overlap.",
+        Dialogue "Minutes" "Review microphone activity above a meeting-room floor in intervals of at least 600 ms.",
         Dialogue "Interview" "Favor the starting microphone and protect the opening and closing.",
         Dialogue "Roundtable" "Hold each camera longer before switching.",
         Dialogue "Panel" "Choose microphone priorities or reduce cuts in a noisy room.",
@@ -164,6 +166,7 @@ impl Template {
             (required.reference, "reference layer compositing"),
             (required.uv, "canvas uv"),
             (required.neighbors, "neighbors temporal"),
+            (required.tool_defaults, "native tool defaults"),
             (required.discrete, "discrete controls"),
             (required.object_time, "animated motion"),
         ] {

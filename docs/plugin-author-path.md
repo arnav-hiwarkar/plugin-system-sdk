@@ -498,7 +498,14 @@ A native adapter can supply a validated `CameraFrame` after consent. Its basis i
 
 For paired microphone measurements, `Tracks::regions(-48.0, 6.0, 3, cancelled)` classifies each 100 ms window by RMS. Both microphones must clear the floor and be within the specified dB difference for Both. Short runs are omitted. Each surviving interval has half-open 48 kHz sample offsets and a peak window RMS in dBFS. These are sound levels, not speaker identities. Applications must review and convert proposals to their timeline before committing.
 
-## API 1.22
+## Native tool defaults in API 1.23
+
+The optional `tool` object travels with a recipe and appears in review. The Rust SDK exposes `ToolDefaults`. Omit this field for the editor's standard initial values. An incompatible tool or unsupported adapter is refused before Enable. No target choice or authorization is serialized.
+
+- Formation accepts `"tool": {"Rig":{"distance_zoom":1.35,"follow":true,"face":true,"group":true,"segments":32}}`. Distance is 0.1–20 times focal length, subject to native distance limits. Round solids use 8–64 segments. Camera distance, follow and rotation apply only when the user explicitly chooses camera placement. Try Carousel on an Advanced 3D composition.
+- Dialogue accepts `"tool": {"Regions":{"floor_db":-39.0,"overlap_db":4.5,"min_windows":6}}`. Use −90 to −6 dBFS, 0–24 dB between microphones and 1–100 windows of 100 ms. Try Minutes in Studio with a paired WAV and hover the activity strip. In FilmCraft the user chooses whether to review regions and add sequence markers. These controls leave the picture cut rule alone.
+
+## API 1.23
 
 The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. API 1.12 adds an optional embedded 3D table to Grade. API 1.13 adds vector fields v3. API 1.14 adds separate path, tint and shape outputs. API 1.15 extends Pulse with native color tracks. API 1.16 adds selected raster inputs to Portrait. API 1.17 adds named variations. API 1.18 adds selected offset samples. API 1.19 adds Pulse frame measurements. API 1.20 adds Formation time. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested

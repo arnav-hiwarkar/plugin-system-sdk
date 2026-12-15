@@ -42,12 +42,14 @@ pub struct Draft {
     pub variations: Vec<crate::Variation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<crate::recipe::ToolDefaults>,
 }
 
 impl From<Recipe> for Draft {
     fn from(recipe: Recipe) -> Self {
-        let Recipe { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations } = recipe;
-        Self { schema, id: id.as_str().into(), version, api, settings, field, brushes, sliders, colors, lut, variations, program: None }
+        let Recipe { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, tool } = recipe;
+        Self { schema, id: id.as_str().into(), version, api, settings, field, brushes, sliders, colors, lut, variations, tool, program: None }
     }
 }
 
@@ -74,9 +76,9 @@ impl Draft {
     }
 
     fn lower(self) -> Result<Recipe, String> {
-        let Self { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, program } = self;
+        let Self { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, tool, program } = self;
         let id = ExtensionId::new(&id).map_err(|e| e.to_string())?;
-        let recipe = Recipe { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations };
+        let recipe = Recipe { schema, id, version, api, settings, field, brushes, sliders, colors, lut, variations, tool };
         if let Some(lines) = program {
             return recipe.with_program(&lines);
         }
@@ -180,7 +182,7 @@ impl Recipe {
         let settings = imported.settings().ok_or("Choose a reference or recipe package.")?;
         let mut copy = Self::new(id, [1, 0, 0], settings)?;
         if let ReviewedPackage::Recipe { recipe, .. } = imported {
-            let Self { id, field, brushes, sliders, colors, lut, variations, .. } = *recipe;
+            let Self { id, field, brushes, sliders, colors, lut, variations, tool, .. } = *recipe;
             if copy.id == id {
                 return Err("Give the copy a different package ID.".into());
             }
@@ -190,6 +192,7 @@ impl Recipe {
             copy.colors = colors;
             copy.lut = lut;
             copy.variations = variations;
+            copy.tool = tool;
         }
         copy.validate()?;
         Ok(copy)

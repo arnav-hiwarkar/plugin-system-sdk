@@ -8,12 +8,14 @@ pub enum Adapter {
     EffectLayerV1,
     EffectLayerV2,
     EffectLayerV3,
+    EffectLayerV4,
     FilmClipV1,
     FilmClipV2,
     FilmClipV3,
     FilmClipV4,
     FilmDialogueV1,
     FilmDialogueV2,
+    FilmDialogueV3,
     PhotoSelectionV1,
     PhotoSelectionV2,
     PhotoSelectionV3,
@@ -32,9 +34,9 @@ impl Adapter {
     fn surface(self) -> Surface {
         use Adapter::*;
         match self {
-            EffectLayerV1 | EffectLayerV2 | EffectLayerV3 => Surface::Layer,
+            EffectLayerV1 | EffectLayerV2 | EffectLayerV3 | EffectLayerV4 => Surface::Layer,
             FilmClipV1 | FilmClipV2 | FilmClipV3 | FilmClipV4 => Surface::Clip,
-            FilmDialogueV1 | FilmDialogueV2 => Surface::DialoguePicker,
+            FilmDialogueV1 | FilmDialogueV2 | FilmDialogueV3 => Surface::DialoguePicker,
             PhotoSelectionV1 | PhotoSelectionV2 | PhotoSelectionV3 | PhotoSelectionV4 => Surface::Selection,
         }
     }
@@ -60,17 +62,21 @@ impl Adapter {
             field_v3: true,
             variations: true,
             sliders: true,
-            discrete: matches!(self, EffectLayerV3 | FilmClipV3 | FilmClipV4 | FilmDialogueV2 | PhotoSelectionV3 | PhotoSelectionV4),
+            discrete: matches!(
+                self,
+                EffectLayerV3 | EffectLayerV4 | FilmClipV3 | FilmClipV4 | FilmDialogueV2 | FilmDialogueV3 | PhotoSelectionV3 | PhotoSelectionV4
+            ),
             colors: photo || layer || clip,
             lut: photo || layer || clip,
             outputs: layer || clip,
+            tool_defaults: matches!(self, EffectLayerV4 | FilmDialogueV3),
             raster: photo,
             reference: self == PhotoSelectionV4,
             uv: self == PhotoSelectionV4,
             neighbors: self == FilmClipV4,
             offset_samples: matches!(self, PhotoSelectionV2 | PhotoSelectionV3 | PhotoSelectionV4),
             frame_signals: matches!(self, FilmClipV2 | FilmClipV3 | FilmClipV4),
-            object_time: matches!(self, EffectLayerV2 | EffectLayerV3),
+            object_time: matches!(self, EffectLayerV2 | EffectLayerV3 | EffectLayerV4),
             mask_paint: photo || layer,
             pressure: photo,
         }
@@ -101,7 +107,7 @@ impl Offer {
         use Adapter::*;
         use Reference::*;
         let op = self.settings.operation();
-        [EffectLayerV3, FilmClipV4, FilmDialogueV2, PhotoSelectionV4]
+        [EffectLayerV4, FilmClipV4, FilmDialogueV3, PhotoSelectionV4]
             .into_iter()
             .filter(|adapter| adapter.operations().contains(&op))
             .map(|adapter| {
