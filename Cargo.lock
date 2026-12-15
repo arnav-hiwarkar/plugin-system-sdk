@@ -80,6 +80,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-plugin"
+version = "0.1.0"
+dependencies = [
+ "craft-plugin-derive",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
+name = "craft-plugin-derive"
+version = "0.1.0"
+dependencies = [
+ "quote",
+ "syn",
+]
+
+[[package]]
 name = "crc32fast"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
