@@ -1,0 +1,150 @@
+use craft_plugin_review::{
+    Draft, Settings,
+    recipe::{
+        API, Formation, Simulation,
+        optics::{Optics, Pass},
+    },
+};
+use eframe::egui::{self, Ui};
+
+pub const GUIDE: &str = "Source is pass order from 0 to 1 (0 for a single pass). RGB multiplies gain, threshold and radius or softness. CRT uses scan, grille and split. Removing the final pass restores ordinary RGB grading.";
+
+pub fn edit(ui: &mut Ui, draft: &mut Draft, timed: bool) -> bool {
+    let changed = match &draft.settings {
+        Settings::Grade { .. } if draft.lut.is_none() => optics(ui, &mut draft.optics),
+        Settings::Formation(layout) => simulation(ui, &mut draft.simulation, layout.count, timed),
+        _ => false,
+    };
+    if changed {
+        draft.api = API;
+    }
+    changed
+}
+
+fn optics(ui: &mut Ui, plan: &mut Option<Optics>) -> bool {
+    let mut changed = false;
+    let count = plan.as_ref().map_or(0, |p| p.passes.len());
+    ui.separator();
+    ui.strong(format!("Linear optical passes · {count}/4"));
+    ui.weak(GUIDE);
+    let mut action = None;
+    if let Some(stack) = plan {
+        for (i, pass) in stack.passes.iter_mut().enumerate() {
+            ui.push_id(("optics", i), |ui| {
+                let name = match pass {
+                    Pass::Bloom { .. } => "Bloom",
+                    Pass::Outline { .. } => "Outline",
+                    Pass::Crt { .. } => "CRT",
+                };
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(format!("{} · {name}", i + 1));
+                    if i > 0 && ui.small_button("Earlier").clicked() {
+                        action = Some((i, Some(i - 1)));
+                    }
+                    if i + 1 < count && ui.small_button("Later").clicked() {
+                        action = Some((i, Some(i + 1)));
+                    }
+                    if ui.small_button("Remove").clicked() {
+                        action = Some((i, None));
+                    }
+                });
+                changed |= controls(ui, pass);
+            });
+        }
+        if let Some((i, to)) = action {
+            match to {
+                Some(j) => stack.passes.swap(i, j),
+                None => {
+                    stack.passes.remove(i);
+                }
+            }
+            if stack.passes.is_empty() {
+                *plan = None;
+            }
+            changed = true;
+        }
+    }
+    ui.add_enabled_ui(count < 4, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            for (label, pass) in [
+                ("+ Bloom", Pass::Bloom { radius: 12, threshold: 0.65, knee: 0.2, gain: 1.0, tint: [1.0; 3] }),
+                ("+ Outline", Pass::Outline { threshold: 0.25, softness: 0.15, gain: 1.0, tint: [0.2, 0.8, 1.0] }),
+                ("+ CRT", Pass::Crt { pitch: 6, scan: 0.3, grille: 0.2, split: 1 }),
+            ] {
+                if ui.button(label).clicked() && plan.as_ref().is_none_or(|p| p.passes.len() < 4) {
+                    plan.get_or_insert_with(|| Optics { version: 1, passes: Vec::new() }).passes.push(pass);
+                    changed = true;
+                }
+            }
+        });
+    });
+    changed
+}
+
+fn controls(ui: &mut Ui, pass: &mut Pass) -> bool {
+    let mut changed = false;
+    macro_rules! slider {
+        ($name:literal,$v:expr,$range:expr) => {
+            changed |= ui.add(egui::Slider::new($v, $range).text($name)).changed()
+        };
+    }
+    match pass {
+        Pass::Bloom { radius, knee, .. } => {
+            slider!("Radius px", radius, 1..=96);
+            slider!("Knee", knee, 0.0..=4.0);
+        }
+        Pass::Outline { softness, .. } => {
+            slider!("Softness", softness, 0.001..=4.0);
+        }
+        Pass::Crt { pitch, scan, grille, split } => {
+            slider!("Pitch px", pitch, 2..=64);
+            slider!("Scan", scan, 0.0..=1.0);
+            slider!("Grille", grille, 0.0..=1.0);
+            slider!("Split px", split, 0..=32);
+        }
+    }
+    if let Pass::Bloom { threshold, gain, tint, .. } | Pass::Outline { threshold, gain, tint, .. } = pass {
+        slider!("Threshold", threshold, 0.0..=16.0);
+        slider!("Gain", gain, 0.0..=8.0);
+        ui.horizontal(|ui| {
+            changed |= ui.color_edit_button_rgb(tint).changed();
+            ui.label("Light tint");
+        });
+    }
+    changed
+}
+
+fn simulation(ui: &mut Ui, simulation: &mut Option<Simulation>, count: u8, timed: bool) -> bool {
+    let mut enabled = simulation.is_some();
+    let available = !timed && count <= Formation::MOTION_LIMIT;
+    ui.separator();
+    let mut changed = ui.add_enabled(enabled || available, egui::Checkbox::new(&mut enabled, "Simulate contacts")).changed();
+    if !available {
+        ui.weak("Use a static starting layout with up to 48 bodies.");
+    }
+    if changed {
+        *simulation = enabled.then(Simulation::default);
+    }
+    let Some(s) = simulation else { return changed };
+    ui.weak("Sphere contacts · 256 fixed steps · 33 poses across the anchor span");
+    for (name, v) in [("Gravity", &mut s.gravity), ("Velocity", &mut s.velocity)] {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(name);
+            for (axis, value) in ["X", "Y", "Z"].into_iter().zip(v) {
+                changed |= ui.add(egui::DragValue::new(value).range(-4.0..=4.0).speed(0.01).prefix(format!("{axis} "))).changed();
+            }
+        });
+    }
+    for (name, v, range) in [
+        ("Seconds", &mut s.seconds, 0.1..=4.0),
+        ("Floor Y", &mut s.floor, -1.0..=1.0),
+        ("Bounce", &mut s.bounce, 0.0..=1.0),
+        ("Drag", &mut s.drag, 0.0..=1.0),
+        ("Spring strength", &mut s.tether, 0.0..=1.0),
+    ] {
+        changed |= ui.add(egui::Slider::new(v, range).text(name)).changed();
+    }
+    let can_pin = count >= 2 || s.pin_first;
+    changed |= ui.add_enabled(can_pin, egui::Checkbox::new(&mut s.pin_first, "Anchor first body")).changed();
+    changed
+}

@@ -353,12 +353,15 @@ impl Studio {
             ui.weak(format!("API {}.{}", self.draft.api[0], self.draft.api[1]));
         });
         ui.add_space(8.0);
-        changed |= widgets::parameters(ui, &mut self.draft.settings, self.artifact.as_ref().ok().and_then(|art| art.inputs));
+        let inputs = self.artifact.as_ref().ok().and_then(|art| art.inputs);
+        let timed = inputs.is_some_and(|info| info.reads_time);
+        changed |= widgets::parameters(ui, &mut self.draft.settings, inputs, self.draft.simulation.is_some());
         if changed && self.draft.settings.large_scene() {
             self.draft.api = craft_plugin_review::recipe::API;
         }
         changed |= widgets::tool_defaults(ui, &mut self.draft);
-        if self.draft.settings.operation() == Reference::Grade {
+        changed |= crate::passes::edit(ui, &mut self.draft, timed);
+        if self.draft.settings.operation() == Reference::Grade && self.draft.optics.is_none() {
             ui.separator();
             let embedded = self.draft.lut.is_some();
             if embedded {
@@ -609,7 +612,9 @@ impl Studio {
             }
             ui.small(format!("SHA-256  {}", artifact.status.digest));
         }
-        if self.editing() {
+        if self.draft.optics.is_some() {
+            ui.weak(crate::passes::GUIDE);
+        } else if self.editing() {
             ui.separator();
             widgets::guide(ui, operation);
         } else {

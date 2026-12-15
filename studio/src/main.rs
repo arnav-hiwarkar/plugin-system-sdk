@@ -9,6 +9,7 @@ mod gallery;
 mod gradient;
 mod learning;
 mod media;
+mod passes;
 mod presentation;
 mod preview;
 mod sample;

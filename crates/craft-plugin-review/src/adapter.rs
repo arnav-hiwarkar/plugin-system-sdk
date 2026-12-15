@@ -175,13 +175,15 @@ impl Offer {
                         "Select a layer at least two frames long in an Advanced 3D composition."
                     }
                     (Surface::Layer, Formation) => "Select a layer in an Advanced 3D composition.",
-                    (Surface::Layer,Grade) if self.required.optics=>"Select one unlocked layer up to 9 Mi pixels in a supported working space.",
+                    (Surface::Layer,Grade) if self.required.optics=>"Select one visible, unlocked, non-adjustment layer up to 9 Mi pixels in a supported working space.",
                     (Surface::Layer, Grade) => "Select one visible unlocked layer in an SDR composition.",
                     (Surface::Layer,Motion) if matches!(self.settings,Settings::Motion(m) if m.text_only)=>"Select one to twelve eligible text layers.",
                     (Surface::Layer,Motion)=>"Select one to twelve eligible layers.",
                     (Surface::Layer, Drift) => "Select one visible unlocked layer at least two frames long.",
                     (Surface::Layer, Beacon) if self.required.field_v1 => "Select one visible unlocked layer at least two frames long.",
                     (Surface::Layer, _) => "Select one visible unlocked layer.",
+                    (Surface::Clip, Grade) if self.required.optics => "Select an online local movie or still at the playhead in Rec.709 or Rec.2020.",
+                    (Surface::Selection, Grade) if self.required.optics => "Select raster pixels in a supported sRGB or Display P3 document.",
                     (Surface::Clip, Pulse) => "Select a 3–360 frame Rec.709 clip at the playhead.",
                     (Surface::Clip, _) => "Select a Rec.709 clip at the playhead.",
                     (Surface::DialoguePicker, _) if self.required.outputs => "Select a two-camera clip and optionally one overlapping audio clip with static Volume. Authorize each input and any Volume edit separately.",

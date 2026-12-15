@@ -9,7 +9,7 @@ use craft_plugin_review::{
 };
 use eframe::egui::{self, Color32, Rect, TextureHandle, Ui, pos2, vec2};
 
-pub fn parameters(ui: &mut Ui, settings: &mut Settings, inputs: Option<craft_plugin_review::recipe::FieldInfo>) -> bool {
+pub fn parameters(ui: &mut Ui, settings: &mut Settings, inputs: Option<craft_plugin_review::recipe::FieldInfo>, simulation: bool) -> bool {
     let mut changed = false;
     macro_rules! slider {
         ($name:literal,$value:expr,$range:expr) => {
@@ -49,7 +49,7 @@ pub fn parameters(ui: &mut Ui, settings: &mut Settings, inputs: Option<craft_plu
                     changed |= ui.selectable_value(&mut layout.shape, shape, format!("{shape:?}")).changed();
                 }
             });
-            let max_count = if inputs.is_some_and(|info| info.reads_time) { Formation::MOTION_LIMIT } else { Formation::LIMIT };
+            let max_count = if simulation || inputs.is_some_and(|info| info.reads_time) { Formation::MOTION_LIMIT } else { Formation::LIMIT };
             slider!("Layers", &mut layout.count, 1..=max_count);
             slider!("Size", &mut layout.size, 0.005..=0.5);
             slider!("Spread", &mut layout.spread, 0.0..=1.0);
