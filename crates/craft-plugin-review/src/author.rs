@@ -25,6 +25,25 @@ struct Source {
 }
 
 impl Recipe {
+    /// Start a new identity from a reference or a validated recipe. No consent is transferred.
+    pub fn fork(package: &[u8], id: &str) -> Result<Self, String> {
+        use crate::ReviewedPackage;
+        let imported = ReviewedPackage::read(package)?;
+        let settings = imported.settings().ok_or("Choose a reference or recipe package.")?;
+        let mut copy = Self::new(id, [1, 0, 0], settings)?;
+        if let ReviewedPackage::Recipe { recipe, .. } = imported {
+            let Self { id, field, brushes, sliders, .. } = *recipe;
+            if copy.id == id {
+                return Err("Give the copy a different package ID.".into());
+            }
+            copy.field = field;
+            copy.brushes = brushes;
+            copy.sliders = sliders;
+        }
+        copy.validate()?;
+        Ok(copy)
+    }
+
     /// Accept the portable JSON declaration or a named program. Packing always writes numbered nodes.
     pub fn from_source(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() > MAX_DECLARATION {

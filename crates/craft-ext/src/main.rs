@@ -14,7 +14,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext new <beacon|portrait|dialogue> --id <owned-id> | pack <recipe.json> | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <beacon|dialogue|portrait> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext new <beacon|portrait|dialogue> --id <owned-id> [--controls] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <beacon|dialogue|portrait> | inspect <artifact>";
 
 fn main() -> ExitCode {
     match run() {
@@ -34,19 +34,38 @@ fn run() -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["--help" | "-h"] => line(USAGE),
+        ["guide"] => line(include_str!("../../../docs/plugin-author-path.md")),
+        ["fork", path, "--id", id] => {
+            let bytes = bounded(Path::new(path), MAX_PACKAGE_BYTES)?;
+            let copy = Recipe::fork(&bytes, id)?;
+            write_recipe(id, &serde_json::to_vec_pretty(&copy)?)
+        }
+        ["new", name, "--id", id, "--controls"] => {
+            let (entry, _) = operation(name)?;
+            let template = match entry {
+                Reference::Beacon => include_str!("../../../examples/recipes/Pendulum.json"),
+                Reference::Dialogue => include_str!("../../../examples/recipes/Crosstalk.json"),
+                Reference::Portrait => include_str!("../../../examples/recipes/Prism.json"),
+            };
+            let mut source: serde_json::Value = serde_json::from_str(template)?;
+            source["id"] = serde_json::Value::String((*id).to_owned());
+            write_recipe(id, &serde_json::to_vec_pretty(&source)?)
+        }
         ["new", "glow", "--id", id] => project::new(id),
         ["new", name, "--id", id] => {
             let (entry, _) = operation(name)?;
             let recipe = Recipe::new(id, [1, 0, 0], entry.defaults())?;
-            let file = format!("{id}.json");
-            publish(Path::new(&file), &serde_json::to_vec_pretty(&recipe)?, false)?;
-            line(&format!("Edit {file}, then run craft-ext pack {file}"))
+            write_recipe(id, &serde_json::to_vec_pretty(&recipe)?)
         }
-        ["pack", path] => {
+        ["pack", path] | ["pack", path, "--revision"] => {
             let recipe = Recipe::from_source(&bounded(Path::new(path), MAX_PACKAGE_BYTES)?)?;
             let bytes = recipe.pack()?;
-            let file = Path::new(path).with_extension("craftplugin");
             let status = Review::default().import(&bytes)?;
+            let file = if args.len() == 3 {
+                Path::new(path).with_file_name(format!("{}-{}.craftplugin", status.id, &status.digest[..12]))
+            } else {
+                Path::new(path).with_extension("craftplugin")
+            };
             publish(&file, &bytes, false)?;
             line(&format!("{} · {} · digest {} · Off", display(&file)?, status.id, status.digest))
         }
@@ -57,6 +76,16 @@ fn run() -> Result<()> {
         ["inspect", path] => inspect(Path::new(path)),
         _ => Err(USAGE.into()),
     }
+}
+
+fn write_recipe(id: &str, source: &[u8]) -> Result<()> {
+    let recipe = Recipe::from_source(source)?;
+    if recipe.id.as_str() != id {
+        return Err("Source ID changed.".into());
+    }
+    let file = format!("{id}.json");
+    publish(Path::new(&file), source, false)?;
+    line(&format!("Edit {file}, then run craft-ext pack {file} --revision"))
 }
 
 fn line(text: &str) -> Result<()> {
