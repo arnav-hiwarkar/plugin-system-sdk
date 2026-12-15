@@ -174,3 +174,27 @@ fn portrait_equal_inputs_agree_at_step_edges_and_omit_unselected_thumbnail_pixel
         assert_eq!(&out.thumbnail[4..8], &[0; 4]);
     }
 }
+
+#[test]
+fn dialogue_only_retains_an_authorized_envelope_and_restores_both_edges() {
+    use craft_field::{Field, Node::*};
+    let samples = 10 * WINDOW;
+    let wave = vec![0.45; samples];
+    let mic = dialogue::Levels::read([&wave, &wave], samples).unwrap();
+    let mut tracks = dialogue::Tracks::new(samples).unwrap();
+    tracks.append([mic, mic]).unwrap();
+    let f = Field { version: 4, nodes: vec![Constant([1.0; 3]), Constant([1.0, 0.0, 1.0]), Constant([0.75, 0.0, 0.0]), Outputs(0, 1, 2)] };
+    let picture = tracks.analyze(5, 2, 3.0, Some(&f), false, || false).unwrap();
+    assert!(picture.automation.is_none());
+    let both = tracks.analyze(5, 2, 3.0, Some(&f), true, || false).unwrap();
+    assert_eq!(picture.cuts, both.cuts);
+    let model = both.automation.unwrap();
+    let range = 13..samples - 21;
+    let keys = model.keys(range.clone(), -45.0, 12.0, || false).unwrap();
+    assert_eq!(keys.first().map(|k| (k.sample, k.reduction_db)), Some((13, 0.0)));
+    assert_eq!(keys.last().map(|k| (k.sample, k.reduction_db)), Some((range.end - 1, 0.0)));
+    assert!(keys.windows(2).all(|w| w[0].sample < w[1].sample));
+    assert!(keys.iter().any(|k| k.reduction_db == 9.0));
+    assert!(model.keys(range, -45.0, 12.0, || true).is_err());
+    assert!(model.keys(0..samples + 1, -45.0, 12.0, || false).is_err());
+}

@@ -22,6 +22,7 @@ pub enum Adapter {
     FilmDialogueV3,
     FilmDialogueV4,
     FilmDialogueV5,
+    FilmDialogueV6,
     PhotoSelectionV1,
     PhotoSelectionV2,
     PhotoSelectionV3,
@@ -57,6 +58,7 @@ impl Adapter {
             FilmDialogueV1 => (Surface::DialoguePicker, 1),
             FilmDialogueV2 => (Surface::DialoguePicker, 2),
             FilmDialogueV3 => (Surface::DialoguePicker, 3),
+            FilmDialogueV6 => (Surface::DialoguePicker, 6),
             FilmDialogueV5 => (Surface::DialoguePicker, 5),
             FilmDialogueV4 => (Surface::DialoguePicker, 4),
             PhotoSelectionV1 => (Surface::Selection, 1),
@@ -99,7 +101,7 @@ impl Adapter {
             discrete: revision >= if dialogue { 2 } else { 3 },
             colors: photo || layer || clip,
             lut: photo || layer || clip,
-            outputs: layer || clip,
+            outputs: layer || clip || (dialogue && revision >= 6),
             tool_defaults: (layer && revision >= 4) || (dialogue && revision >= 3),
             raster: photo,
             reference: photo && revision >= 4,
@@ -139,7 +141,7 @@ impl Offer {
         use Adapter::*;
         use Reference::*;
         let op = self.settings.operation();
-        [EffectLayerV6, FilmClipV6, FilmDialogueV5, PhotoSelectionV6]
+        [EffectLayerV6, FilmClipV6, FilmDialogueV6, PhotoSelectionV6]
             .into_iter()
             .filter(|adapter| adapter.operations().contains(&op))
             .map(|adapter| {
@@ -160,6 +162,7 @@ impl Offer {
                     (Surface::Layer, _) => "Select one visible unlocked layer.",
                     (Surface::Clip, Pulse) => "Select a 3–360 frame Rec.709 clip at the playhead.",
                     (Surface::Clip, _) => "Select a Rec.709 clip at the playhead.",
+                    (Surface::DialoguePicker, _) if self.required.outputs => "Select a two-camera clip and optionally one overlapping audio clip with static Volume. Authorize each input and any Volume edit separately.",
                     (Surface::DialoguePicker, _) => "Select a two-camera clip with aligned microphones in a 48 kHz sequence.",
                     (Surface::Selection, Portrait) if self.required.second_reference => {
                         "Select target pixels and choose two distinct read-only RGB8 references before enabling."

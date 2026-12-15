@@ -288,6 +288,9 @@ impl Offer {
                 let limit = info.max_samples.min(craft_brush_pack::MAX_MASK_PIXELS);
                 message.push_str(&format!(" · selection bounds up to {limit} pixels"));
             }
+            Settings::Dialogue { .. } if required.outputs => {
+                message.push_str(" · camera votes, microphone weights and optional Volume envelope at 100 ms intervals")
+            }
             Settings::Pulse { .. } if required.outputs => {
                 message.push_str(" · exposure, temperature, tint, saturation, contrast, highlights and shadows")
             }
@@ -438,6 +441,9 @@ impl Review {
                 "Preview the selected layer and paint a light holdout. Apply saves one editable light, its motion and the painted coverage."
             }
             (Reference::Beacon, true) => "Preview the selected layer. Apply adds an editable light with animated position and intensity keys.",
+            (Reference::Dialogue, _) if required.outputs => {
+                "Measure two approved microphone levels for picture cuts or markers. With separate permission, propose Volume keys for one selected audio clip. Apply only the reviewed edit."
+            }
             (Reference::Dialogue, true) => {
                 "Weight two microphones for picture cuts, or use their measured levels for sequence markers. Apply only the reviewed choice. Audio stays unchanged."
             }

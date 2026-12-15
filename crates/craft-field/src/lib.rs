@@ -412,10 +412,15 @@ impl Field {
 
     /// Evaluate a normalized series and its extra outputs in one traversal. Shared nodes run once.
     pub fn series(&self, path: &mut [Vector], appearance: &mut [Appearance]) -> Result<(), &'static str> {
-        if self.uses_time() || self.uses_meter() || path.len() != appearance.len() || !self.has_outputs() || self.nodes.contains(&Node::Position) {
-            return Err("Use a non-spatial outputs program with equally sized path and appearance buffers.");
+        self.prepare_series(path.len())?.evaluate(path, appearance)
+    }
+
+    /// Reuse a validated three-output calculation across fixed-size batches.
+    pub fn prepare_series(&self, width: usize) -> Result<SeriesKernel<'_>, &'static str> {
+        if self.uses_time() || self.uses_meter() || self.uses_raster() || !self.has_outputs() || self.nodes.contains(&Node::Position) {
+            return Err("Use a non-spatial outputs program with three vector results.");
         }
-        self.kernel(path.len(), 1)?.evaluate(0, path, Some(appearance), Context::Plain)
+        self.kernel(width, 1).map(SeriesKernel)
     }
 
     /// Evaluate one exposure rule with optional color and tone outputs over a bounded shot series.
@@ -488,6 +493,18 @@ fn dot(x: Vector, y: Vector) -> f32 {
 fn map(out: &mut [Vector], f: impl Fn(usize) -> Vector) {
     for (i, value) in out.iter_mut().enumerate() {
         *value = f(i).map(|x| x.clamp(-LIMIT, LIMIT));
+    }
+}
+
+pub struct SeriesKernel<'a>(Kernel<'a>);
+
+impl SeriesKernel<'_> {
+    /// Inputs and all three destinations must cover the prepared batch.
+    pub fn evaluate(&mut self, input: &mut [Vector], extra: &mut [Appearance]) -> Result<(), &'static str> {
+        if input.len() != extra.len() {
+            return Err("Match all three output lengths.");
+        }
+        self.0.evaluate(0, input, Some(extra), Context::Plain)
     }
 }
 

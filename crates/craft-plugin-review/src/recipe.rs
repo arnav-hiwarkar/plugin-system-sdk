@@ -5,7 +5,7 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 25];
+pub const API: [u16; 2] = [1, 26];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
     Appearance, CameraFrame, ComputePlan, Field, FieldInfo, FrameSignals, Node, RasterRow, Timeline,
@@ -190,6 +190,8 @@ impl Recipe {
             }
             if field.has_outputs() {
                 match self.settings {
+                    Settings::Dialogue { .. } if minor >= 26 => {}
+                    Settings::Dialogue { .. } => return Err("Dialogue volume envelopes require API 1.26.".into()),
                     Settings::Pulse { .. } if minor >= 15 => {}
                     Settings::Pulse { .. } => return Err("Pulse color outputs require recipe API 1.15.".into()),
                     Settings::Beacon { .. } | Settings::Formation(_) if minor >= 14 => {}

@@ -1,3 +1,5 @@
+mod volume;
+pub use volume::{Analysis, Automation, VolumeKey};
 pub const WINDOW: usize = 4800;
 const HOLD: usize = 5;
 const CONFIRM: usize = 3;
@@ -205,29 +207,61 @@ impl Tracks {
         field: Option<&craft_field::Field>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Vec<Cut>, &'static str> {
+        Ok(self.analyze(hold, confirm, margin_db, field, false, cancelled)?.cuts)
+    }
+
+    /// Retain the second and third outputs only for a separately authorized audio proposal.
+    pub fn analyze(
+        &self,
+        hold: usize,
+        confirm: usize,
+        margin_db: f32,
+        field: Option<&craft_field::Field>,
+        capture_volume: bool,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Analysis, &'static str> {
         if self.seen != self.windows {
             return Err("Measure both microphones through the last window first.");
         }
         let mut detector = Detector::configured(self.windows * WINDOW, hold, confirm, margin_db)
             .map_err(|_| "Check the margin and confirmation time. The minimum shot must fit the overlap.")?;
+        if let Some(f) = field {
+            f.admit(self.windows, 1)?;
+        }
         let mut weights = field.map(Weights::prepare).transpose()?;
+        if capture_volume && let Some(Weights { program: Rule::WithVolume(_), automation }) = &mut weights {
+            *automation = Some(Automation::new(self.windows));
+        }
         for &block in &self.blocks {
             if cancelled() {
                 return Err("Analysis cancelled.");
             }
             detector.push_weighted(block, weights.as_mut()).map_err(|_| "Cannot apply this rule to the microphone levels.")?;
         }
-        detector.finish().map_err(|_| "Analysis ended before the final window.")
+        if cancelled() {
+            return Err("Analysis cancelled.");
+        }
+        let cuts = detector.finish().map_err(|_| "Analysis ended before the final window.")?;
+        Ok(Analysis { cuts, automation: weights.and_then(|w| w.automation) })
     }
 }
 
-/// Version 1 weights see just two normalized RMS values and the current fraction of the job.
-/// Output is two energy multipliers and a switch gate. It cannot add a cut or override shot limits.
-pub struct Weights<'a>(craft_field::Kernel<'a>);
+/// Camera weights see two normalized RMS values and progress. Extra outputs may shape an optional volume proposal.
+/// A rule cannot override the shot limits or grant audio access.
+pub struct Weights<'a> {
+    program: Rule<'a>,
+    automation: Option<Automation>,
+}
+
+enum Rule<'a> {
+    Camera(craft_field::Kernel<'a>),
+    WithVolume(craft_field::SeriesKernel<'a>),
+}
 
 impl<'a> Weights<'a> {
     pub fn prepare(field: &'a craft_field::Field) -> Result<Self, &'static str> {
-        field.prepare(10, 1).map(Self)
+        let program = if field.has_outputs() { Rule::WithVolume(field.prepare_series(10)?) } else { Rule::Camera(field.prepare(10, 1)?) };
+        Ok(Self { program, automation: None })
     }
 }
 
@@ -303,7 +337,19 @@ impl Detector {
             for (i, p) in row.iter_mut().take(left.len).enumerate() {
                 *p = [rms(left.values[i]), rms(right.values[i]), (self.seen + i) as f32 / (self.windows - 1) as f32];
             }
-            weights.0.row(0, &mut row).map_err(|_| Refusal::Controls)?;
+            match &mut weights.program {
+                Rule::Camera(kernel) => kernel.row(0, &mut row).map_err(|_| Refusal::Controls)?,
+                Rule::WithVolume(kernel) => {
+                    let levels = row;
+                    let mut extra = [craft_field::Appearance { tint: [0.0; 3], shape: [0.0; 3] }; 10];
+                    kernel.evaluate(&mut row, &mut extra).map_err(|_| Refusal::Controls)?;
+                    if let Some(automation) = &mut weights.automation {
+                        for ([a, b, _], out) in levels.into_iter().zip(extra).take(left.len) {
+                            automation.push([a, b], out.tint, out.shape);
+                        }
+                    }
+                }
+            }
             for (i, [a, b, gate]) in row.into_iter().take(left.len).enumerate() {
                 let scale = |e: i64, w: f32| if gate >= 0.5 { (e as f64 * f64::from(w)).round() as i64 } else { 0 };
                 self.vote(scale(left.values[i], a), scale(right.values[i], b));
