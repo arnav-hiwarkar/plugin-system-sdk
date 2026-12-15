@@ -6,6 +6,34 @@ Use the kit and editors from the same local handoff. These are development inter
 The source and package pairs in [examples/recipes](../examples/recipes/) are ready for the
 first editor walk. This pass has no editor or runtime qualification.
 
+## Build an editable plugin in Rust
+
+Use the `craft-plugin` crate with its `recipes` feature. The [Halo example](../crates/craft-plugin/examples/halo.rs) draws a soft colored ring around a draggable center in PhotoCraft. Its `ring` function takes and returns a wire so a larger calculation can reuse it. Running an author tool is only needed to produce data. Editors read the package without loading that tool.
+
+```rust
+use craft_plugin::author::{Draft, Op, Settings};
+
+fn tint() -> Result<Draft, String> {
+    let settings = Settings::Portrait { radius: 2, detail_gain: 1.0, tone_gain: 1.0 };
+    Draft::build_program("studio.example.tint", [1, 0, 0], settings, |p| {
+        let image = p.apply(Op::Original, [])?;
+        let tint = p.color("Tint", [1.0, 0.8, 0.6])?;
+        let weight = p.slider("Strength", 0.4, 0.0..=1.0)?;
+        let warm = p.apply(Op::Mul, [image, tint])?;
+        p.apply(Op::Mix, [image, warm, weight])
+    })
+}
+```
+
+Use `draft.source()?` to get editable JSON or `draft.recipe()?.pack()?` for a single package. A wire can only connect to earlier expressions from the same build. Each operation checks its input count. `p.point("Center", [0.5, 0.5])?` makes two linked sliders and an XY vector. `p.control` accepts a ControlKind for whole numbers, toggles and choices. Returning a wire keeps only the branch that produces it. All editor, permission and work limits still apply.
+
+When local builds are authorized, the example can write either format to standard output. Use an empty directory for the outputs. Open the source in Studio to customize its identity and edit the blocks, or import the package through PhotoCraft’s plugin chooser.
+
+```sh
+cargo run --locked -p craft-plugin --features recipes --example halo -- --source > Halo.json
+cargo run --locked -p craft-plugin --features recipes --example halo -- --package > Halo.craftplugin
+```
+
 ## Choose a template
 
 In Studio, choose **Templates…** and a host operation. In a terminal, use `craft-ext templates` to see the same sources. For example, `craft-ext from Copper --id studio.example.copperlook` writes an editable selective grade. The SDK equivalent is `Template::named("Copper")?.create("studio.example.copperlook")?`. Templates are compiled into author tools only. The editor receives the same one-member package as for a recipe you wrote yourself.

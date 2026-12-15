@@ -43,8 +43,8 @@ macro_rules! plugin {
 pub mod author {
     pub use craft_plugin_review::{
         Adapter, Block, ColorBinding, ColorControl, Combine, Control, ControlKind, ControlPoint, Cubic, Destination, Draft, Fragment, Gradient,
-        GradientInput, Interpolation, MAX_CUBE_BYTES, Op, Settings, Slider, Stop, Template, TemplateInfo, Transition, Variation, VariationChoice,
-        read_cube,
+        GradientInput, Interpolation, MAX_CUBE_BYTES, Op, Program, Settings, Slider, Stop, Template, TemplateInfo, Transition, Variation,
+        VariationChoice, Wire, read_cube,
         recipe::{
             API, Appearance, BrushSpec, CameraFrame, ComputePlan, Drift, Field, FieldInfo, Formation, FrameSignals, Grade, Instance, Lut, Node,
             PackFile, RasterRow, Recipe, SCHEMA_ID, Solid, Timeline, ToolDefaults,

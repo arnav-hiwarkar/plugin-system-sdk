@@ -7,6 +7,7 @@ pub mod cube;
 pub mod curve;
 pub mod fragment;
 pub mod gradient;
+pub mod program;
 pub mod templates;
 pub mod transition;
 mod variations;

@@ -11,6 +11,7 @@ pub use author::{
     curve::Cubic,
     fragment::Fragment,
     gradient::{Gradient, GradientInput, Interpolation, Stop},
+    program::{Program, Wire},
     templates::{Template, TemplateInfo},
     transition::Transition,
 };
