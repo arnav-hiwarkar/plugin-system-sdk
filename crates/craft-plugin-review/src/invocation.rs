@@ -97,6 +97,9 @@ pub struct Capabilities {
     pub field_v3: bool,
     pub outputs: bool,
     pub raster: bool,
+    pub reference: bool,
+    pub uv: bool,
+    pub neighbors: bool,
     pub offset_samples: bool,
     pub frame_signals: bool,
     pub object_time: bool,
@@ -116,6 +119,9 @@ impl Capabilities {
         field_v3: true,
         outputs: true,
         raster: true,
+        reference: true,
+        uv: true,
+        neighbors: true,
         offset_samples: true,
         frame_signals: true,
         object_time: true,
@@ -142,7 +148,10 @@ impl Capabilities {
             outputs: field.is_some_and(craft_field::Field::has_outputs),
             variations: recipe.is_some_and(|r| !r.variations.is_empty()),
             raster: field.is_some_and(craft_field::Field::uses_raster),
-            offset_samples: field.is_some_and(|f| f.version == 6),
+            reference: field.is_some_and(craft_field::Field::uses_reference),
+            uv: field.is_some_and(|f| f.nodes.contains(&craft_field::Node::Uv)),
+            neighbors: field.is_some_and(craft_field::Field::uses_neighbors),
+            offset_samples: field.is_some_and(|f| f.nodes.iter().any(|n| matches!(n, craft_field::Node::Offset(_)))),
             frame_signals: field.is_some_and(craft_field::Field::uses_meter),
             object_time: field.is_some_and(craft_field::Field::uses_time),
             lut: recipe.is_some_and(|r| r.lut.is_some()),
@@ -168,6 +177,15 @@ impl Capabilities {
         }
         if required.variations && !self.variations {
             return Err("This adapter cannot present named variations.".into());
+        }
+        if required.reference && !self.reference {
+            return Err("Choose an editor that supports an explicit second layer.".into());
+        }
+        if required.uv && !self.uv {
+            return Err("This editor cannot supply selected pixel coordinates.".into());
+        }
+        if required.neighbors && !self.neighbors {
+            return Err("This editor cannot supply adjacent frame measurements.".into());
         }
         if required.raster && !self.raster {
             return Err("This adapter cannot supply selected raster inputs.".into());
@@ -335,6 +353,18 @@ impl Review {
         }
         let required = capabilities.negotiate(&import.package)?;
         let permission = match (wanted, required.field_v1) {
+            (Reference::Portrait, _) if required.reference && required.offset_samples => {
+                "Read selected target and reference colors, including target offsets up to 64 pixels on each axis. Apply edits target color only. Reference pixels and target opacity stay unchanged."
+            }
+            (Reference::Portrait, _) if required.reference => {
+                "Read target color and the matching selection on one chosen reference layer. Apply edits only selected target color. Reference pixels and target opacity stay unchanged."
+            }
+            (Reference::Pulse, _) if required.neighbors && required.outputs => {
+                "Compare previous, current and next measurements within each shot of the selected clip, up to 360 frames. Apply writes color and exposure keys. Audio stays unchanged."
+            }
+            (Reference::Pulse, _) if required.neighbors => {
+                "Compare previous, current and next measurements within each shot of the selected clip, up to 360 frames. Apply writes exposure keys. Audio stays unchanged."
+            }
             (Reference::Portrait, _) if required.offset_samples => {
                 "Sample original colors inside the selection up to 64 pixels away on each axis. Apply changes selected color under the brush mask and preserves opacity."
             }

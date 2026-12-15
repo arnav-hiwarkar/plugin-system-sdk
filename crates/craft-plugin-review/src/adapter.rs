@@ -11,11 +11,13 @@ pub enum Adapter {
     FilmClipV1,
     FilmClipV2,
     FilmClipV3,
+    FilmClipV4,
     FilmDialogueV1,
     FilmDialogueV2,
     PhotoSelectionV1,
     PhotoSelectionV2,
     PhotoSelectionV3,
+    PhotoSelectionV4,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -31,9 +33,9 @@ impl Adapter {
         use Adapter::*;
         match self {
             EffectLayerV1 | EffectLayerV2 | EffectLayerV3 => Surface::Layer,
-            FilmClipV1 | FilmClipV2 | FilmClipV3 => Surface::Clip,
+            FilmClipV1 | FilmClipV2 | FilmClipV3 | FilmClipV4 => Surface::Clip,
             FilmDialogueV1 | FilmDialogueV2 => Surface::DialoguePicker,
-            PhotoSelectionV1 | PhotoSelectionV2 | PhotoSelectionV3 => Surface::Selection,
+            PhotoSelectionV1 | PhotoSelectionV2 | PhotoSelectionV3 | PhotoSelectionV4 => Surface::Selection,
         }
     }
 
@@ -58,13 +60,16 @@ impl Adapter {
             field_v3: true,
             variations: true,
             sliders: true,
-            discrete: matches!(self, EffectLayerV3 | FilmClipV3 | FilmDialogueV2 | PhotoSelectionV3),
+            discrete: matches!(self, EffectLayerV3 | FilmClipV3 | FilmClipV4 | FilmDialogueV2 | PhotoSelectionV3 | PhotoSelectionV4),
             colors: photo || layer || clip,
             lut: photo || layer || clip,
             outputs: layer || clip,
             raster: photo,
-            offset_samples: matches!(self, PhotoSelectionV2 | PhotoSelectionV3),
-            frame_signals: matches!(self, FilmClipV2 | FilmClipV3),
+            reference: self == PhotoSelectionV4,
+            uv: self == PhotoSelectionV4,
+            neighbors: self == FilmClipV4,
+            offset_samples: matches!(self, PhotoSelectionV2 | PhotoSelectionV3 | PhotoSelectionV4),
+            frame_signals: matches!(self, FilmClipV2 | FilmClipV3 | FilmClipV4),
             object_time: matches!(self, EffectLayerV2 | EffectLayerV3),
             mask_paint: photo || layer,
             pressure: photo,
@@ -96,7 +101,7 @@ impl Offer {
         use Adapter::*;
         use Reference::*;
         let op = self.settings.operation();
-        [EffectLayerV3, FilmClipV3, FilmDialogueV2, PhotoSelectionV3]
+        [EffectLayerV3, FilmClipV4, FilmDialogueV2, PhotoSelectionV4]
             .into_iter()
             .filter(|adapter| adapter.operations().contains(&op))
             .map(|adapter| {
@@ -118,6 +123,9 @@ impl Offer {
                     (Surface::Clip, Pulse) => "Select a 3–360 frame Rec.709 clip at the playhead.",
                     (Surface::Clip, _) => "Select a Rec.709 clip at the playhead.",
                     (Surface::DialoguePicker, _) => "Select a two-camera clip with aligned microphones in a 48 kHz sequence.",
+                    (Surface::Selection, Portrait) if self.required.reference => {
+                        "Select target pixels and choose a second RGB8 reference layer before enabling."
+                    }
                     (Surface::Selection, Mend) => "Select the repair and opaque surroundings on a plain RGB8 root layer.",
                     (Surface::Selection, _) => "Select pixels on an unlocked RGB8 layer.",
                 };

@@ -108,3 +108,30 @@ impl RasterRow<'_> {
         value.map(|v| (v * (1.0 / 255.0)).clamp(0.0, 1.0))
     }
 }
+
+impl RasterRow<'_> {
+    /// A transparent donor leaves the target color intact. The final mask is applied once by the adapter.
+    pub(super) fn reference(&self, layer: &[[u8; 4]], node: Node, start: usize, out: &mut [Vector]) {
+        const UNIT: f32 = 1.0 / 255.0;
+        for (i, value) in out.iter_mut().enumerate() {
+            let j = start + i;
+            let target = self.source[j];
+            if self.selection[j] == 0 || target[3] == 0 {
+                *value = [0.0; 3];
+                continue;
+            }
+            let donor = layer[j];
+            let a = f32::from(donor[3]) * UNIT;
+            if node == Node::RefAlpha {
+                *value = [a; 3];
+            } else if donor[3] == 0 {
+                *value = std::array::from_fn(|c| f32::from(target[c]) * UNIT);
+            } else {
+                *value = std::array::from_fn(|c| {
+                    let base = f32::from(target[c]);
+                    (base + (f32::from(donor[c]) - base) * a) * UNIT
+                });
+            }
+        }
+    }
+}

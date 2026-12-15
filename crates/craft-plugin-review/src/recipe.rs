@@ -5,7 +5,7 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 21];
+pub const API: [u16; 2] = [1, 22];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
     Appearance, CameraFrame, Field, FieldInfo, FrameSignals, Node, RasterRow, Timeline,
@@ -111,6 +111,9 @@ impl Recipe {
             return Err("Color grades require recipe API 1.4.".into());
         }
         if let Some(field) = &self.field {
+            if field.version >= 9 && minor < 22 {
+                return Err("Reference layers, selection UV and neighboring frames require API 1.22.".into());
+            }
             if field.uses_time() && (minor < 20 || !matches!(self.settings, Settings::Formation(_))) {
                 return Err("Object time requires Formation with recipe API 1.20.".into());
             }

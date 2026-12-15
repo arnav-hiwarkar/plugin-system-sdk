@@ -159,6 +159,9 @@ impl Template {
             (required.offset_samples, "offset sample"),
             (required.lut, "cube lut"),
             (required.frame_signals, "frame measurements"),
+            (required.reference, "reference layer compositing"),
+            (required.uv, "canvas uv"),
+            (required.neighbors, "neighbors temporal"),
             (required.discrete, "discrete controls"),
             (required.object_time, "animated motion"),
         ] {

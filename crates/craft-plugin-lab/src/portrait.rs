@@ -128,6 +128,7 @@ pub struct Selection {
     pixels: Vec<[u8; 4]>,
     coverage: Vec<u8>,
     low: LowBand,
+    reference: Option<Vec<[u8; 4]>>,
 }
 
 #[derive(Default)]
@@ -142,6 +143,7 @@ struct Input<'a> {
     source: &'a [[u8; 4]],
     mask: &'a [u8],
     low: Option<&'a mut LowBand>,
+    reference: Option<&'a [[u8; 4]]>,
 }
 
 impl Selection {
@@ -149,7 +151,16 @@ impl Selection {
         if width == 0 || !pixels.len().is_multiple_of(width) || pixels.len() != coverage.len() {
             return Err("Source and selection must have the same extent.");
         }
-        Ok(Self { width, pixels, coverage, low: LowBand::default() })
+        Ok(Self { width, pixels, coverage, low: LowBand::default(), reference: None })
+    }
+
+    /// Consume the exact reviewed layer crop. It never participates in mask, mean or offset reads.
+    pub fn with_reference(mut self, pixels: Vec<[u8; 4]>) -> Result<Self, &'static str> {
+        if pixels.len() != self.pixels.len() || pixels.is_empty() || pixels.capacity() > craft_field::Field::MAX_REFERENCE_PIXELS {
+            return Err("Choose matching target and reference crops of at most 4194304 pixels.");
+        }
+        self.reference = Some(pixels);
+        Ok(self)
     }
 
     /// A small original/result pair around the largest opacity-weighted channel change.
@@ -196,7 +207,13 @@ impl Selection {
     ) -> Result<Output, &'static str> {
         let reuse = self.reusable();
         pass.evaluate(
-            Input { width: self.width, source: &self.pixels, mask: &self.coverage, low: reuse.then_some(&mut self.low) },
+            Input {
+                width: self.width,
+                source: &self.pixels,
+                mask: &self.coverage,
+                reference: self.reference.as_deref(),
+                low: reuse.then_some(&mut self.low),
+            },
             paint,
             grade,
             cancelled,
@@ -250,7 +267,7 @@ impl Pass {
         grade: Option<&craft_field::grade::Grade>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Output, &'static str> {
-        self.evaluate(Input { width, source, mask, low: None }, paint, grade, cancelled)
+        self.evaluate(Input { width, source, mask, reference: None, low: None }, paint, grade, cancelled)
     }
 
     fn evaluate(
@@ -260,7 +277,10 @@ impl Pass {
         grade: Option<&craft_field::grade::Grade>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Output, &'static str> {
-        let Input { width, source, mask, low: cache } = input;
+        let Input { width, source, mask, reference, low: cache } = input;
+        if reference.is_some() != self.field.as_ref().is_some_and(craft_field::Field::uses_reference) {
+            return Err("Supply the reference layer requested at review.");
+        }
         if grade.is_some() && (self.field.is_some() || self.detail_gain != 1.0 || self.tone_gain != 1.0) {
             return Err("Use either a grade or a portrait pass.");
         }
@@ -318,7 +338,7 @@ impl Pass {
             }
             if let Some(k) = &mut kernel {
                 if selected_only {
-                    k.portrait_row(y, &mut row, craft_field::RasterRow { source, selection: mask, mean: low, brush })?;
+                    k.portrait_with_reference(y, &mut row, craft_field::RasterRow { source, selection: mask, mean: low, brush }, reference)?;
                 } else {
                     k.row(y, &mut row)?;
                 }

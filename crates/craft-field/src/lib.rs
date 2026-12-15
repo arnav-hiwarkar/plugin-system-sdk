@@ -72,15 +72,25 @@ pub enum Node {
     Tones,
     Shot,
     Time,
+    Reference,
+    RefAlpha,
+    Uv,
+    Previous,
+    Next,
+    PreviousTones,
+    NextTones,
 }
 
 impl Node {
     fn reads_meter(self) -> bool {
-        matches!(self, Self::Meter | Self::Tones | Self::Shot)
+        matches!(self, Self::Meter | Self::Tones | Self::Shot | Self::Previous | Self::Next | Self::PreviousTones | Self::NextTones)
     }
 
     fn reads_raster(self) -> bool {
-        matches!(self, Self::Original | Self::Mean | Self::Detail | Self::Slope | Self::Coverage | Self::Offset(_))
+        matches!(
+            self,
+            Self::Original | Self::Mean | Self::Detail | Self::Slope | Self::Coverage | Self::Offset(_) | Self::Reference | Self::RefAlpha | Self::Uv
+        )
     }
 
     pub fn version(self) -> u16 {
@@ -93,6 +103,8 @@ impl Node {
             Offset(_) => 6,
             Meter | Tones | Shot => 7,
             Time => 8,
+            Reference | RefAlpha | Uv => 9,
+            Previous | Next | PreviousTones | NextTones => 10,
             _ => 1,
         }
     }
@@ -100,7 +112,8 @@ impl Node {
     /// Admission units per sample. Pre-v3 instructions keep their original cost.
     pub fn cost(self) -> usize {
         match self {
-            Self::Distance(..) | Self::Coverage => 2,
+            Self::Distance(..) | Self::Coverage | Self::RefAlpha | Self::Uv => 2,
+            Self::Reference => 4,
             Self::Mean | Self::Detail => 5,
             Self::Slope => 9,
             Self::Reflect(..) => 3,
@@ -116,7 +129,8 @@ impl Node {
     fn inputs(self) -> ([u8; 3], usize) {
         use Node::*;
         match self {
-            Source | Position | Original | Mean | Detail | Slope | Coverage | Meter | Tones | Shot | Time | Constant(_) => ([0; 3], 0),
+            Source | Position | Original | Mean | Detail | Slope | Coverage | Meter | Tones | Shot | Time | Reference | RefAlpha | Uv | Previous
+            | Next | PreviousTones | NextTones | Constant(_) => ([0; 3], 0),
             Sqrt(a) | Abs(a) | Sin(a) | Normalize(a) | X(a) | Y(a) | Z(a) | Cos(a) | Floor(a) | Fract(a) | Length(a) | Hash(a) | Noise(a)
             | Offset(a) => ([a, 0, 0], 1),
             Add(a, b)
@@ -176,12 +190,22 @@ pub struct FrameSignals {
 #[derive(Clone, Copy)]
 enum Context<'a> {
     Plain,
-    Raster(RasterRow<'a>),
+    Raster(RasterRow<'a>, Option<&'a [[u8; 4]]>),
     Measurements(&'a [FrameSignals]),
     Time(f32),
 }
 
 impl Field {
+    pub const MAX_REFERENCE_PIXELS: usize = 4 * 1024 * 1024;
+
+    pub fn uses_reference(&self) -> bool {
+        self.nodes.iter().any(|n| matches!(n, Node::Reference | Node::RefAlpha))
+    }
+
+    pub fn uses_neighbors(&self) -> bool {
+        self.nodes.iter().any(|n| matches!(n, Node::Previous | Node::Next | Node::PreviousTones | Node::NextTones))
+    }
+
     pub fn uses_time(&self) -> bool {
         self.nodes.contains(&Node::Time)
     }
@@ -199,11 +223,19 @@ impl Field {
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
-        if !matches!(self.version, 1..=8) {
-            return Err("This host supports field versions 1 through 8.");
+        if !matches!(self.version, 1..=10) {
+            return Err("This host supports field versions 1 through 10.");
         }
         if !(1..=MAX_NODES).contains(&self.nodes.len()) {
             return Err("A field needs 1 to 32 nodes.");
+        }
+        if self.version == 10 && (!self.uses_neighbors() || self.uses_time() || self.uses_raster() || self.nodes.contains(&Node::Position)) {
+            return Err("Field v10 needs adjacent frame signals and cannot read spatial or object inputs.");
+        }
+        if self.version == 9
+            && (!(self.uses_reference() || self.nodes.contains(&Node::Uv)) || self.uses_time() || self.uses_meter() || self.has_outputs())
+        {
+            return Err("Field v9 needs selected UV or a reference layer and one RGB output.");
         }
         if self.version == 8 && (!self.uses_time() || self.uses_meter() || self.uses_raster() || self.nodes.contains(&Node::Position)) {
             return Err("Field v8 needs time and cannot read raster or frame measurements.");
@@ -223,6 +255,8 @@ impl Field {
         for (slot, &node) in self.nodes.iter().enumerate() {
             if node.version() > self.version {
                 return Err(match node.version() {
+                    10 => "Adjacent frame signals require field version 10.",
+                    9 => "Reference pixels and UV require field version 9.",
                     8 => "Object animation requires field version 8.",
                     7 => "Frame measurements require field version 7.",
                     6 => "Offset samples require field version 6.",
@@ -271,7 +305,7 @@ impl Field {
             version: self.version,
             nodes: self.nodes.len(),
             work_per_sample,
-            max_samples: (MAX_WORK / work_per_sample).min(8192 * 8192),
+            max_samples: (MAX_WORK / work_per_sample).min(if self.uses_reference() { Self::MAX_REFERENCE_PIXELS } else { 8192 * 8192 }),
         })
     }
 
@@ -333,6 +367,9 @@ impl Field {
         if signals.iter().any(|frame| [frame.rgb, frame.tones, frame.shot].into_iter().flatten().any(|v| !(0.0..=1.0).contains(&v))) {
             return Err("Use normalized frame measurements.");
         }
+        if self.uses_neighbors() && (signals.len() > 360 || signals.iter().any(|s| s.shot[1..].iter().any(|&f| f != 0.0 && f != 1.0))) {
+            return Err("Use at most 360 frames and binary shot boundary flags.");
+        }
         kernel.evaluate(0, input, extra, Context::Measurements(signals))
     }
 
@@ -343,6 +380,7 @@ impl Field {
             needs_source: info.reads_source,
             needs_mean: info.reads_mean,
             raster: self.uses_raster(),
+            reference: self.uses_reference(),
             active: layout.active,
             nodes: &self.nodes,
             width,
@@ -357,6 +395,7 @@ impl Field {
 /// Prepared for one image extent. Evaluate complete rows into private normalized RGB.
 pub struct Kernel<'a> {
     raster: bool,
+    reference: bool,
     needs_mean: bool,
     needs_source: bool,
     active: u32,
@@ -404,10 +443,24 @@ impl Kernel<'_> {
     }
 
     pub fn portrait_row(&mut self, y: usize, pixels: &mut [Vector], inputs: RasterRow<'_>) -> Result<(), &'static str> {
+        self.portrait_with_reference(y, pixels, inputs, None)
+    }
+
+    /// The second raster is read-only and must match the reviewed target bounds exactly.
+    pub fn portrait_with_reference(
+        &mut self,
+        y: usize,
+        pixels: &mut [Vector],
+        inputs: RasterRow<'_>,
+        reference: Option<&[[u8; 4]]>,
+    ) -> Result<(), &'static str> {
+        if reference.is_some() != self.reference || reference.is_some_and(|p| p.len() != self.width * self.height) {
+            return Err("Supply the reviewed reference layer only, at the same extent as the target.");
+        }
         if !inputs.valid(self.width, self.height, self.needs_mean) {
             return Err("Selection, mean and brush inputs must match the raster.");
         }
-        self.evaluate(y, pixels, None, Context::Raster(inputs))
+        self.evaluate(y, pixels, None, Context::Raster(inputs, reference))
     }
 
     fn evaluate(
@@ -447,8 +500,37 @@ impl Kernel<'_> {
                 match node {
                     Outputs(..) => return Err("Outputs must be terminal."),
                     Original | Mean | Detail | Slope | Coverage => {
-                        let Context::Raster(raster) = context else { return Err("Missing Portrait raster.") };
+                        let Context::Raster(raster, _) = context else { return Err("Missing Portrait raster.") };
                         raster.read(node, y, left, self.width, out)?;
+                    }
+                    Reference | RefAlpha => {
+                        let Context::Raster(raster, Some(layer)) = context else {
+                            return Err("Missing selected reference layer.");
+                        };
+                        raster.reference(layer, node, y * self.width + left, out);
+                    }
+                    Uv => {
+                        let height = self.height as f32;
+                        let width = self.width as f32;
+                        map(out, |i| [(left as f32 + i as f32 + 0.5) / width, (y as f32 + 0.5) / height, 0.0]);
+                    }
+                    Previous | Next | PreviousTones | NextTones => {
+                        let Context::Measurements(frames) = context else {
+                            return Err("Missing neighboring frames.");
+                        };
+                        let prior = matches!(node, Previous | PreviousTones);
+                        let tone = matches!(node, PreviousTones | NextTones);
+                        for (i, value) in out.iter_mut().enumerate() {
+                            let index = left + i;
+                            let here = &frames[index];
+                            let selected = if prior {
+                                index.checked_sub(1).map(|n| &frames[n]).filter(|f| here.shot[1] == 0.0 && f.shot[2] == 0.0)
+                            } else {
+                                frames.get(index + 1).filter(|f| here.shot[2] == 0.0 && f.shot[1] == 0.0)
+                            }
+                            .unwrap_or(here);
+                            *value = if tone { selected.tones } else { selected.rgb };
+                        }
                     }
                     Time => {
                         let Context::Time(time) = context else { return Err("Missing animation time.") };
@@ -465,7 +547,7 @@ impl Kernel<'_> {
                         }
                     }
                     Offset(delta) => {
-                        let Context::Raster(raster) = context else { return Err("Missing Portrait raster.") };
+                        let Context::Raster(raster, _) = context else { return Err("Missing Portrait raster.") };
                         for (i, value) in out.iter_mut().enumerate() {
                             *value = raster.offset(self.width, self.height, left + i, y, read(delta, i));
                         }

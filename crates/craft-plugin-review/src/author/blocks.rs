@@ -11,7 +11,7 @@ macro_rules! operators {
             pub const ALL: &'static [Self] = &[Self::Source,Self::Position,Self::Value,Self::Vector,Self::Slider,Self::Color,$(Self::$reader),+,$(Self::$op),+];
 
             pub fn portrait_only(self)->bool {
-                matches!(self, Self::Position | Self::Offset | Self::Original | Self::Mean | Self::Detail | Self::Slope | Self::Coverage)
+                matches!(self, Self::Position | Self::Uv | Self::Reference | Self::RefAlpha | Self::Offset | Self::Original | Self::Mean | Self::Detail | Self::Slope | Self::Coverage)
             }
 
             pub fn formation_only(self) -> bool {
@@ -19,7 +19,7 @@ macro_rules! operators {
             }
 
             pub fn pulse_only(self) -> bool {
-                matches!(self, Self::Meter | Self::Tones | Self::Shot)
+                matches!(self, Self::Meter | Self::Tones | Self::Shot | Self::Previous | Self::Next | Self::PreviousTones | Self::NextTones)
             }
 
             pub fn name(self) -> &'static str {
@@ -77,6 +77,13 @@ macro_rules! operators {
 
 operators! {
     readers {
+        Uv "uv" "Normalized pixel center within the selection bounds. X runs right and Y runs down.",
+        Reference "reference" "Color of the explicitly selected second layer over the original target, using reference alpha.",
+        RefAlpha "refalpha" "Opacity of the selected reference layer, zero outside the selected target.",
+        Previous "previous" "Mean RGB one frame earlier in the same shot. Repeat the current frame at a boundary.",
+        Next "next" "Mean RGB one frame later in the same shot. Repeat the current frame at a boundary.",
+        PreviousTones "previous_tones" "Tonal measurements one frame earlier, within the shot.",
+        NextTones "next_tones" "Tonal measurements one frame later, within the shot.",
         Time "time" "Normalized time from the first frame to the last visible frame. Source still gives object order." ,
         Meter "meter" "Frame mean RGB in linear Rec.709, weighted by opacity.",
         Tones "tones" "Share of dark cells, share of bright cells and exposure range divided by 12 stops.",
