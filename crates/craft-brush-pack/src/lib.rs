@@ -1,7 +1,7 @@
 //! Data-only brush packs: a versioned JSON file of procedural round brushes that any app can load,
 //! check against the capabilities it offers, and paint into an 8-bit mask as ordered dabs.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The only pack format this crate reads.
 pub const FORMAT: u32 = 1;
@@ -36,9 +36,10 @@ pub enum Refusal {
     TooManyDabs,
 }
 
-#[derive(Deserialize)]
+/// Portable JSON source, validated as a whole when bound to host capabilities.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PackFile {
+pub struct PackFile {
     format: u32,
     name: String,
     requires: Vec<String>,
@@ -46,7 +47,7 @@ struct PackFile {
 }
 
 /// One procedural round brush. Pressure scales size and flow towards zero by the given amounts.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BrushSpec {
     name: String,
@@ -103,6 +104,20 @@ fn name_ok(name: &str) -> bool {
     (1..=48).contains(&name.chars().count()) && !name.chars().any(char::is_control)
 }
 
+impl PackFile {
+    /// Embedded packs share the same size and capability rules as standalone packs.
+    pub fn bind(&self, host: &[&str]) -> Result<Pack, Refusal> {
+        if serde_json::to_vec(self).map_err(|e| Refusal::Malformed(e.to_string()))?.len() > MAX_PACK_BYTES {
+            return Err(Refusal::TooLarge);
+        }
+        Pack::from_file(self.clone(), host)
+    }
+
+    pub fn uses_pressure(&self) -> bool {
+        self.requires.iter().any(|c| c == "input.pressure")
+    }
+}
+
 impl Pack {
     /// Parses and validates a pack, refusing any capability the host does not offer.
     pub fn load(json: &str, host: &[&str]) -> Result<Pack, Refusal> {
@@ -110,6 +125,10 @@ impl Pack {
             return Err(Refusal::TooLarge);
         }
         let file: PackFile = serde_json::from_str(json).map_err(|e| Refusal::Malformed(e.to_string()))?;
+        Self::from_file(file, host)
+    }
+
+    fn from_file(file: PackFile, host: &[&str]) -> Result<Pack, Refusal> {
         if file.format != FORMAT {
             return Err(Refusal::Format(file.format));
         }

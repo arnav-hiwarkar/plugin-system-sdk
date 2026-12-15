@@ -2,7 +2,7 @@
 
 mod carrier;
 mod invocation;
-pub use invocation::{Grant, Offer, Settings};
+pub use invocation::{Cancellation, Capabilities, Grant, Offer, PortraitResources, Settings};
 use std::{fs, io::Read, path::Path, sync::Arc};
 pub mod glow;
 pub mod recipe;
@@ -38,7 +38,7 @@ struct Import {
 #[derive(Debug)]
 enum ReviewedPackage {
     Glow(Package),
-    Recipe { recipe: recipe::Recipe, digest: String },
+    Recipe { recipe: Box<recipe::Recipe>, digest: String },
     Reference { operation: Reference, digest: String },
 }
 
@@ -108,7 +108,7 @@ impl ReviewedPackage {
     fn read(bytes: &[u8]) -> Result<Self, String> {
         let data = carrier::read(bytes, glow::MAX_DECLARATION).ok_or_else(|| GlowValidationError::Framing.to_string())?;
         if data.starts_with(br#"{"schema":"craft.recipe."#) {
-            return Ok(Self::Recipe { recipe: recipe::Recipe::read_member(data)?, digest: package_digest(bytes) });
+            return Ok(Self::Recipe { recipe: Box::new(recipe::Recipe::read_member(data)?), digest: package_digest(bytes) });
         }
         if data.starts_with(b"{") {
             let operation = Reference::read_member(data).map_err(|e| e.to_string())?;

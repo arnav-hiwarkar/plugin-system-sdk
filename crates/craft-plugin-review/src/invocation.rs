@@ -62,11 +62,43 @@ impl Reference {
     }
 }
 
+/// Extra input and computation supported by this particular adapter.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Capabilities {
+    pub field_v1: bool,
+    pub mask_paint: bool,
+    pub pressure: bool,
+}
+
+impl Capabilities {
+    pub const ALL: Self = Self { field_v1: true, mask_paint: true, pressure: true };
+
+    fn negotiate(self, package: &crate::ReviewedPackage) -> Result<Self, String> {
+        let crate::ReviewedPackage::Recipe { recipe, .. } = package else { return Ok(Self::default()) };
+        let required = Self {
+            field_v1: recipe.field.is_some(),
+            mask_paint: recipe.brushes.is_some(),
+            pressure: recipe.brushes.as_ref().is_some_and(|b| b.uses_pressure()),
+        };
+        if required.field_v1 && !self.field_v1 {
+            return Err("This adapter lacks pixel fields v1.".into());
+        }
+        if required.mask_paint && !self.mask_paint {
+            return Err("This adapter lacks brush masks.".into());
+        }
+        if required.pressure && !self.pressure {
+            return Err("This pack requires pressure input.".into());
+        }
+        Ok(required)
+    }
+}
+
 /// UI summary. The private identity also distinguishes identical imports in different sessions.
 #[derive(Clone, Debug)]
 pub struct Offer {
     pub status: Status,
     pub permission: &'static str,
+    pub required: Capabilities,
     pub settings: Settings,
     import: Weak<()>,
 }
@@ -77,7 +109,36 @@ pub struct Grant<T> {
     import: Weak<()>,
     target: T,
     settings: Settings,
-    cancelled: AtomicBool,
+    cancellation: Cancellation,
+}
+
+/// A worker can observe cancellation and reimport. It cannot authorize an edit.
+#[derive(Debug, Clone)]
+pub struct Cancellation {
+    import: Weak<()>,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Cancellation {
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire) || self.import.strong_count() == 0
+    }
+}
+
+impl<T> Drop for Grant<T> {
+    fn drop(&mut self) {
+        self.cancellation.cancel();
+    }
+}
+
+/// The only optional resources a Portrait recipe can provide.
+pub struct PortraitResources<'a> {
+    pub field: Option<&'a craft_field::Field>,
+    pub brushes: Option<craft_brush_pack::Pack>,
 }
 
 const STALE: &str = "The package or target changed. Review again. Nothing was applied.";
@@ -85,19 +146,25 @@ const STALE: &str = "The package or target changed. Review again. Nothing was ap
 impl Review {
     /// Negotiate only the operation that this native adapter can perform.
     pub fn offer(&self, supported: Reference) -> Result<Offer, String> {
+        self.offer_with(supported, Capabilities::default())
+    }
+
+    pub fn offer_with(&self, supported: Reference, capabilities: Capabilities) -> Result<Offer, String> {
         let import = self.0.as_ref().ok_or("Import a package for review first.")?;
         let settings = import.package.settings().ok_or("Glow is available for receipt review only.")?;
         let wanted = settings.operation();
         if wanted != supported {
             return Err(format!("{} needs {}. Choose a {} package.", wanted.name(), wanted.host(), supported.name()));
         }
-        Ok(Offer { status: import.status(), permission: wanted.permission(), settings, import: Arc::downgrade(&import.identity) })
+        let required = capabilities.negotiate(&import.package)?;
+        Ok(Offer { required, status: import.status(), permission: wanted.permission(), settings, import: Arc::downgrade(&import.identity) })
     }
 
     /// Call from explicit consent only. A receipt comparison alone never takes this step.
     pub fn enable<T: PartialEq>(&self, offer: &Offer, target: T) -> Result<Grant<T>, String> {
-        let current = self.offer(offer.settings.operation())?;
+        let current = self.offer_with(offer.settings.operation(), offer.required)?;
         if !current.import.ptr_eq(&offer.import)
+            || current.required != offer.required
             || current.status != offer.status
             || current.settings != offer.settings
             || current.permission != offer.permission
@@ -107,14 +174,15 @@ impl Review {
         if matches!(current.status.comparison, Some(ReceiptComparison::Invalid | ReceiptComparison::Mismatch)) {
             return Err("Receipt did not match. Review the file again.".into());
         }
-        Ok(Grant { import: current.import, target, settings: current.settings, cancelled: AtomicBool::new(false) })
+        let cancellation = Cancellation { import: current.import.clone(), cancelled: Arc::new(AtomicBool::new(false)) };
+        Ok(Grant { import: current.import, target, settings: current.settings, cancellation })
     }
 }
 
 impl<T: PartialEq> Grant<T> {
     /// Recheck before reading input and when returning a private result. A failed check is terminal.
     pub fn check(&self, review: &Review, current: &T) -> Result<Settings, String> {
-        if self.cancelled.load(Ordering::Acquire)
+        if self.cancellation.is_cancelled()
             || !review.0.as_ref().is_some_and(|i| self.import.ptr_eq(&Arc::downgrade(&i.identity)))
             || current != &self.target
         {
@@ -125,7 +193,28 @@ impl<T: PartialEq> Grant<T> {
     }
 
     pub fn cancel(&self) {
-        self.cancelled.store(true, Ordering::Release);
+        self.cancellation.cancel();
+    }
+
+    pub fn cancellation(&self) -> Cancellation {
+        self.cancellation.clone()
+    }
+
+    pub fn portrait<'a>(&self, review: &'a Review, current: &T) -> Result<PortraitResources<'a>, String> {
+        if !matches!(self.check(review, current)?, Settings::Portrait { .. }) {
+            return Err("Choose a Portrait package.".into());
+        }
+        let mut resources = PortraitResources { field: None, brushes: None };
+        if let Some(crate::ReviewedPackage::Recipe { recipe, .. }) = review.0.as_ref().map(|i| &i.package) {
+            resources.field = recipe.field.as_ref();
+            resources.brushes = recipe
+                .brushes
+                .as_ref()
+                .map(|b| b.bind(&craft_brush_pack::KNOWN_CAPABILITIES))
+                .transpose()
+                .map_err(|e| format!("Cannot use brush pack. {e:?}"))?;
+        }
+        Ok(resources)
     }
 
     /// Consume immediately before native adoption, under the same editor write access as the edit.

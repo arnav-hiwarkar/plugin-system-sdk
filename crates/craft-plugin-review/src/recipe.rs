@@ -5,7 +5,9 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 0];
+pub const API: [u16; 2] = [1, 1];
+pub use craft_brush_pack::PackFile;
+pub use craft_field::{Field, Node};
 
 /// A declaration can be edited in JSON or built from the typed SDK. Only validated bytes cross into review.
 #[derive(Debug, Serialize, Deserialize)]
@@ -16,12 +18,16 @@ pub struct Recipe {
     pub version: [u32; 3],
     pub api: [u16; 2],
     pub settings: Settings,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<Field>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brushes: Option<PackFile>,
 }
 
 impl Recipe {
     pub fn new(id: &str, version: [u32; 3], settings: Settings) -> Result<Self, String> {
         let id = ExtensionId::new(id).map_err(|e| e.to_string())?;
-        let recipe = Self { schema: SCHEMA_ID.into(), id, version, api: API, settings };
+        let recipe = Self { schema: SCHEMA_ID.into(), id, version, api: API, settings, field: None, brushes: None };
         recipe.validate()?;
         Ok(recipe)
     }
@@ -64,6 +70,17 @@ impl Recipe {
         let [major, minor] = self.api;
         if major != API[0] || minor > API[1] {
             return Err(format!("Recipe requires API {major}.{minor}. This kit supports {}.{}.", API[0], API[1]));
+        }
+        if self.field.is_some() || self.brushes.is_some() {
+            if minor < 1 || !matches!(self.settings, Settings::Portrait { .. }) {
+                return Err("Fields and brush packs require the Portrait adapter and recipe API 1.1.".into());
+            }
+            if let Some(field) = &self.field {
+                field.validate()?;
+            }
+            if let Some(brushes) = &self.brushes {
+                brushes.bind(&craft_brush_pack::KNOWN_CAPABILITIES).map_err(|e| format!("Invalid brush pack. {e:?}"))?;
+            }
         }
         let unit = |v: f32| (0.0..=1.0).contains(&v);
         let valid = match self.settings {

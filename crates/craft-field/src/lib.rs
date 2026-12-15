@@ -1,0 +1,153 @@
+//! Version 1 of a finite vector expression over a single pixel and its position.
+//! Each instruction writes one register. Only earlier registers can be read.
+//! There are no calls, jumps, external resources or access to neighboring pixels.
+
+use serde::{Deserialize, Serialize};
+
+pub const MAX_NODES: usize = 32;
+pub const MAX_WORK: usize = 128 * 1024 * 1024;
+const LANES: usize = 64;
+const LIMIT: f32 = 65536.0;
+type Vector = [f32; 3];
+type Block = [Vector; LANES];
+
+/// RGB triples or xyz vectors. Scalar results are broadcast to all three components.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Node {
+    Source,
+    Position,
+    Constant(Vector),
+    Add(u8, u8),
+    Sub(u8, u8),
+    Mul(u8, u8),
+    Max(u8, u8),
+    Min(u8, u8),
+    Dot(u8, u8),
+    Cross(u8, u8),
+    Sqrt(u8),
+    Abs(u8),
+    Normalize(u8),
+    Step(u8, u8),
+    Mix(u8, u8, u8),
+}
+
+/// Position at pixel centers in a right-handed plane, y up. The shorter side spans two units.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Field {
+    pub version: u16,
+    pub nodes: Vec<Node>,
+}
+
+impl Field {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.version != 1 {
+            return Err("This host supports field version 1 only.");
+        }
+        if !(1..=MAX_NODES).contains(&self.nodes.len()) {
+            return Err("A field needs 1 to 32 nodes.");
+        }
+        for (slot, &node) in self.nodes.iter().enumerate() {
+            use Node::*;
+            let prior = |r: u8| usize::from(r) < slot;
+            let valid = match node {
+                Source | Position => true,
+                Constant(v) => v.iter().all(|x| x.abs() <= LIMIT),
+                Sqrt(a) | Abs(a) | Normalize(a) => prior(a),
+                Add(a, b) | Sub(a, b) | Mul(a, b) | Max(a, b) | Min(a, b) | Dot(a, b) | Cross(a, b) | Step(a, b) => prior(a) && prior(b),
+                Mix(a, b, c) => prior(a) && prior(b) && prior(c),
+            };
+            if !valid {
+                return Err("Use finite constants within ±65536 and refer only to earlier node numbers, starting at zero.");
+            }
+        }
+        Ok(())
+    }
+
+    /// Admit a whole job before borrowing native pixels. Scratch is at most 24 KiB, reused across spans.
+    pub fn prepare(&self, width: usize, height: usize) -> Result<Kernel<'_>, &'static str> {
+        self.validate()?;
+        if !(1..=8192).contains(&width) || !(1..=8192).contains(&height) || width * height > MAX_WORK / self.nodes.len() {
+            return Err("Field exceeds the pixel or operation limit. Choose a smaller area.");
+        }
+        Ok(Kernel { nodes: &self.nodes, width, height, scale: 1.0 / width.min(height) as f32, registers: vec![[[0.0; 3]; LANES]; self.nodes.len()] })
+    }
+}
+
+/// Prepared for one image extent. Evaluate complete rows into private normalized RGB.
+pub struct Kernel<'a> {
+    nodes: &'a [Node],
+    width: usize,
+    height: usize,
+    scale: f32,
+    registers: Vec<Block>,
+}
+
+fn dot(x: Vector, y: Vector) -> f32 {
+    x[0] * y[0] + x[1] * y[1] + x[2] * y[2]
+}
+
+fn map(out: &mut [Vector], f: impl Fn(usize) -> Vector) {
+    for (i, value) in out.iter_mut().enumerate() {
+        *value = f(i).map(|x| x.clamp(-LIMIT, LIMIT));
+    }
+}
+
+impl Kernel<'_> {
+    /// The caller supplies a private row. Reject invalid input before modifying it.
+    pub fn row(&mut self, y: usize, pixels: &mut [Vector]) -> Result<(), &'static str> {
+        if y >= self.height || pixels.len() != self.width || pixels.as_flattened().iter().any(|v| !(0.0..=1.0).contains(v)) {
+            return Err("Expected one full row of normalized RGB.");
+        }
+        let fy = (self.height as f32 - (2 * y + 1) as f32) * self.scale;
+        for (block, src) in pixels.chunks_mut(LANES).enumerate() {
+            let left = block * LANES;
+            for (index, &node) in self.nodes.iter().enumerate() {
+                use Node::*;
+                let (inputs, outputs) = self.registers.split_at_mut(index);
+                let out = &mut outputs[0][..src.len()];
+                let read = |r: u8, i: usize| inputs[usize::from(r)][i];
+                macro_rules! binary {
+                    ($a:ident, $b:ident, $op:expr) => {
+                        map(out, |i| {
+                            let (x, y) = (read($a, i), read($b, i));
+                            std::array::from_fn(|c| ($op)(x[c], y[c]))
+                        })
+                    };
+                }
+                match node {
+                    Source => out.copy_from_slice(src),
+                    Position => map(out, |i| [((2 * (left + i) + 1) as f32 - self.width as f32) * self.scale, fy, 0.0]),
+                    Constant(v) => out.fill(v),
+                    Add(a, b) => binary!(a, b, |x, y| x + y),
+                    Sub(a, b) => binary!(a, b, |x, y| x - y),
+                    Mul(a, b) => binary!(a, b, |x, y| x * y),
+                    Max(a, b) => binary!(a, b, f32::max),
+                    Min(a, b) => binary!(a, b, f32::min),
+                    Step(a, b) => binary!(a, b, |edge, x| if x >= edge { 1.0 } else { 0.0 }),
+                    Dot(a, b) => map(out, |i| [dot(read(a, i), read(b, i)); 3]),
+                    Cross(a, b) => map(out, |i| {
+                        let ([x, y, z], [u, v, w]) = (read(a, i), read(b, i));
+                        [y * w - z * v, z * u - x * w, x * v - y * u]
+                    }),
+                    Sqrt(a) => map(out, |i| read(a, i).map(|v| v.max(0.0).sqrt())),
+                    Abs(a) => map(out, |i| read(a, i).map(f32::abs)),
+                    Normalize(a) => map(out, |i| {
+                        let x = read(a, i);
+                        let len = dot(x, x).sqrt();
+                        if len > 1e-8 { x.map(|v| v / len) } else { [0.0; 3] }
+                    }),
+                    Mix(a, b, t) => map(out, |i| {
+                        let (x, y, w) = (read(a, i), read(b, i), read(t, i));
+                        std::array::from_fn(|c| x[c] + (y[c] - x[c]) * w[c].clamp(0.0, 1.0))
+                    }),
+                }
+            }
+            let result = &self.registers[self.nodes.len() - 1];
+            for (pixel, value) in src.iter_mut().zip(result) {
+                *pixel = value.map(|x| x.clamp(0.0, 1.0));
+            }
+        }
+        Ok(())
+    }
+}

@@ -14,3 +14,5 @@ craft-ext-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11.1"
+craft-brush-pack = { path = "../craft-brush-pack" }
+craft-field = { path = "../craft-field" }

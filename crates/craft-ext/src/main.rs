@@ -136,17 +136,18 @@ fn inspect(path: &Path) -> Result<()> {
     let mut review = Review::default();
     let status = review.import(&bytes)?;
     if let Some(entry) = review.operation() {
-        let offer = review.offer(entry)?;
+        let offer = review.offer_with(entry, craft_plugin_review::Capabilities::ALL)?;
         let [major, minor, patch] = status.version;
         return line(&format!(
-            "OFF — {} · {}\nID {} · version {major}.{minor}.{patch} · digest {}\nSchema {} · no guest code or extra grants\n{}\n{:?}",
+            "OFF — {} · {}\nID {} · version {major}.{minor}.{patch} · digest {}\nSchema {} · no guest code or extra grants\n{}\n{:?}\nRequires {:?}",
             entry.host(),
             entry.name(),
             status.id,
             status.digest,
             status.schema,
             offer.permission,
-            offer.settings
+            offer.settings,
+            offer.required
         ));
     }
     let p = Package::read(&bytes, SDK).map_err(|_| invalid)?;
