@@ -188,3 +188,7 @@ Open **Portrait → Portal** to reveal a striped reference inside a soft oval. U
 The separate Studio feature `gpu-preview` enables **Try GPU for this sample** on Portrait. It starts off. Try Prism or Portal with no paint, detail and tone at 1, and full rectangular coverage. The caption names the backend. Unsupported fields, a busy device, adapter failure or refused readback use the original CPU path.
 
 The worker dispatches an 8 × 8 compute grid against private RGBA8 inputs. It reuses the last pipeline when only control values or dimensions change. Input, output and readback buffers belong to one preview. A cancelled preview never replaces the active one. Submitted GPU work can still finish. The two-second queue wait excludes adapter setup, compilation and driver cleanup. Numeric agreement and performance have not been measured. Native editor Apply continues to use the CPU.
+
+## Place an adjustment on the image
+
+Try **Portrait → Prism**, then **Edit blocks → Add focus** and keep the program. Choose **Focus** above the sample, click or drag and release to change both defaults in one undo step. Adjust Focus radius and Feather in the properties. Choose **Compare** to return to the original/result divider. The same interaction works on **Portal → Center**. While editing the block graph, keep changes before positioning handles. Each point uses two ordinary unit controls.

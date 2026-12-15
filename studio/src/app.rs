@@ -502,7 +502,17 @@ impl Studio {
                 }
             });
         }
-        self.preview.show(ui, &mut self.view);
+        let controls = if !self.editing() && operation == Reference::Portrait { artifact.controls.as_slice() } else { &[] };
+        if let Some((point, xy)) = self.preview.canvas(ui, &mut self.view, controls) {
+            match self.draft.set_point(&point, xy) {
+                Ok(()) => {
+                    self.remember(artifact.source.clone(), None);
+                    self.refresh(ui.ctx());
+                }
+                Err(e) => self.notice = Some(Err(e)),
+            }
+            return;
+        }
         ui.separator();
         if let Some(field) = &artifact.field {
             ui.label(field.as_str());

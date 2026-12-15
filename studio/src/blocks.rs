@@ -250,6 +250,22 @@ impl Workspace {
                 {
                     self.insert(end, Op::Mix);
                     changed = true;
+                } else if self.original.settings.operation() == Reference::Portrait
+                    && ui
+                        .button("Add focus")
+                        .on_hover_text("Confine this effect to a feathered oval. Drag Focus in the sample after keeping the program.")
+                        .clicked()
+                {
+                    match self.rebuild(&self.blocks).and_then(|draft| draft.with_focus()).and_then(|next| next.blocks()) {
+                        Ok(blocks) => {
+                            self.blocks = blocks;
+                            self.selected = self.blocks.len() - 1;
+                            self.import_error = None;
+                            self.solo = false;
+                            changed = true;
+                        }
+                        Err(e) => self.import_error = Some(e),
+                    }
                 } else if end > 0
                     && self.original.settings.operation() == Reference::Formation
                     && !self.blocks.iter().any(|b| b.op == Op::Time)

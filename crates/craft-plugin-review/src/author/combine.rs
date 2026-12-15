@@ -239,3 +239,52 @@ impl Draft {
         Ok(combined)
     }
 }
+
+impl Draft {
+    /// Limit a Portrait program to a feathered oval. The kit emits editable ordinary expressions.
+    pub fn with_focus(&self) -> Result<Self, String> {
+        if self.settings.operation() != Reference::Portrait {
+            return Err("Choose a Portrait program for a focus point.".into());
+        }
+        let mut blocks = self.blocks()?;
+        if blocks.iter().filter(|b| matches!(b.op, Op::Slider | Op::Color)).count() > 4 {
+            return Err("Free four control slots for a point, radius and feather.".into());
+        }
+        let center = unique("Focus", 28, |label| {
+            blocks.iter().any(|b| [" X", " Y"].iter().any(|suffix| b.label.eq_ignore_ascii_case(&format!("{label}{suffix}"))))
+        });
+        let adjusted = if blocks.is_empty() { push(&mut blocks, Block::new("adjusted", Op::Source)) } else { (blocks.len() - 1) as u8 };
+        let get = |blocks: &mut Vec<Block>, op: Op, name: &str| {
+            if let Some(i) = blocks.iter().position(|b| b.op == op) { i as u8 } else { push(blocks, Block::new(name, op)) }
+        };
+        let original = get(&mut blocks, Op::Original, "original");
+        let uv = get(&mut blocks, Op::Uv, "uv");
+        let mut slider = |name: &str, label: String, range: [f32; 3]| {
+            let mut b = Block::new(name, Op::Slider);
+            b.value = range;
+            b.label = label;
+            push(&mut blocks, b)
+        };
+        let x = slider("focusX", format!("{center} X"), [0.5, 0.0, 1.0]);
+        let y = slider("focusY", format!("{center} Y"), [0.5, 0.0, 1.0]);
+        let radius = slider("focusRadius", "Focus radius".into(), [0.25, 0.0, 1.0]);
+        let feather = slider("feather", "Feather".into(), [0.1, 0.001, 0.5]);
+        let zero = push(&mut blocks, Block::new("zero", Op::Value));
+        let mut connect = |name: &str, op: Op, inputs: [u8; 3]| {
+            let mut b = Block::new(name, op);
+            b.inputs = inputs;
+            push(&mut blocks, b)
+        };
+        let center = connect("point", Op::Join, [x, y, zero]);
+        let distance = connect("distance", Op::Distance, [uv, center, 0]);
+        let outer = connect("outer", Op::Add, [radius, feather, 0]);
+        let outside = connect("outside", Op::Smooth, [radius, outer, distance]);
+        connect("focused", Op::Mix, [adjusted, original, outside]);
+        if blocks.len() > Block::LIMIT {
+            return Err(format!("The focused program needs {} blocks. Compact it first or simplify the effect.", blocks.len()));
+        }
+        let next = self.with_blocks(&blocks)?;
+        next.recipe()?.pack()?;
+        Ok(next)
+    }
+}

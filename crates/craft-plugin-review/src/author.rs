@@ -99,6 +99,20 @@ impl Draft {
         Ok(())
     }
 
+    /// Commit both axes together. A handle from a previous draft cannot edit unrelated controls.
+    pub fn set_point(&mut self, point: &crate::ControlPoint, [x, y]: [f32; 2]) -> Result<(), String> {
+        let controls = self.recipe()?.controls()?;
+        if !crate::Control::points(&controls).contains(point) {
+            return Err("Choose a point from this draft.".into());
+        }
+        let mut next = self.clone();
+        next.set_default(point.x, x)?;
+        next.set_default(point.y, y)?;
+        next.prepare()?;
+        *self = next;
+        Ok(())
+    }
+
     pub fn set_color(&mut self, index: usize, rgb: [f32; 3]) -> Result<(), String> {
         let recipe = self.recipe()?;
         let binding = recipe.colors.get(index).ok_or("Choose an existing color control.")?;

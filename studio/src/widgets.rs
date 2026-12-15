@@ -183,7 +183,15 @@ impl Display {
         }
     }
 
-    pub fn show(&self, ui: &mut Ui, split: &mut f32, held: &mut usize) {
+    pub fn show(
+        &self,
+        ui: &mut Ui,
+        split: &mut f32,
+        held: &mut usize,
+        controls: &[craft_plugin_review::Control],
+        selected: &mut Option<String>,
+    ) -> Option<(craft_plugin_review::ControlPoint, [f32; 2])> {
+        let mut update = None;
         match self {
             Self::Exposure(graph) => graph.show(ui, held),
             Self::Scene(texture) => {
@@ -192,37 +200,70 @@ impl Display {
                 ui.small("Faceted layout preview. Check materials, lighting and the active camera in EffectCraft.");
             }
             Self::Images { before, after, caption } => {
+                let points = craft_plugin_review::Control::points(controls);
+                if !points.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.selectable_value(selected, None, "Compare");
+                        for point in &points {
+                            ui.selectable_value(selected, Some(point.label.clone()), point.label.as_str());
+                        }
+                    });
+                }
+                let active = points.into_iter().find(|p| selected.as_ref() == Some(&p.label));
                 let [width, height] = before.size();
                 let ratio = height as f32 / width as f32;
                 let w = ui.available_width().min(700.0).min(460.0 / ratio);
                 let (rect, drag) = ui.allocate_exact_size(vec2(w, w * ratio), egui::Sense::click_and_drag());
-                if let Some(p) = drag.interact_pointer_pos() {
+                if active.is_none()
+                    && rect.is_positive()
+                    && let Some(p) = drag.interact_pointer_pos()
+                {
                     *split = ((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
                 }
                 let x = rect.left() + rect.width() * *split;
                 let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
                 ui.painter().image(after.id(), rect, uv, Color32::WHITE);
-                if *split > 0.0 {
+                if active.is_none() && *split > 0.0 {
                     let left = Rect::from_min_max(rect.min, pos2(x, rect.bottom()));
                     ui.painter().with_clip_rect(left.intersect(ui.clip_rect())).image(before.id(), rect, uv, Color32::WHITE);
                     ui.painter().vline(x, rect.y_range(), (1.5, Color32::WHITE));
                 }
-                ui.horizontal_wrapped(|ui| {
-                    if ui.button("Before").clicked() {
-                        *split = 1.0;
+                if let Some(point) = active {
+                    let original = [controls[point.x].default, controls[point.y].default];
+                    let mut xy = original;
+                    if rect.is_positive()
+                        && (drag.is_pointer_button_down_on() || drag.clicked() || drag.drag_stopped())
+                        && let Some(p) = drag.interact_pointer_pos()
+                    {
+                        xy = [((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0), ((p.y - rect.top()) / rect.height()).clamp(0.0, 1.0)];
+                        if xy != original && (drag.clicked() || drag.drag_stopped()) {
+                            update = Some((point, xy));
+                        }
                     }
-                    if ui.button("Split").clicked() {
-                        *split = 0.5;
-                    }
-                    if ui.button("After").clicked() {
-                        *split = 0.0;
-                    }
-                    ui.weak("Drag the divider");
-                });
+                    let center = rect.min + vec2(rect.width() * xy[0], rect.height() * xy[1]);
+                    ui.painter().circle_stroke(center, 8.0, (4.0, Color32::BLACK));
+                    ui.painter().circle_stroke(center, 8.0, (2.0, Color32::WHITE));
+                    ui.painter().circle_filled(center, 2.5, ui.visuals().selection.bg_fill);
+                    ui.weak(format!("X {:.3}   Y {:.3}   ·   Release to update both defaults", xy[0], xy[1]));
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("Before").clicked() {
+                            *split = 1.0;
+                        }
+                        if ui.button("Split").clicked() {
+                            *split = 0.5;
+                        }
+                        if ui.button("After").clicked() {
+                            *split = 0.0;
+                        }
+                        ui.weak("Drag the divider");
+                    });
+                }
                 ui.small(caption.as_str());
             }
             Self::Timeline { levels, cuts } => timeline(ui, levels, cuts),
         }
+        update
     }
 }
 

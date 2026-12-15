@@ -15,11 +15,12 @@ pub struct Preview {
     job: Option<PreviewTask<sample::Output>>,
     sample: Option<Result<Display, String>>,
     split: f32,
+    point: Option<String>,
 }
 
 impl Preview {
     pub fn new() -> Self {
-        Self { due: Some(Instant::now()), job: None, sample: None, split: 0.42 }
+        Self { due: Some(Instant::now()), job: None, sample: None, point: None, split: 0.42 }
     }
 
     pub fn queue(&mut self, ctx: &egui::Context, valid: bool) {
@@ -55,11 +56,20 @@ impl Preview {
     }
 
     pub fn show(&mut self, ui: &mut Ui, view: &mut View) {
+        let _ = self.canvas(ui, view, &[]);
+    }
+
+    pub fn canvas(
+        &mut self,
+        ui: &mut Ui,
+        view: &mut View,
+        controls: &[craft_plugin_review::Control],
+    ) -> Option<(craft_plugin_review::ControlPoint, [f32; 2])> {
         match &self.sample {
             None => {
                 ui.spinner();
             }
-            Some(Ok(display)) => display.show(ui, &mut self.split, &mut view.held),
+            Some(Ok(display)) => return display.show(ui, &mut self.split, &mut view.held, controls, &mut self.point),
             Some(Err(e)) => {
                 ui.colored_label(ui.visuals().error_fg_color, e.as_str());
                 if ui.button("Retry preview").clicked() {
@@ -67,5 +77,6 @@ impl Preview {
                 }
             }
         }
+        None
     }
 }
