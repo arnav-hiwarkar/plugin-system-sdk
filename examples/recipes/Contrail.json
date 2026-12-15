@@ -1,0 +1,62 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.contrail",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    17
+  ],
+  "settings": {
+    "Beacon": {
+      "search": 0,
+      "threshold": 0.75,
+      "radius": 92,
+      "intensity": 2.4,
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "streak": 0.8,
+      "angle_degrees": 12,
+      "ring": 0.48
+    }
+  },
+  "program": [
+    "input = source",
+    "a = value 0.14",
+    "b = value 0.86",
+    "x = mix a b input",
+    "from4 = value 0.56",
+    "to4 = value 0.48",
+    "offset = mix from4 to4 input",
+    "from5 = value 3.14",
+    "to5 = value 12.57",
+    "turn = mix from5 to5 input",
+    "angle = mul input turn",
+    "wave = sin angle",
+    "from8 = value 0.09",
+    "to8 = value 0.22",
+    "lift = mix from8 to8 input",
+    "shift = mul wave lift",
+    "y = add offset shift",
+    "one = value 1",
+    "path = join x y one",
+    "from13 = vector 1 0.83 0.53",
+    "to13 = vector 0.03 0.77 1",
+    "colorA = mix from13 to13 input",
+    "from14 = vector 1 0.21 0.08",
+    "to14 = vector 0.83 0.1 1",
+    "colorB = mix from14 to14 input",
+    "light = mix colorA colorB input",
+    "from16 = value 1",
+    "to16 = value 0.36",
+    "flare = mix from16 to16 input",
+    "shape = join one flare input",
+    "result = outputs path light shape"
+  ]
+}

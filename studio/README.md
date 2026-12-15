@@ -35,6 +35,8 @@ Choose **Portrait → Relief** and open a photo sample. Rotate **Light angle** a
 
 ## Save named variations
 
+Try **Dialogue → Panel → Edit blocks → Transition between variations**. Choose Host lead and Guest lead. Select Ease by clip time, then **Preview transition**. Inspect the two Mix blocks or cancel. **Keep program** converts the choices to one program with adjustable start and end controls. The original variations return on Undo. Save a new source and ID to keep both. See [transition examples](../docs/plugin-author-path.md#turn-two-variations-into-a-transition).
+
 Choose **Grade → Duet**. Under **Package controls → Variations**, use **Rosewood** and adjust the two colors. Type a new name and click **Capture**. Compare two choices with **Use**, then leave your preferred defaults on screen and export. **Update** overwrites a stored choice with the current control values. **Remove** deletes just that choice. **Undo edit** reverses either action.
 
 Use **From source…** to capture the default sliders and colors from another compatible JSON file under a new name. Native settings such as layer count and brush packs stay fixed. Choose the same control labels and types. See [variation rules and CLI commands](../docs/plugin-author-path.md#save-several-variations-in-one-package).

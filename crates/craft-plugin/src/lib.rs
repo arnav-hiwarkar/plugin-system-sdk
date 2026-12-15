@@ -42,7 +42,7 @@ macro_rules! plugin {
 #[cfg(feature = "recipes")]
 pub mod author {
     pub use craft_plugin_review::{
-        Block, ColorBinding, ColorControl, Combine, Control, Cubic, Draft, MAX_CUBE_BYTES, Op, Settings, Slider, Template, Variation,
+        Block, ColorBinding, ColorControl, Combine, Control, Cubic, Draft, MAX_CUBE_BYTES, Op, Settings, Slider, Template, Transition, Variation,
         VariationChoice, read_cube,
         recipe::{
             API, Appearance, BrushSpec, Drift, Field, FieldInfo, Formation, Grade, Instance, Lut, Node, PackFile, RasterRow, Recipe, SCHEMA_ID, Solid,

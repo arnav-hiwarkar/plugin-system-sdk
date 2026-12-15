@@ -90,6 +90,29 @@ A different label, type or out-of-range value blocks packing. When working in th
 
 Try [Transit](../examples/recipes/Transit.json) for a light with coordinated path and tint or [Impression](../examples/recipes/Impression.json) for outlines. [Panel](../examples/recipes/Panel.json) offers three Dialogue detector settings under **Adjust detection…**. Inspect those controls before recalculating. Recalculation replaces manual camera choices.
 
+### Turn two variations into a transition
+
+In Studio, open Panel and choose **Edit blocks → Transition between variations**. Choose **Host lead** and **Guest lead**, select **Ease by clip time** and click **Preview transition**. Inspect the Mix blocks for the two microphone weights. **Cancel** restores Panel. **Keep program** makes one undoable edit. Set a new ID and save to a new file to keep both sources.
+
+The CLI creates a new source at version 1.0.0. From a folder with copies of the example JSON files, use the following commands.
+
+```text
+craft-ext transition Panel.json --from "Host lead" --to "Guest lead" --smooth --id studio.example.handover
+craft-ext transition Transit.json --from Glide --to Switchback --linear --id studio.example.contrail
+craft-ext transition Duet.json --from Indigo --to Rosewood --slider --id studio.example.crossfade
+craft-ext pack studio.example.handover.json
+```
+
+| Mode | Editable result |
+|---|---|
+| [Handover](../examples/recipes/Handover.json) · `--smooth` | **Transition start** and **Transition end** set the easing interval. Equal edges give a step. Reverse the edges to reverse the transition. The remaining two detector controls are shared. |
+| [Contrail](../examples/recipes/Contrail.json) · `--linear` | The input directly controls all six changing parameters, including travel and streak. This uses 31 blocks. Easing this pair would require 34, over the limit of 32. |
+| [Crossfade](../examples/recipes/Crossfade.json) · `--slider` | One **Transition** control starts halfway between two sets of black point, white point, shadow color, highlight color and amount. Try it in all three editors. |
+
+Linear and smooth transitions read layer time in Beacon and Drift, clip progress in Pulse and Dialogue, object order in Formation and source brightness in Grade, Mend and Portrait. Brightness is a dot product with RGB weights 0.2126, 0.7152 and 0.0722. On Portrait this adds a source read even if the original effect only used detail.
+
+In Rust call `draft.transition("Host lead", "Guest lead", Transition::Smooth)?`. The other modes are `Transition::Slider` and `Transition::Linear`. This creates one editable graph under the current ID. The kit interpolates control **values** before the effect computes its result. A nonlinear effect can take a different path from a dissolve between rendered pictures. Shared controls keep the common value. Differing controls become pairs of numeric or RGB blocks feeding Mix. The result drops unused branches and the variations list. It preserves native settings, brushes, embedded look and the adapter's permissions. The same operation and sample limits apply.
+
 ### Extract part of a program
 
 In [Estuary](../examples/recipes/Estuary.json), the `tinted` block mixes two colors by brightness. Preview it in **Edit blocks** by selecting that row and checking **Preview selected block**. This evaluates the branch in the base operation, including its native settings. Select **Extract selected branch** to remove the unrelated blocks and controls, or uncheck the preview box to return to the full program. **Remove unused blocks** keeps only the path to the final result. Keep or cancel the edit as a unit.
