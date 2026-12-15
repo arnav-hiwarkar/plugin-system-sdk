@@ -100,3 +100,95 @@ impl Template {
         Ok(draft)
     }
 }
+
+/// Search metadata and actual review requirements for one editable example.
+/// This owns no session, grant, imported file or preview.
+#[derive(Debug)]
+pub struct TemplateInfo {
+    pub template: Template,
+    pub api: [u16; 2],
+    pub destinations: Vec<crate::Destination>,
+    pub permission: &'static str,
+    pub field: Option<crate::recipe::FieldInfo>,
+    pub required: crate::Capabilities,
+    pub controls: Vec<String>,
+    pub variations: Vec<String>,
+    terms: String,
+}
+
+impl Template {
+    /// Build the index from the same canonical bytes a picker would review.
+    pub fn info(self) -> Result<TemplateInfo, String> {
+        let draft = Draft::parse(self.source)?;
+        if draft.settings.operation() != self.operation {
+            return Err("Template operation does not match the recipe.".into());
+        }
+        let mut terms = format!("{} {} {}", self.name, self.operation.name(), self.description);
+        if let Some(lines) = &draft.program {
+            for line in lines {
+                terms.push(' ');
+                terms.push_str(line);
+            }
+        }
+        let recipe = draft.lower()?;
+        let mut review = crate::Review::default();
+        review.import(&recipe.pack()?)?;
+        let offer = review.offer_with(self.operation, crate::Capabilities::ALL)?;
+        let destinations = offer.destinations();
+        let controls: Vec<_> = offer.controls.iter().map(|c| c.label.clone()).chain(offer.colors.iter().map(|c| c.label.clone())).collect();
+        let variations: Vec<_> = offer.variations.iter().map(|v| v.name.clone()).collect();
+        for name in controls.iter().chain(&variations) {
+            terms.push(' ');
+            terms.push_str(name);
+        }
+        for editor in destinations.iter().filter(|d| d.compatible.is_ok()) {
+            terms.push(' ');
+            terms.push_str(editor.editor);
+        }
+        let required = offer.required;
+        for (present, label) in [
+            (required.outputs, "multiple outputs"),
+            (required.variations, "variation"),
+            (required.sliders, "slider"),
+            (required.colors, "color picker"),
+            (required.mask_paint, "mask brush"),
+            (required.pressure, "pressure"),
+            (required.raster, "raster"),
+            (required.offset_samples, "offset sample"),
+            (required.lut, "cube lut"),
+            (required.frame_signals, "frame measurements"),
+            (required.object_time, "animated motion"),
+        ] {
+            if present {
+                terms.push(' ');
+                terms.push_str(label);
+            }
+        }
+        Ok(TemplateInfo {
+            template: self,
+            api: recipe.api,
+            destinations,
+            permission: offer.permission,
+            field: offer.field,
+            required,
+            controls,
+            variations,
+            terms: terms.to_lowercase(),
+        })
+    }
+
+    /// Evaluate each example independently. Report a broken example without hiding the rest.
+    pub fn index() -> &'static [Result<TemplateInfo, String>] {
+        static INDEX: std::sync::OnceLock<Vec<Result<TemplateInfo, String>>> = std::sync::OnceLock::new();
+        INDEX.get_or_init(|| Self::ALL.iter().map(|t| t.info().map_err(|e| format!("{} · {e}", t.name))).collect())
+    }
+
+    /// Match every search term against a template. Only compatible destinations satisfy the editor filter.
+    pub fn search<'a>(query: &str, editor: Option<&'a str>) -> impl Iterator<Item = &'static TemplateInfo> + 'a {
+        let words = query.to_lowercase();
+        Self::index().iter().filter_map(|item| item.as_ref().ok()).filter(move |info| {
+            editor.is_none_or(|name| info.destinations.iter().any(|d| d.compatible.is_ok() && d.editor.eq_ignore_ascii_case(name)))
+                && words.split_whitespace().all(|word| info.terms.contains(word))
+        })
+    }
+}

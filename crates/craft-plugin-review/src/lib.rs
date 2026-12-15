@@ -11,7 +11,7 @@ pub use author::{
     curve::Cubic,
     fragment::Fragment,
     gradient::{Gradient, GradientInput, Interpolation, Stop},
-    templates::Template,
+    templates::{Template, TemplateInfo},
     transition::Transition,
 };
 mod adapter;
