@@ -5,15 +5,15 @@ macro_rules! operators {
     ($($op:ident $word:literal ($($arg:ident),+) $help:literal),+ $(,)?) => {
         /// The author palette. Each operator has a fixed number of input ports.
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum Op { Source, Position, Value, Vector, Slider, $($op),+ }
+        pub enum Op { Source, Position, Value, Vector, Slider, Color, $($op),+ }
 
         impl Op {
-            pub const ALL: &'static [Self] = &[Self::Source,Self::Position,Self::Value,Self::Vector,Self::Slider,$(Self::$op),+];
+            pub const ALL: &'static [Self] = &[Self::Source,Self::Position,Self::Value,Self::Vector,Self::Slider,Self::Color,$(Self::$op),+];
 
             pub fn name(self) -> &'static str {
                 match self {
                     Self::Source => "source", Self::Position => "position", Self::Value => "value",
-                    Self::Vector => "vector", Self::Slider => "slider", $(Self::$op => $word),+
+                    Self::Vector => "vector", Self::Slider => "slider", Self::Color=>"color", $(Self::$op => $word),+
                 }
             }
 
@@ -23,6 +23,7 @@ macro_rules! operators {
                     Self::Position => "Pixel coordinates about the center of the selection, with y pointing up.",
                     Self::Value => "One number repeated across the three channels.",
                     Self::Vector => "Three numbers such as RGB or a point in space.",
+                    Self::Color => "Expose a labeled RGB color picker in the editor.",
                     Self::Slider => "Expose a bounded number as a control in the editor.",
                     $(Self::$op => $help),+
                 }
@@ -30,7 +31,7 @@ macro_rules! operators {
 
             pub fn ports(self) -> &'static [&'static str] {
                 match self {
-                    Self::Source | Self::Position | Self::Value | Self::Vector | Self::Slider => &[],
+                    Self::Source | Self::Position | Self::Value | Self::Vector | Self::Slider | Self::Color => &[],
                     $(Self::$op => &[$(stringify!($arg)),+]),+
                 }
             }
@@ -114,7 +115,7 @@ impl Block {
         match self.op {
             Op::Value => line.push_str(&format!(" {a}")),
             Op::Vector => line.push_str(&format!(" {a} {b} {c}")),
-            Op::Slider => {
+            Op::Slider | Op::Color => {
                 line.push_str(&format!(" {a} {b} {c}"));
                 if !self.label.is_empty() {
                     if self.label.split_whitespace().collect::<Vec<_>>().join(" ") != self.label {
@@ -160,6 +161,10 @@ impl Draft {
                 block.value = [value[0], s.min, s.max];
                 block.label = s.label.clone();
             }
+            if let Some(c) = recipe.colors.iter().find(|c| usize::from(c.node) == i) {
+                block.op = Op::Color;
+                block.label = c.label.clone();
+            }
             blocks.push(block);
         }
         Ok(blocks)
@@ -179,6 +184,7 @@ impl Draft {
         next.program = (!lines.is_empty()).then_some(lines);
         next.field = None;
         next.sliders.clear();
+        next.colors.clear();
         next.api = API;
         next.source()?;
         Ok(next)

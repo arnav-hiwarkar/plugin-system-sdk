@@ -22,6 +22,7 @@ impl Template {
     /// The first template for each operation supplies its default slider starter.
     pub const ALL: &'static [Self] = templates![
         Grade "Harbor" "Cool shadows and warm highlights.",
+        Grade "Tritone" "Map shadows, midtones and highlights to three editable colors.",
         Grade "Copper" "Shift reds toward copper with a feathered color key.",
         Beacon "Pendulum" "Swing a light along an adjustable path.",
         Beacon "Shade" "Paint a soft or hard holdout over a traveling light.",

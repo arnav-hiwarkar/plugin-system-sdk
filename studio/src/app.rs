@@ -312,10 +312,26 @@ impl Studio {
             });
         }
         if let Ok(artifact) = &self.artifact
-            && !artifact.controls.is_empty()
+            && (!artifact.controls.is_empty() || !artifact.colors.is_empty())
         {
             ui.separator();
             ui.strong("Package controls");
+            for (index, color) in artifact.colors.iter().enumerate() {
+                let mut rgb = color.default;
+                let picked = ui
+                    .horizontal(|ui| {
+                        let picked = craft_plugin_review::ColorControl::edit(&mut rgb, |v| ui.color_edit_button_srgb(v).changed());
+                        ui.label(color.label.as_str());
+                        picked
+                    })
+                    .inner;
+                if picked {
+                    match self.draft.set_color(index, rgb) {
+                        Ok(()) => changed = true,
+                        Err(e) => self.notice = Some(Err(e)),
+                    }
+                }
+            }
             for (index, control) in artifact.controls.iter().enumerate() {
                 let mut value = control.default;
                 if ui.add(egui::Slider::new(&mut value, control.min..=control.max).text(control.label.as_str())).changed() {

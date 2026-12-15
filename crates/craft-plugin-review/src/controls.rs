@@ -24,6 +24,36 @@ pub struct Control {
     pub default: f32,
 }
 
+/// A package-defined color control targeting one entire constant.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ColorBinding {
+    pub label: String,
+    pub node: u8,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ColorControl {
+    pub label: String,
+    pub default: [f32; 3],
+}
+
+impl ColorControl {
+    /// A picker displays RGB codes. Keep the author's exact float values until an actual edit.
+    pub fn edit(value: &mut [f32; 3], show: impl FnOnce(&mut [u8; 3]) -> bool) -> bool {
+        let mut rgb = value.map(|v| (v * 255.0).round() as u8);
+        if !show(&mut rgb) {
+            return false;
+        }
+        *value = rgb.map(|v| f32::from(v) / 255.0);
+        true
+    }
+}
+
+fn label_ok(label: &str) -> bool {
+    (1..=32).contains(&label.chars().count()) && label.trim() == label && label.chars().all(|c| c.is_alphanumeric() || " -_./%()°".contains(c))
+}
+
 impl Slider {
     fn write(&self, field: &mut Field, value: f32) -> Result<(), String> {
         if !(self.min..=self.max).contains(&value) {
@@ -53,10 +83,7 @@ impl Recipe {
         let mut controls = Vec::with_capacity(self.sliders.len());
         for (index, slider) in self.sliders.iter().enumerate() {
             let Slider { label, node, axis, min, max } = slider;
-            if !(1..=32).contains(&label.chars().count())
-                || label.trim() != label.as_str()
-                || !label.chars().all(|c| c.is_alphanumeric() || " -_./%()°".contains(c))
-            {
+            if !label_ok(label) {
                 return Err("Use 1–32 letters, digits, spaces or simple unit symbols for a control label.".into());
             }
             if self.sliders[..index]
@@ -81,13 +108,51 @@ impl Recipe {
         Ok(controls)
     }
 
+    pub fn colors(&self) -> Result<Vec<ColorControl>, String> {
+        if self.colors.is_empty() {
+            return Ok(Vec::new());
+        }
+        if self.api[1] < 11 || self.colors.len() > 4 || self.sliders.len() + self.colors.len() > 8 {
+            return Err("Use recipe API 1.11 with at most four colors and eight total controls.".into());
+        }
+        let field = self.field.as_ref().ok_or("Color controls require a field.")?;
+        let mut colors = Vec::with_capacity(self.colors.len());
+        for (i, ColorBinding { label, node }) in self.colors.iter().enumerate() {
+            if !label_ok(label) {
+                return Err("Use 1–32 letters, digits, spaces or simple unit symbols for a color label.".into());
+            }
+            if self.sliders.iter().any(|s| s.label.eq_ignore_ascii_case(label) || s.node == *node)
+                || self.colors[..i].iter().any(|c| c.label.eq_ignore_ascii_case(label) || c.node == *node)
+            {
+                return Err(format!("Color {label} repeats a label or overlaps another control."));
+            }
+            let Some(Node::Constant(value)) = field.nodes.get(usize::from(*node)) else {
+                return Err(format!("{label} must target a constant register."));
+            };
+            if !value.iter().all(|x| (0.0..=1.0).contains(x)) {
+                return Err(format!("Use RGB channels from 0 to 1 for {label}."));
+            }
+            colors.push(ColorControl { label: label.clone(), default: *value });
+        }
+        Ok(colors)
+    }
+
     pub(crate) fn bind_controls(&self, values: &[f32]) -> Result<Option<Field>, String> {
-        if values.len() != self.sliders.len() {
-            return Err("Supply one value per reviewed control, in order.".into());
+        if values.len() != self.sliders.len() + 3 * self.colors.len() {
+            return Err("Supply the reviewed slider values followed by RGB triples.".into());
         }
         let Some(mut field) = self.field.clone() else { return Ok(None) };
         for (slider, &value) in self.sliders.iter().zip(values) {
             slider.write(&mut field, value)?;
+        }
+        for (binding, values) in self.colors.iter().zip(values[self.sliders.len()..].chunks_exact(3)) {
+            let Some(Node::Constant(rgb)) = field.nodes.get_mut(usize::from(binding.node)) else {
+                return Err("A color must target a constant.".into());
+            };
+            if !values.iter().all(|v| (0.0..=1.0).contains(v)) {
+                return Err(format!("Keep {} in the unit RGB range.", binding.label));
+            }
+            rgb.copy_from_slice(values);
         }
         Ok(Some(field))
     }

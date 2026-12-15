@@ -95,12 +95,13 @@ pub struct Capabilities {
     pub field_v1: bool,
     pub field_v2: bool,
     pub sliders: bool,
+    pub colors: bool,
     pub mask_paint: bool,
     pub pressure: bool,
 }
 
 impl Capabilities {
-    pub const ALL: Self = Self { field_v1: true, field_v2: true, sliders: true, mask_paint: true, pressure: true };
+    pub const ALL: Self = Self { field_v1: true, field_v2: true, sliders: true, colors: true, mask_paint: true, pressure: true };
 
     fn negotiate(self, package: &crate::ReviewedPackage) -> Result<Self, String> {
         let repair = matches!(package.settings(), Some(Settings::Mend { .. }));
@@ -111,6 +112,7 @@ impl Capabilities {
         let required = Self {
             field_v1: recipe.is_some_and(|r| r.field.is_some()),
             field_v2: recipe.and_then(|r| r.field.as_ref()).is_some_and(|f| f.version == 2),
+            colors: recipe.is_some_and(|r| !r.colors.is_empty()),
             sliders: recipe.is_some_and(|r| !r.sliders.is_empty()),
             mask_paint: repair || recipe.is_some_and(|r| r.brushes.is_some()),
             pressure: recipe.and_then(|r| r.brushes.as_ref()).is_some_and(|b| b.uses_pressure()),
@@ -123,6 +125,9 @@ impl Capabilities {
         }
         if required.sliders && !self.sliders {
             return Err("This adapter cannot show package controls.".into());
+        }
+        if required.colors && !self.colors {
+            return Err("This adapter cannot present package color pickers.".into());
         }
         if required.mask_paint && !self.mask_paint {
             return Err("This adapter lacks brush masks.".into());
@@ -142,7 +147,30 @@ pub struct Offer {
     pub required: Capabilities,
     pub settings: Settings,
     pub controls: Vec<crate::Control>,
+    pub colors: Vec<crate::ColorControl>,
     import: Weak<()>,
+}
+
+impl Offer {
+    /// Invocation values always contain scalars first, then complete RGB triples.
+    pub fn defaults(&self) -> Vec<f32> {
+        self.controls.iter().map(|c| c.default).chain(self.colors.iter().flat_map(|c| c.default)).collect()
+    }
+
+    pub fn edit_srgb(&self, values: &mut [f32], mut show: impl FnMut(&str, &mut [u8; 3]) -> bool) -> bool {
+        self.edit_colors(values, |name, channels| crate::ColorControl::edit(channels, |rgb| show(name, rgb)))
+    }
+
+    pub fn edit_colors(&self, values: &mut [f32], mut show: impl FnMut(&str, &mut [f32; 3]) -> bool) -> bool {
+        if values.len() != self.controls.len() + 3 * self.colors.len() {
+            return false;
+        }
+        let mut changed = false;
+        for (control, values) in self.colors.iter().zip(values[self.controls.len()..].as_chunks_mut::<3>().0) {
+            changed |= show(&control.label, values);
+        }
+        changed
+    }
 }
 
 /// Single-use adoption right. Drop on Cancel. T must identify the document, selection and content revision.
@@ -219,11 +247,11 @@ impl Review {
             }
             _ => wanted.permission(),
         };
-        let controls = match &import.package {
-            crate::ReviewedPackage::Recipe { recipe, .. } => recipe.controls()?,
-            _ => Vec::new(),
+        let (controls, colors) = match &import.package {
+            crate::ReviewedPackage::Recipe { recipe, .. } => (recipe.controls()?, recipe.colors()?),
+            _ => (Vec::new(), Vec::new()),
         };
-        Ok(Offer { controls, required, status: import.status(), permission, settings, import: Arc::downgrade(&import.identity) })
+        Ok(Offer { controls, colors, required, status: import.status(), permission, settings, import: Arc::downgrade(&import.identity) })
     }
 
     /// Call from explicit consent only. A receipt comparison alone never takes this step.
@@ -234,6 +262,7 @@ impl Review {
             || current.status != offer.status
             || current.settings != offer.settings
             || current.controls != offer.controls
+            || current.colors != offer.colors
             || current.permission != offer.permission
         {
             return Err(STALE.into());

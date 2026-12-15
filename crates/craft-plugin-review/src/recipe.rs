@@ -5,7 +5,7 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 10];
+pub const API: [u16; 2] = [1, 11];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
     Field, Node,
@@ -29,12 +29,15 @@ pub struct Recipe {
     pub brushes: Option<PackFile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sliders: Vec<crate::Slider>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub colors: Vec<crate::ColorBinding>,
 }
 
 impl Recipe {
     pub fn new(id: &str, version: [u32; 3], settings: Settings) -> Result<Self, String> {
         let id = ExtensionId::new(id).map_err(|e| e.to_string())?;
-        let recipe = Self { schema: SCHEMA_ID.into(), id, version, api: API, settings, field: None, brushes: None, sliders: Vec::new() };
+        let recipe =
+            Self { schema: SCHEMA_ID.into(), id, version, api: API, settings, field: None, brushes: None, sliders: Vec::new(), colors: Vec::new() };
         recipe.validate()?;
         Ok(recipe)
     }
@@ -116,6 +119,7 @@ impl Recipe {
             brushes.bind(&craft_brush_pack::KNOWN_CAPABILITIES).map_err(|e| format!("Invalid brush pack. {e:?}"))?;
         }
         self.controls()?;
+        self.colors()?;
         self.settings.validate()
     }
 }

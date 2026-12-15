@@ -17,7 +17,7 @@ Use **Templates…** to start with a shipped example. Choose **Grade → Copper*
 4. Click **Blend with input**. Check that **from** is `rgb`, **to** is `graded` and **amount** is the new slider. Change the default on the slider row to inspect the blend. Rename the row if desired. Connections follow the rename.
 5. **Keep program** saves one undoable draft change at the current recipe API. **Cancel** restores the original. Change the package ID and release number, then save source and export the package.
 
-**Insert before** creates an input without breaking existing connections. **Earlier** and **Later** move independent blocks. Reconnect consumers before deleting an input. A fork gets generated names for its numbered nodes. Use **Edit JSON** for vector-axis sliders. The block editor supports scalar sliders.
+**Insert before** creates an input without breaking existing connections. **Earlier** and **Later** move independent blocks. Reconnect consumers before deleting an input. A fork gets generated names for its numbered nodes. Use **Edit JSON** for vector-axis sliders. The block editor supports scalar sliders and RGB pickers. Choose **Templates… → Grade → Tritone** to edit the three colors. In another program, switch a vector block to **color**, give it a label and keep the program to expose the picker.
 
 ## Create a variation
 

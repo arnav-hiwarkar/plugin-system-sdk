@@ -160,6 +160,11 @@ fn inspect(path: &Path) -> Result<()> {
             use std::fmt::Write;
             write!(controls, "\n  {} = {} ({} to {})", control.label, control.default, control.min, control.max)?;
         }
+        for color in &offer.colors {
+            use std::fmt::Write;
+            let [r, g, b] = color.default;
+            write!(controls, "\n  {} = RGB({r}, {g}, {b})", color.label)?;
+        }
         return line(&format!(
             "OFF — {} · {}\nID {} · version {major}.{minor}.{patch} · digest {}\nSchema {} · no guest code or extra grants\n{}\n{:?}\nRequires {:?}{controls}",
             entry.host(),

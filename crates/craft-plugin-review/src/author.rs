@@ -5,7 +5,7 @@ pub mod blocks;
 pub mod templates;
 use crate::reference::Reference;
 use crate::{
-    Settings, Slider,
+    ColorBinding, Settings, Slider,
     glow::MAX_DECLARATION,
     recipe::{Field, Node, PackFile, Recipe},
 };
@@ -27,14 +27,16 @@ pub struct Draft {
     pub brushes: Option<PackFile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sliders: Vec<Slider>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub colors: Vec<ColorBinding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<Vec<String>>,
 }
 
 impl From<Recipe> for Draft {
     fn from(recipe: Recipe) -> Self {
-        let Recipe { schema, id, version, api, settings, field, brushes, sliders } = recipe;
-        Self { schema, id: id.as_str().into(), version, api, settings, field, brushes, sliders, program: None }
+        let Recipe { schema, id, version, api, settings, field, brushes, sliders, colors } = recipe;
+        Self { schema, id: id.as_str().into(), version, api, settings, field, brushes, sliders, colors, program: None }
     }
 }
 
@@ -61,9 +63,9 @@ impl Draft {
     }
 
     fn lower(self) -> Result<Recipe, String> {
-        let Self { schema, id, version, api, settings, field, brushes, sliders, program } = self;
+        let Self { schema, id, version, api, settings, field, brushes, sliders, colors, program } = self;
         let id = ExtensionId::new(&id).map_err(|e| e.to_string())?;
-        let recipe = Recipe { schema, id, version, api, settings, field, brushes, sliders };
+        let recipe = Recipe { schema, id, version, api, settings, field, brushes, sliders, colors };
         if let Some(lines) = program {
             return recipe.with_program(&lines);
         }
@@ -76,6 +78,7 @@ impl Draft {
         let recipe = self.recipe()?;
         let mut values: Vec<_> = recipe.controls()?.into_iter().map(|c| c.default).collect();
         *values.get_mut(index).ok_or("Choose an existing control.")? = value;
+        values.extend(recipe.colors()?.into_iter().flat_map(|c| c.default));
         let field = recipe.bind_controls(&values)?;
         if let Some(lines) = &mut self.program {
             let slider = &recipe.sliders[index];
@@ -88,6 +91,29 @@ impl Draft {
             *line = next;
         } else {
             self.field = field;
+        }
+        Ok(())
+    }
+
+    pub fn set_color(&mut self, index: usize, rgb: [f32; 3]) -> Result<(), String> {
+        let recipe = self.recipe()?;
+        let binding = recipe.colors.get(index).ok_or("Choose an existing color control.")?;
+        if !rgb.iter().all(|c| (0.0..=1.0).contains(c)) {
+            return Err("Use RGB channels from 0 to 1.".into());
+        }
+        if let Some(lines) = &mut self.program {
+            let line = &mut lines[usize::from(binding.node)];
+            let (name, _) = line.split_once('=').ok_or("Expected a named color.")?;
+            let [r, g, b] = rgb;
+            let next = format!("{} = color {r} {g} {b} {}", name.trim(), binding.label);
+            if next.len() > 256 {
+                return Err("Shorten the color label or variable name.".into());
+            }
+            *line = next;
+        } else if let Some(Node::Constant(value)) = self.field.as_mut().and_then(|f| f.nodes.get_mut(usize::from(binding.node))) {
+            *value = rgb;
+        } else {
+            return Err("Missing color constant.".into());
         }
         Ok(())
     }
@@ -113,13 +139,14 @@ impl Recipe {
         let settings = imported.settings().ok_or("Choose a reference or recipe package.")?;
         let mut copy = Self::new(id, [1, 0, 0], settings)?;
         if let ReviewedPackage::Recipe { recipe, .. } = imported {
-            let Self { id, field, brushes, sliders, .. } = *recipe;
+            let Self { id, field, brushes, sliders, colors, .. } = *recipe;
             if copy.id == id {
                 return Err("Give the copy a different package ID.".into());
             }
             copy.field = field;
             copy.brushes = brushes;
             copy.sliders = sliders;
+            copy.colors = colors;
         }
         copy.validate()?;
         Ok(copy)
@@ -132,7 +159,7 @@ impl Recipe {
 
     /// One assignment per line. The last assignment is the output.
     pub fn with_program(mut self, lines: &[impl AsRef<str>]) -> Result<Self, String> {
-        if self.field.is_some() || !self.sliders.is_empty() {
+        if self.field.is_some() || !self.sliders.is_empty() || !self.colors.is_empty() {
             return Err("Choose either a program or a numbered field with optional sliders.".into());
         }
         if !(1..=craft_field::MAX_NODES).contains(&lines.len()) {
@@ -141,7 +168,8 @@ impl Recipe {
         let mut names = Vec::with_capacity(lines.len());
         let mut nodes = Vec::with_capacity(lines.len());
         for (i, line) in lines.iter().enumerate() {
-            let (name, node) = assignment(line.as_ref(), &names, &mut self.sliders).map_err(|e| format!("Program line {}. {e}", i + 1))?;
+            let (name, node) =
+                assignment(line.as_ref(), &names, &mut self.sliders, &mut self.colors).map_err(|e| format!("Program line {}. {e}", i + 1))?;
             names.push(name);
             nodes.push(node);
         }
@@ -156,7 +184,7 @@ fn number(s: &str) -> Result<f32, String> {
     s.parse::<f32>().ok().filter(|x| x.abs() <= 65536.0).ok_or_else(|| format!("Expected a finite number within ±65536. Got {s:?}."))
 }
 
-fn assignment<'a>(line: &'a str, names: &[&str], sliders: &mut Vec<Slider>) -> Result<(&'a str, Node), String> {
+fn assignment<'a>(line: &'a str, names: &[&str], sliders: &mut Vec<Slider>, colors: &mut Vec<ColorBinding>) -> Result<(&'a str, Node), String> {
     use Node::*;
     if line.len() > 256 {
         return Err("Keep each assignment within 256 bytes.".into());
@@ -176,6 +204,10 @@ fn assignment<'a>(line: &'a str, names: &[&str], sliders: &mut Vec<Slider>) -> R
         ["position"] => Position,
         ["value", v] => Constant([number(v)?; 3]),
         ["vector", x, y, z] => Constant([number(x)?, number(y)?, number(z)?]),
+        ["color", r, g, b, label @ ..] => {
+            colors.push(ColorBinding { label: if label.is_empty() { name.to_string() } else { label.join(" ") }, node: names.len() as u8 });
+            Constant([number(r)?, number(g)?, number(b)?])
+        }
         ["slider", initial, lo, hi, label @ ..] => {
             let value = number(initial)?;
             let (min, max) = (number(lo)?, number(hi)?);

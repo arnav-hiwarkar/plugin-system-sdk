@@ -209,6 +209,12 @@ fn properties(ui: &mut Ui, prior: &[Block], b: &mut Block, position: bool) -> bo
                 let v = b.value[0];
                 b.value = [v, v.min(0.0), v.max(1.0)];
             }
+            Op::Color => {
+                if old == Op::Value || old == Op::Slider {
+                    b.value = [b.value[0]; 3];
+                }
+                b.value = b.value.map(|v| v.clamp(0.0, 1.0));
+            }
             Op::Vector if old == Op::Value || old == Op::Slider => b.value = [b.value[0]; 3],
             _ => {}
         }
@@ -230,21 +236,23 @@ fn properties(ui: &mut Ui, prior: &[Block], b: &mut Block, position: bool) -> bo
     let fields: &[&str] = match b.op {
         Op::Slider => &["Default", "Min", "Max"],
         Op::Vector => &["X", "Y", "Z"],
+        Op::Color => &["Red", "Green", "Blue"],
         Op::Value => &["Value"],
         _ => &[],
     };
     if !fields.is_empty() {
         ui.horizontal_wrapped(|ui| {
+            let limit = if b.op == Op::Color { 0.0..=1.0 } else { -65536.0..=65536.0 };
             for (v, label) in b.value.iter_mut().zip(fields) {
                 ui.label(*label);
-                changed |= ui.add(egui::DragValue::new(v).range(-65536.0..=65536.0).speed(0.01)).changed();
+                changed |= ui.add(egui::DragValue::new(v).range(limit.clone()).speed(0.01)).changed();
             }
-            if b.op == Op::Vector && b.value.iter().all(|v| (0.0..=1.0).contains(v)) {
-                changed |= ui.color_edit_button_rgb(&mut b.value).changed();
+            if matches!(b.op, Op::Vector | Op::Color) && b.value.iter().all(|v| (0.0..=1.0).contains(v)) {
+                changed |= craft_plugin_review::ColorControl::edit(&mut b.value, |rgb| ui.color_edit_button_srgb(rgb).changed());
             }
         });
     }
-    if b.op == Op::Slider {
+    if matches!(b.op, Op::Slider | Op::Color) {
         ui.horizontal(|ui| {
             ui.label("Control label");
             changed |= ui.add(egui::TextEdit::singleline(&mut b.label).hint_text(b.name.as_str()).char_limit(32)).changed();

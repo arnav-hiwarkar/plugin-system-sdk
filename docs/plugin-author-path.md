@@ -78,7 +78,7 @@ Each line has the form `name = operation arguments`. Define a name once, before
 using it. Start with an ASCII letter, then use letters, digits or underscores,
 up to 32 characters. The last line returns the result. Use up to 32 lines of
 256 bytes each. Use `source`, `position`, `value 0.5`, `vector 1 0 0` or
-`slider DEFAULT MIN MAX Label` for inputs. Use the lowercase operation names
+`slider DEFAULT MIN MAX Label` or `color R G B Label` for inputs. Use the lowercase operation names
 from Vector fields below with earlier names as arguments. `mix a b amount`
 uses three names. Each slider defaults to its variable name when no label is given.
 
@@ -248,9 +248,9 @@ keys. Lights add to the layer in linear color and respect existing opacity. Use
 a visible layer at least two frames long. This is a prescribed flow without
 collisions, emission masks or pressure simulation.
 
-## API 1.10
+## API 1.11
 
-The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. `version` is the author's release triple.
+The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested
 minor must be supported. API 1.0 supports settings. 1.1 adds Portrait fields and brush
 packs. 1.2 adds motion and audio fields plus Sin and Div. 1.3 adds up to eight sliders.
@@ -274,6 +274,12 @@ characters outside the kit's reserved namespaces.
 | Beacon | `search` 0–512 px (0 is manual), `threshold` and `intensity` 0–16, `radius` 0.5–512 px, `color` three unit channels, `streak` and `ring` 0–1, `angle_degrees` −360 to 360 |
 | Dialogue | `hold_windows` 5–100, `confirm_windows` 1 up to hold, `margin_db` 0–24. One window is 100 ms. Overlap must fit at least one hold and at most 600 seconds |
 | Portrait | `radius` 1–8 px, `detail_gain` and `tone_gain` 0–2, neutral 1. The selection bounds must be 2–8192 pixels per side, at most 24 × 1024² pixels |
+
+### Author color controls
+
+Use `ink = color 0.04 0.07 0.18 Shadows` instead of a constant vector to expose a color picker. Use `Op::Color` with the same three unit values and a label in the block API. Numbered fields can include a top-level `colors` list with entries such as `{"label":"Shadows","node":3}`. Bind an entire constant once and give it a unique label. Allow up to four pickers and eight controls in total. [Tritone](../examples/recipes/Tritone.json) combines three pickers with two sliders in a grade that works across editors.
+
+Hosts must declare support for colors. Start from `Offer::defaults()`. Edit the leading scalars and use `Offer::edit_colors` for normalized triples or `edit_srgb` for an 8-bit picker. The exact authored floats survive until a color is edited. The kit checks all channels and the full value count before evaluating the program. RGB values are numeric codes in the operation’s domain. FilmCraft’s Dialogue form accepts scalar controls only.
 
 ### Vector fields
 
