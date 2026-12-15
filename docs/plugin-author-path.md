@@ -8,7 +8,7 @@ editor workflow. The desktop builds are local development builds.
 
 ## Build a spatial effect, a panel or a motion rig
 
-The following walkthrough uses recipe API 1.30. EffectLayerV10, FilmClipV10 and PhotoSelectionV10 accept inline panels and matrix filters. FilmDialogueV9 supports conditional panels, native radio groups, units, named values and steps. Each host still checks the actual selection, media, requested operations and working space. A template destination means the adapter understands the recipe.
+This walkthrough covers recipe API 1.31. EffectLayerV11, FilmClipV10 and PhotoSelectionV10 accept inline panels and matrix filters. FilmDialogueV9 supports conditional panels, native radio groups, units, named values and steps. Each host still checks the actual selection, media, requested operations and working space. A template destination means the adapter understands the recipe.
 
 Start in a clean folder with an ID you own.
 
@@ -55,6 +55,7 @@ API 1.28 supports `"when":{"control":"CRT finish","equals":1}` on later controls
 
 ### Animation and simulation
 
+* [Ricochet](../examples/recipes/Ricochet.json) and [PlumbLine](../examples/recipes/PlumbLine.json) add physics to existing 2D layers. Open one in Studio and scrub **Motion sample**. The five example pivots show what gravity, springs, drag and bounce do. Switch on **Simulate contacts** in a whole-layer Motion to make your own. Turn off **Text layers only** first. Use `craft-ext pack examples/recipes/Ricochet.json` on a fresh source copy and review it in EffectCraft.
 * [Cascade](../examples/recipes/Cascade.json) is text-only Motion. [Parade](../examples/recipes/Parade.json) and [Curtain](../examples/recipes/Curtain.json) animate selected layers. Source carries local progress, fractional layer index and global progress. XY outputs approach the resting position, Z scales opacity if fade is on. Select up to twelve eligible 2D layers in order or one text layer with up to twelve words or non-space characters. The first selected layer sets the time span. Choose the unit before enabling. Reducing key density keeps the endpoints but can change the interpolated path.
 * [Drop](../examples/recipes/Drop.json), [Lanyard](../examples/recipes/Lanyard.json) and [Chime](../examples/recipes/Chime.json) start from a static Formation. Turn on **Simulate contacts** to edit gravity, velocity, floor, bounce, drag and adjacent springs. Up to 48 equal-mass sphere proxies take 256 fixed steps. A pinned first body must clear the floor. The resulting 33 poses scale to the anchor span, subject to native key and geometry budgets. The solver does not read scene meshes.
 * For FilmCraft optical automation, place Strength keys on up to 64 different clip times and preview before applying. The native project preserves the passes and keys. Interchange omits them.
@@ -971,3 +972,11 @@ To extend another Dialogue recipe, use **Edit blocks → Add ducking**, call `Dr
 At API 1.26 finish the program with `result = outputs votes mics fade`. Every output is a normalized triple. The first still controls picture voting. The second multiplies each microphone RMS by the corresponding weight and uses the louder result. Its last component must reach 0.5 to allow a dip. The third sets a fraction of the artist’s maximum reduction and two fade times. Each time maps linearly from 100 ms to 1 second. Analysis uses one pass over up to 6,000 windows of 100 ms. Fade limits apply at window centers. The first and last samples stay at the original volume and the curve can contain at most 2,048 keys.
 
 FilmCraft requires the V6 Dialogue picker. Select a multicamera picture and one eligible background audio clip. Review both microphone permissions and the separate Volume permission. Use **Adjust detection** for the package controls and **Review audio ducking…** to preview the exact keys before applying one edit. The field receives only the two levels and progress. It cannot inspect the background audio or choose the destination. Skipping Volume permission leaves picture and marker review available.
+
+## Planar contacts for Motion
+
+Recipe API 1.31 requires EffectLayerV11 for simulation v2. Set a disc radius in `layer_radius` between 0.005 and 0.25, turn off text-only mode and set the third components of gravity and velocity to zero. A radius of 0.05 in a 1920 × 1080 composition means 54 pixels. The origin is the composition center, positive Y points down, and each unit spans the shorter dimension. Give every pivot clearance above the floor. Version 1 stays specific to 3D Formation.
+
+The native host supplies `LayerPlane` to `Motion::simulated_tracks` only during an approved preview or commit. The expression sees the same progress inputs as ordinary Motion. Anchoring requires two or more layers. Tethers connect consecutive pivots at their starting separation. Collision checks use circular proxies, even on irregular artwork. Use zero travel for exact disc poses. Authored entrance offsets and fades run after the solver, including on a pinned body.
+
+One to twelve bodies, 33 samples and eight substeps between samples give at most 16,896 pair checks and 792 keys. The solver checks cancellation each substep and rejects excursions beyond eight short sides. Contacts are discrete and fast motion can tunnel. The first selected layer sets the visible span. Shortening the span speeds up playback. Native interpolation and sparse keys can change the path between samples.

@@ -71,6 +71,10 @@ pub struct Simulation {
     pub floor: f32,
     pub tether: f32,
     pub pin_first: bool,
+    /// Simulation v2 uses a circular proxy at each selected pivot. Units are
+    /// fractions of the composition's shorter dimension.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer_radius: Option<f32>,
 }
 
 impl Default for Simulation {
@@ -85,6 +89,7 @@ impl Default for Simulation {
             floor: 0.44,
             tether: 0.0,
             pin_first: false,
+            layer_radius: None,
         }
     }
 }
@@ -103,13 +108,17 @@ fn add(a: &mut V, b: V, k: f32) {
 
 impl Simulation {
     pub fn validate(&self) -> Result<(), &'static str> {
-        if self.version != 1
-            || !(0.1..=4.0).contains(&self.seconds)
+        match (self.version, self.layer_radius) {
+            (1, None) => {}
+            (2, Some(radius)) if (0.005..=0.25).contains(&radius) && self.gravity[2] == 0.0 && self.velocity[2] == 0.0 => {}
+            _ => return Err("Use simulation v1 for spheres, or v2 with a 0.005–0.25 layer radius and zero Z gravity and velocity for discs."),
+        }
+        if !(0.1..=4.0).contains(&self.seconds)
             || !(-1.0..=1.0).contains(&self.floor)
             || ![self.bounce, self.drag, self.tether].into_iter().all(|v| (0.0..=1.0).contains(&v))
             || !self.gravity.into_iter().chain(self.velocity).all(|v| (-4.0..=4.0).contains(&v))
         {
-            return Err("Use simulation v1, 0.1–4 s, gravity and velocity within ±4, floor within ±1, and unit bounce, drag and tether.");
+            return Err("Use 0.1–4 s, gravity and velocity within ±4, floor within ±1, and unit bounce, drag and tether.");
         }
         Ok(())
     }
@@ -117,11 +126,18 @@ impl Simulation {
     /// of native poses. Springs connect adjacent centers at their original separation.
     pub fn poses(&self, layout: &Formation, field: Option<&Field>, stopped: impl Fn() -> bool) -> Result<Vec<Instance>, &'static str> {
         self.validate()?;
+        if self.layer_radius.is_some() {
+            return Err("A Formation needs sphere simulation v1.");
+        }
         layout.admit_motion(true)?;
         if stopped() {
             return Err("Simulation cancelled.");
         }
-        let mut bodies = layout.instances(field)?;
+        self.integrate(layout.instances(field)?, stopped)
+    }
+
+    fn integrate(&self, mut bodies: Vec<Instance>, stopped: impl Fn() -> bool) -> Result<Vec<Instance>, &'static str> {
+        let dimensions = if self.layer_radius.is_some() { 2 } else { 3 };
         let n = bodies.len();
         if self.pin_first && n == 1 {
             return Err("An anchored simulation needs a second body.");
@@ -188,7 +204,7 @@ impl Simulation {
                             d.map(|x| x / distance)
                         } else {
                             let mut axis = [0.0; 3];
-                            axis[(i + j) % 3] = 1.0;
+                            axis[(i + j) % dimensions] = 1.0;
                             axis
                         };
                         let share = if i < fixed { 1.0 } else { 0.5 };
@@ -219,5 +235,66 @@ impl Simulation {
             out.extend_from_slice(&bodies);
         }
         Ok(out)
+    }
+}
+
+/// Approved 2D Position samples in composition pixels. Only the contact solver sees
+/// these values. Package expressions receive the usual clocks and selection order.
+#[derive(Clone, Copy, Debug)]
+pub struct LayerPlane<'a> {
+    pub size: [f32; 2],
+    pub positions: &'a [[f32; 2]],
+}
+
+impl Motion {
+    /// Compose physical displacement with the regular entrance offsets. A centered
+    /// anchor and zero travel place the pivot on the simulated disc at each sample.
+    /// Contact uses the pivots, before the authored entrance, fade or key thinning.
+    pub fn simulated_tracks(
+        self,
+        simulation: &Simulation,
+        plane: LayerPlane<'_>,
+        field: Option<&Field>,
+        stopped: impl Fn() -> bool,
+    ) -> Result<Vec<Vec<[f32; 3]>>, &'static str> {
+        simulation.validate()?;
+        let radius = simulation.layer_radius.ok_or("Choose planar disc contacts for layer motion.")?;
+        if self.text_only {
+            return Err("Simulate whole layers only. Turn off text-only motion.");
+        }
+        let size = plane.size;
+        let side = size[0].min(size[1]);
+        if !size.into_iter().all(|v| (1.0..=1_048_576.0).contains(&v)) {
+            return Err("Supply finite positive composition dimensions up to 1,048,576 pixels.");
+        }
+        let count = plane.positions.len();
+        if !(1..=Self::LIMIT).contains(&count) {
+            return Err("Choose one to twelve whole layers.");
+        }
+        if stopped() {
+            return Err("Simulation cancelled.");
+        }
+        let mut bodies = Vec::with_capacity(count);
+        for &[x, y] in plane.positions {
+            let center = [(x - 0.5 * size[0]) / side, (y - 0.5 * size[1]) / side, 0.0];
+            if !center.into_iter().all(|v| (-8.0..=8.0).contains(&v)) {
+                return Err("Each selected pivot must be within eight short sides of the composition center.");
+            }
+            if center[1] > simulation.floor - radius {
+                return Err("A selected disc starts below the floor. Raise that layer or lower the floor.");
+            }
+            bodies.push(Instance { center, size: 2.0 * radius, angles: [0.0; 3], color: [0.0; 3] });
+        }
+        let poses = simulation.integrate(bodies, stopped)?;
+        let mut tracks = self.tracks(field, count)?;
+        for (i, track) in tracks.iter_mut().enumerate() {
+            for (pose, sample) in track.iter_mut().enumerate() {
+                let delta = sub(poses[pose * count + i].center, poses[i].center);
+                for axis in 0..2 {
+                    sample[axis] += delta[axis] * side / size[axis];
+                }
+            }
+        }
+        Ok(tracks)
     }
 }

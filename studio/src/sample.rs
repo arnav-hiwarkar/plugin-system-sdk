@@ -368,28 +368,66 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
             (out.thumbnail, format!("{} painted pixels · opaque scan", out.samples.len()))
         }
         Settings::Motion(motion) => {
-            let tracks = motion.tracks(recipe.field.as_ref(), 5)?;
             let index = view.time.min(32);
             let mut preview = input.clone();
-            for (i, track) in tracks.iter().enumerate() {
-                let [x, y, alpha] = track[index];
-                let left = ((0.2 + x) * w as f32).round() as isize;
-                let top = ((0.2 + i as f32 * 0.13 + y) * h as f32).round() as isize;
-                let length = w * (6 - i) / 10;
-                for row in top.max(0)..(top + (h / 15).max(1) as isize).min(h as isize) {
-                    if cancelled() {
-                        return Err("Preview cancelled.".into());
-                    }
-                    for col in left.max(0)..(left + length as isize).min(w as isize) {
-                        let p = &mut preview[row as usize * w + col as usize];
-                        for c in 0..3 {
-                            let old = f32::from(p[c]);
-                            p[c] = (old + ([255.0, 224.0, 148.0][c] - old) * alpha).round() as u8;
+            if let Some(sim) = recipe.simulation {
+                use craft_plugin_review::recipe::LayerPlane;
+                let size = [w as f32, h as f32];
+                let side = size[0].min(size[1]);
+                let r = sim.layer_radius.ok_or("Use planar discs for Motion.")?;
+                let y = (sim.floor - r - 0.48).min(-0.2);
+                let positions: [[f32; 2]; 5] =
+                    std::array::from_fn(|i| [0.5 * size[0] + (i as f32 - 2.0) * side * 0.18, 0.5 * size[1] + (y + 0.035 * i as f32) * side]);
+                let tracks = motion.simulated_tracks(&sim, LayerPlane { size, positions: &positions }, recipe.field.as_ref(), cancelled)?;
+                let floor = (0.5 * size[1] + sim.floor * side).round() as isize;
+                if (0..h as isize).contains(&floor) {
+                    preview[floor as usize * w..(floor as usize + 1) * w].fill([140, 170, 195, 255]);
+                }
+                let radius = (r * side).max(1.0);
+                for (i, track) in tracks.iter().enumerate() {
+                    let [x, y, alpha] = track[index];
+                    let cx = positions[i][0] + x * size[0];
+                    let cy = positions[i][1] + y * size[1];
+                    let ink = if i == 0 && sim.pin_first { [90., 213., 252.] } else { [255., 224., 148.] };
+                    for row in (cy - radius).floor().max(0.) as usize..(cy + radius).ceil().min(size[1]) as usize {
+                        if cancelled() {
+                            return Err("Preview cancelled.".into());
+                        }
+                        for col in (cx - radius).floor().max(0.) as usize..(cx + radius).ceil().min(size[0]) as usize {
+                            if (row as f32 + 0.5 - cy).powi(2) + (col as f32 + 0.5 - cx).powi(2) > radius * radius {
+                                continue;
+                            }
+                            let p = &mut preview[row * w + col];
+                            for c in 0..3 {
+                                let old = f32::from(p[c]);
+                                p[c] = (old + (ink[c] - old) * alpha).round() as u8;
+                            }
                         }
                     }
                 }
+                (preview.into_flattened(), format!("Five disc pivots · pose {} of 33 · floor and contacts before entrance offsets", index + 1))
+            } else {
+                let tracks = motion.tracks(recipe.field.as_ref(), 5)?;
+                for (i, track) in tracks.iter().enumerate() {
+                    let [x, y, alpha] = track[index];
+                    let left = ((0.2 + x) * w as f32).round() as isize;
+                    let top = ((0.2 + i as f32 * 0.13 + y) * h as f32).round() as isize;
+                    let length = w * (6 - i) / 10;
+                    for row in top.max(0)..(top + (h / 15).max(1) as isize).min(h as isize) {
+                        if cancelled() {
+                            return Err("Preview cancelled.".into());
+                        }
+                        for col in left.max(0)..(left + length as isize).min(w as isize) {
+                            let p = &mut preview[row as usize * w + col as usize];
+                            for c in 0..3 {
+                                let old = f32::from(p[c]);
+                                p[c] = (old + ([255.0, 224.0, 148.0][c] - old) * alpha).round() as u8;
+                            }
+                        }
+                    }
+                }
+                (preview.into_flattened(), format!("Five sample layers · pose {} of 33 · position and opacity", index + 1))
             }
-            (preview.into_flattened(), format!("Five sample layers · pose {} of 33 · position and opacity", index + 1))
         }
         Settings::Drift(mut drift) => {
             use craft_plugin_lab::swarm::player::{Player, Region};

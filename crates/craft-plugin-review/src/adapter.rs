@@ -11,6 +11,7 @@ pub enum Adapter {
     EffectLayerV4,
     EffectLayerV5,
     EffectLayerV6,
+    EffectLayerV11,
     EffectLayerV10,
     EffectLayerV9,
     EffectLayerV8,
@@ -62,6 +63,7 @@ impl Adapter {
             EffectLayerV3 => (Surface::Layer, 3),
             EffectLayerV4 => (Surface::Layer, 4),
             EffectLayerV6 => (Surface::Layer, 6),
+            EffectLayerV11 => (Surface::Layer, 11),
             EffectLayerV10 => (Surface::Layer, 10),
             EffectLayerV9 => (Surface::Layer, 9),
             EffectLayerV8 => (Surface::Layer, 8),
@@ -126,6 +128,7 @@ impl Adapter {
             motion: layer && revision >= 8,
             panel_tools: revision >= 9,
             conditional_controls: revision >= 8,
+            layer_contacts: layer && revision >= 11,
             simulation: layer && revision >= 8,
             large_scene: layer && revision >= 6,
             extended_math: revision >= if dialogue { 4 } else { 5 },
@@ -177,7 +180,7 @@ impl Offer {
         use Adapter::*;
         use Reference::*;
         let op = self.settings.operation();
-        [EffectLayerV10, FilmClipV10, FilmDialogueV9, PhotoSelectionV10]
+        [EffectLayerV11, FilmClipV10, FilmDialogueV9, PhotoSelectionV10]
             .into_iter()
             .filter(|adapter| adapter.operations().contains(&op))
             .map(|adapter| {
@@ -194,6 +197,7 @@ impl Offer {
                     (Surface::Layer, Formation) => "Select a layer in an Advanced 3D composition.",
                     (Surface::Layer,Grade) if self.required.optics=>"Select one visible, unlocked, non-adjustment layer up to 9 Mi pixels in a supported working space.",
                     (Surface::Layer, Grade) => "Select one visible unlocked layer in an SDR composition.",
+                    (Surface::Layer,Motion) if self.required.layer_contacts=>"Select 1–12 unparented 2D layers with unkeyed pivots above the floor. Anchored motion needs two.",
                     (Surface::Layer,Motion) if matches!(self.settings,crate::Settings::Motion(m) if m.text_only)=>"Select one to twelve eligible text layers.",
                     (Surface::Layer,Motion)=>"Select one to twelve eligible layers.",
                     (Surface::Layer, Drift) => "Select one visible unlocked layer at least two frames long.",

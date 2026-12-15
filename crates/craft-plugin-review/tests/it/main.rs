@@ -268,3 +268,49 @@ fn new_optical_passes_require_an_opted_in_editor_and_api() {
         assert!(recipe.pack().is_err());
     }
 }
+
+#[cfg(feature = "author")]
+#[test]
+fn layer_contacts_use_only_granted_pivots_and_require_the_planar_adapter() {
+    use craft_plugin_review::{Adapter, Settings, Template, recipe::LayerPlane};
+    for name in ["Ricochet", "PlumbLine"] {
+        let mut recipe = Template::named(name).unwrap().create("org.example.discs").unwrap().recipe().unwrap();
+        let mut review = Review::default();
+        assert!(!review.import(&recipe.pack().unwrap()).unwrap().enabled);
+        assert!(review.offer_for(Adapter::EffectLayerV10).err().unwrap().contains("v11"));
+        assert!(review.offer_for(Adapter::PhotoSelectionV10).is_err());
+        let offer = review.offer_for(Adapter::EffectLayerV11).unwrap();
+        assert!(offer.required.layer_contacts);
+        let Settings::Motion(m) = recipe.settings else { panic!("expected Motion") };
+        let sim = recipe.simulation.unwrap();
+        let plane = LayerPlane { size: [1000., 500.], positions: &[[460., 150.], [540., 150.], [540., 150.]] };
+        let bake = |plane| m.simulated_tracks(&sim, plane, None, || false);
+        let a = bake(plane).unwrap();
+        assert_eq!(a, bake(plane).unwrap());
+        assert_eq!(a.len(), 3);
+        assert_eq!(a[1].len(), 33);
+        assert_ne!(a[1], a[2]);
+        assert!(
+            a.iter().all(|t| t[0] == [0., 0., 1.] && t.iter().all(|v| v[2] == 1.0 && v[1] <= 0.2 + sim.floor - sim.layer_radius.unwrap() + 1e-5))
+        );
+        assert_eq!(a[0].iter().all(|v| *v == [0., 0., 1.]), sim.pin_first);
+        let calls = std::cell::Cell::new(0);
+        assert!(
+            m.simulated_tracks(&sim, plane, None, || {
+                calls.set(calls.get() + 1);
+                calls.get() > 40
+            })
+            .unwrap_err()
+            .contains("cancelled")
+        );
+        assert!(bake(LayerPlane { positions: &[[0., 500.]], ..plane }).is_err());
+        assert!(bake(LayerPlane { positions: &[[f32::NAN, 0.]], ..plane }).is_err());
+        assert!(bake(LayerPlane { positions: &[[0., 0.]; 13], ..plane }).is_err());
+        assert!(bake(LayerPlane { positions: &[[100., 100.]], ..plane }).is_err() == sim.pin_first);
+        recipe.api = [1, 30];
+        assert!(recipe.pack().is_err());
+        recipe.api = [1, 31];
+        recipe.simulation.as_mut().unwrap().velocity[2] = 1.0;
+        assert!(recipe.pack().is_err());
+    }
+}

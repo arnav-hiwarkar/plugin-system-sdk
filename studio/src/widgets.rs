@@ -24,7 +24,7 @@ pub fn parameters(ui: &mut Ui, settings: &mut Settings, inputs: Option<craft_plu
             slider!("Strength", strength, 0.0..=1.0);
         }
         Settings::Motion(p) => {
-            changed |= ui.checkbox(&mut p.text_only, "Text layers only").changed();
+            changed |= ui.add_enabled(!simulation, egui::Checkbox::new(&mut p.text_only, "Text layers only")).changed();
             changed |= ui.checkbox(&mut p.fade, "Write opacity").changed();
             slider!("Layer stagger", &mut p.stagger, 0.0..=0.9);
             slider!("Horizontal travel", &mut p.travel[0], -2.0..=2.0);

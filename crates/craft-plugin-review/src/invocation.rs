@@ -126,6 +126,7 @@ pub struct Capabilities {
     pub convolution: bool,
     pub optics: bool,
     pub simulation: bool,
+    pub layer_contacts: bool,
     pub panel_tools: bool,
     pub conditional_controls: bool,
     pub motion: bool,
@@ -160,6 +161,7 @@ impl Capabilities {
         convolution: true,
         optics: true,
         simulation: true,
+        layer_contacts: true,
         panel_tools: true,
         conditional_controls: true,
         motion: true,
@@ -194,6 +196,7 @@ impl Capabilities {
             object_time: field.is_some_and(craft_field::Field::uses_time) || recipe.is_some_and(|r| r.simulation.is_some()),
             panel_tools: recipe.is_some_and(|r| r.layout.values().any(crate::ControlStyle::uses_panel_tools)),
             conditional_controls: recipe.is_some_and(|r| r.layout.values().any(|s| s.when.is_some())),
+            layer_contacts: recipe.is_some_and(|r| r.simulation.is_some_and(|s| s.layer_radius.is_some())),
             simulation: recipe.is_some_and(|r| r.simulation.is_some()),
             motion: matches!(package.settings(), Some(Settings::Motion(_))),
             optics_v3: recipe.is_some_and(|r| r.optics.as_ref().is_some_and(|plan| plan.version >= 3)),
@@ -280,6 +283,9 @@ impl Capabilities {
         }
         if required.conditional_controls && !self.conditional_controls {
             return Err("This panel requires a v8 adapter with conditional controls.".into());
+        }
+        if required.layer_contacts && !self.layer_contacts {
+            return Err("Disc contacts need the v11 EffectCraft layer adapter. Remove simulation for regular Motion.".into());
         }
         if required.simulation && !self.simulation {
             return Err("Simulated formations need EffectCraft layer adapter v8.".into());
@@ -529,6 +535,9 @@ impl Review {
             }
             (Reference::Portrait, _) if required.raster => {
                 "Preview selected RGB, local pixel differences and coverage. Apply changes color inside the selection and brush mask. Opacity stays unchanged."
+            }
+            (Reference::Motion, _) if required.layer_contacts => {
+                "Use only the selected 2D layer positions for disc contacts and springs. Preview privately. Apply writes position and opacity on those layers."
             }
             (Reference::Motion, _) if matches!(settings,Settings::Motion(m) if m.text_only) => {
                 "Animate only selected text layers. Apply writes position and opacity keys without changing any text."

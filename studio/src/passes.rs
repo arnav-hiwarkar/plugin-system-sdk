@@ -12,7 +12,8 @@ pub const GUIDE: &str = "Source is pass order from 0 to 1 (0 for a single pass).
 pub fn edit(ui: &mut Ui, draft: &mut Draft, timed: bool) -> bool {
     let changed = match &draft.settings {
         Settings::Grade { .. } if draft.lut.is_none() => optics(ui, &mut draft.optics),
-        Settings::Formation(layout) => simulation(ui, &mut draft.simulation, layout.count, timed),
+        Settings::Formation(layout) => simulation(ui, &mut draft.simulation, layout.count, timed, false),
+        Settings::Motion(m) if !m.text_only || draft.simulation.is_some() => simulation(ui, &mut draft.simulation, 12, false, true),
         _ => false,
     };
     if changed {
@@ -163,7 +164,7 @@ fn controls(ui: &mut Ui, pass: &mut Pass) -> bool {
     changed
 }
 
-fn simulation(ui: &mut Ui, simulation: &mut Option<Simulation>, count: u8, timed: bool) -> bool {
+fn simulation(ui: &mut Ui, simulation: &mut Option<Simulation>, count: u8, timed: bool, layers: bool) -> bool {
     let mut enabled = simulation.is_some();
     let available = !timed && count <= Formation::MOTION_LIMIT;
     ui.separator();
@@ -172,14 +173,20 @@ fn simulation(ui: &mut Ui, simulation: &mut Option<Simulation>, count: u8, timed
         ui.weak("Use a static starting layout with up to 48 bodies.");
     }
     if changed {
-        *simulation = enabled.then(Simulation::default);
+        *simulation = enabled
+            .then(|| if layers { Simulation { version: 2, layer_radius: Some(0.045), ..Simulation::default() } } else { Simulation::default() });
     }
     let Some(s) = simulation else { return changed };
-    ui.weak("Sphere contacts · 256 fixed steps · 33 poses across the anchor span");
+    if let Some(r) = &mut s.layer_radius {
+        ui.weak("Disc contacts at selected layer pivots · units use the shorter side. Studio shows five example pivots. Entrance offsets and fades are added after physics.");
+        changed |= ui.add(egui::Slider::new(r, 0.005..=0.25).text("Disc radius")).changed();
+    } else {
+        ui.weak("Sphere contacts · 256 fixed steps · 33 poses across the anchor span");
+    }
     for (name, v) in [("Gravity", &mut s.gravity), ("Velocity", &mut s.velocity)] {
         ui.horizontal_wrapped(|ui| {
             ui.label(name);
-            for (axis, value) in ["X", "Y", "Z"].into_iter().zip(v) {
+            for (axis, value) in ["X", "Y", "Z"].into_iter().take(if layers { 2 } else { 3 }).zip(v) {
                 changed |= ui.add(egui::DragValue::new(value).range(-4.0..=4.0).speed(0.01).prefix(format!("{axis} "))).changed();
             }
         });

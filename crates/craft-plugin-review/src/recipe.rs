@@ -5,14 +5,14 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 30];
+pub const API: [u16; 2] = [1, 31];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
     Appearance, CameraFrame, ComputePlan, Field, FieldInfo, FrameSignals, Node, PlanCost, PortraitPlan, RasterRow, Timeline,
     drift::Drift,
     formation::{Formation, Instance, Solid},
     grade::{Grade, Lut},
-    motion::{Motion, Simulation},
+    motion::{LayerPlane, Motion, Simulation},
     optics,
 };
 
@@ -164,14 +164,21 @@ impl Recipe {
         }
         if let Some(sim) = self.simulation {
             sim.validate()?;
-            let Settings::Formation(layout) = self.settings else {
-                return Err("Use simulation on a Formation.".into());
-            };
-            if minor < 28 || self.field.as_ref().is_some_and(Field::uses_time) {
-                return Err("Use a static starting layout and API 1.28 for physics.".into());
-            }
-            if sim.pin_first && layout.count < 2 {
-                return Err("An anchored simulation needs at least two bodies.".into());
+            match self.settings {
+                Settings::Motion(m) if sim.layer_radius.is_some() => {
+                    if minor < 31 || m.text_only {
+                        return Err("Disc contacts need API 1.31 and whole-layer Motion with text-only mode off.".into());
+                    }
+                }
+                Settings::Formation(layout) if sim.layer_radius.is_none() => {
+                    if minor < 28 || self.field.as_ref().is_some_and(Field::uses_time) {
+                        return Err("Use a static starting layout and API 1.28 for physics.".into());
+                    }
+                    if sim.pin_first && layout.count < 2 {
+                        return Err("An anchored simulation needs at least two bodies.".into());
+                    }
+                }
+                _ => return Err("Choose v1 simulation on Formation or v2 on whole-layer Motion.".into()),
             }
         }
         if let Some(plan) = &self.optics {

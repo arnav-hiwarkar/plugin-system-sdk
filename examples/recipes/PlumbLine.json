@@ -1,0 +1,45 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.plumbline",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    31
+  ],
+  "settings": {
+    "Motion": {
+      "text_only": false,
+      "stagger": 0,
+      "travel": [
+        0,
+        0
+      ],
+      "fade": false
+    }
+  },
+  "simulation": {
+    "version": 2,
+    "seconds": 1.8,
+    "gravity": [
+      0,
+      1.5,
+      0
+    ],
+    "velocity": [
+      0.0,
+      -0.12,
+      0
+    ],
+    "bounce": 0.7,
+    "drag": 0.05,
+    "floor": 0.47,
+    "tether": 0.78,
+    "pin_first": true,
+    "layer_radius": 0.045
+  },
+  "variations": []
+}
