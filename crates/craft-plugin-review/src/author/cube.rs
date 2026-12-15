@@ -81,8 +81,7 @@ impl Draft {
         let mut draft = self.clone();
         draft.lut = Some(read_cube(bytes)?);
         draft.api = API;
-        draft.source()?;
-        draft.recipe()?.pack()?;
+        draft.prepare()?.1.pack()?;
         Ok(draft)
     }
 }

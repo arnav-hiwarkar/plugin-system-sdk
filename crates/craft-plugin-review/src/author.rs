@@ -124,7 +124,12 @@ impl Draft {
     }
 
     pub fn source(&self) -> Result<Vec<u8>, String> {
-        self.recipe()?;
+        self.prepare().map(|(source, _)| source)
+    }
+
+    /// Lower once and keep the corresponding editable source alongside the checked recipe.
+    pub fn prepare(&self) -> Result<(Vec<u8>, Recipe), String> {
+        let recipe = self.recipe()?;
         let mut bytes = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
         if bytes.len() > MAX_DECLARATION {
             bytes = serde_json::to_vec(self).map_err(|e| e.to_string())?;
@@ -132,7 +137,7 @@ impl Draft {
         if bytes.len() > MAX_DECLARATION {
             return Err("Recipe exceeds 64 KiB.".into());
         }
-        Ok(bytes)
+        Ok((bytes, recipe))
     }
 }
 

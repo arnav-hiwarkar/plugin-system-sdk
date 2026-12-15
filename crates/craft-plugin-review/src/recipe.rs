@@ -67,11 +67,7 @@ impl Recipe {
     /// Encode one deterministic stored member. Always validate again after author edits.
     pub fn pack(&self) -> Result<Vec<u8>, String> {
         self.validate()?;
-        let data = serde_json::to_vec(self).map_err(|e| e.to_string())?;
-        if data.len() > MAX_DECLARATION {
-            return Err("Recipe exceeds 64 KiB.".into());
-        }
-        Ok(carrier::wrap(&data))
+        carrier::recipe(self)
     }
 
     pub(crate) fn read_member(data: &[u8]) -> Result<Self, String> {

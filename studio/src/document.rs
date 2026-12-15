@@ -15,8 +15,7 @@ pub struct Artifact {
 
 impl Artifact {
     pub fn prepare(draft: &Draft) -> Result<Self, String> {
-        let source = draft.source()?;
-        let recipe = Recipe::from_source(&source)?;
+        let (source, recipe) = draft.prepare()?;
         let package = recipe.pack()?;
         let mut review = Review::default();
         let status = review.import(&package)?;
@@ -127,8 +126,7 @@ impl Editor {
                         return Err("Use Replace .cube or detach the current look first.".into());
                     }
                     next.lut = Some(lut.clone());
-                    next.source()?;
-                    next.recipe()?.pack()?;
+                    next.prepare()?.1.pack()?;
                 }
                 Ok(next)
             }
