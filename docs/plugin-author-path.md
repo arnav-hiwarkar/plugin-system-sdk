@@ -113,6 +113,19 @@ Linear and smooth transitions read layer time in Beacon and Drift, clip progress
 
 In Rust call `draft.transition("Host lead", "Guest lead", Transition::Smooth)?`. The other modes are `Transition::Slider` and `Transition::Linear`. This creates one editable graph under the current ID. The kit interpolates control **values** before the effect computes its result. A nonlinear effect can take a different path from a dissolve between rendered pictures. Shared controls keep the common value. Differing controls become pairs of numeric or RGB blocks feeding Mix. The result drops unused branches and the variations list. It preserves native settings, brushes, embedded look and the adapter's permissions. The same operation and sample limits apply.
 
+### Make room for more blocks
+
+Open Estuary in **Edit blocks → Share repeated blocks**. Preview the compact program. Both branches now read the same weights and brightness. **Keep program** makes the change undoable. **Cancel** restores the two separate branches.
+
+```text
+craft-ext compact Estuary.json --id studio.example.inlet
+craft-ext pack studio.example.inlet.json
+```
+
+The Rust SDK exposes `draft.compact()?`. It drops unused blocks and links identical expressions under their first name. It compares ordered operands and exact floating-point bits. A later edit to a shared constant affects both branches. Live sliders and color pickers remain separate even with equal defaults. Removing unused controls also removes their saved values.
+
+The field evaluator also shares identical calculations automatically after the editor binds its controls. It calculates invariant expressions once for the prepared kernel. The original program and its admission cost stay unchanged until you explicitly compact the source and repack.
+
 ### Extract part of a program
 
 In [Estuary](../examples/recipes/Estuary.json), the `tinted` block mixes two colors by brightness. Preview it in **Edit blocks** by selecting that row and checking **Preview selected block**. This evaluates the branch in the base operation, including its native settings. Select **Extract selected branch** to remove the unrelated blocks and controls, or uncheck the preview box to return to the full program. **Remove unused blocks** keeps only the path to the final result. Keep or cancel the edit as a unit.

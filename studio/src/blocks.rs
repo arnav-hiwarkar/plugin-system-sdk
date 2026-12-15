@@ -17,6 +17,7 @@ pub struct Workspace {
     dirty: bool,
     detach: bool,
     pair: crate::variations::Pair,
+    compact: Option<Result<Vec<Block>, String>>,
     solo: bool,
     error: Option<String>,
     import_error: Option<String>,
@@ -35,6 +36,7 @@ impl Workspace {
             dirty: false,
             detach: false,
             pair: Default::default(),
+            compact: None,
             solo: false,
             error: None,
             import_error: None,
@@ -121,6 +123,36 @@ impl Workspace {
 
     pub fn inspecting(&self) -> Option<&str> {
         self.inspected().map(|index| self.blocks[index].name.as_str())
+    }
+
+    fn compact_tools(&mut self, ui: &mut Ui) -> bool {
+        if self.solo || self.blocks.len() < 2 {
+            return false;
+        }
+        let mut accept = false;
+        ui.collapsing("Share repeated blocks", |ui| {
+            if self.compact.is_none() {
+                self.compact = Some(self.rebuild(&self.blocks).and_then(|draft| draft.compact()?.blocks()));
+            }
+            match &self.compact {
+                Some(Ok(next)) if next.len() < self.blocks.len() => {
+                    ui.weak("Remove unused blocks and link repeated expressions, including identical constants. Live sliders and colors stay independent.");
+                    accept = ui.button(format!("Preview compact program · {} → {} blocks", self.blocks.len(), next.len())).clicked();
+                }
+                Some(Err(e)) => {
+                    ui.colored_label(ui.visuals().error_fg_color, e.as_str());
+                }
+                _ => {
+                    ui.weak("All blocks are in use and already shared.");
+                }
+            }
+        });
+        if accept && let Some(Ok(next)) = self.compact.take() {
+            self.blocks = next;
+            self.selected = self.blocks.len() - 1;
+            return true;
+        }
+        false
     }
 
     fn branch_tools(&mut self, ui: &mut Ui) -> bool {
@@ -349,6 +381,9 @@ impl Workspace {
         self.list(ui);
         changed |= self.tools(ui);
         changed |= self.branch_tools(ui);
+        if !changed {
+            changed = self.compact_tools(ui);
+        }
         if !self.blocks.is_empty() {
             let (prior, tail) = self.blocks.split_at_mut(self.selected);
             let op = self.original.settings.operation();
@@ -383,6 +418,9 @@ impl Workspace {
         } else {
             self.edit_list(ui)
         };
+        if changed {
+            self.compact = None;
+        }
         if changed || inspected != self.inspected() {
             self.import_error = None;
             self.dirty |= changed;

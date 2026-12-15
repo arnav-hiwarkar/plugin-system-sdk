@@ -15,7 +15,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | compact <source.json> --id <new-id> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
 
 fn main() -> ExitCode {
     match run() {
@@ -147,6 +147,19 @@ fn run() -> Result<()> {
             let data = pack.source().map_err(|e| format!("Invalid brush pack. {e:?}"))?;
             publish(&file, &data, false)?;
             line(display(&file)?)
+        }
+        ["compact", path, "--id", id] => {
+            let mut draft = Draft::read(&bounded(Path::new(path), MAX_PACKAGE_BYTES)?)?;
+            if draft.id == *id {
+                return Err("Choose a new ID for the compact program.".into());
+            }
+            let before = draft.blocks()?.len();
+            draft.id = id.to_string();
+            draft.version = [1, 0, 0];
+            let next = draft.compact()?;
+            let after = next.blocks()?.len();
+            write_recipe(id, &next.source()?)?;
+            line(&format!("{before} blocks → {after} blocks. Check shared constants before editing."))
         }
         ["extract", path, "--output", name, "--id", id] => {
             let mut draft = Draft::read(&bounded(Path::new(path), MAX_PACKAGE_BYTES)?)?;

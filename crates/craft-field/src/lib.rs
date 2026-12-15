@@ -260,7 +260,7 @@ impl Field {
 
     fn kernel(&self, width: usize, height: usize) -> Result<Kernel<'_>, &'static str> {
         let info = self.admitted(width, height)?;
-        let layout = layout::Layout::new(&self.nodes, info.live);
+        let layout = layout::Layout::new(&self.nodes, info.live, 0);
         Ok(Kernel {
             needs_source: info.reads_source,
             needs_mean: info.reads_mean,

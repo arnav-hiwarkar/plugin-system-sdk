@@ -35,6 +35,8 @@ Choose **Portrait → Relief** and open a photo sample. Rotate **Light angle** a
 
 ## Save named variations
 
+To free block slots, open **Grade → Estuary → Edit blocks → Share repeated blocks**. Review the size change, then preview and keep or cancel. Equal constants become one editable value. Package controls remain independent.
+
 Try **Dialogue → Panel → Edit blocks → Transition between variations**. Choose Host lead and Guest lead. Select Ease by clip time, then **Preview transition**. Inspect the two Mix blocks or cancel. **Keep program** converts the choices to one program with adjustable start and end controls. The original variations return on Undo. Save a new source and ID to keep both. See [transition examples](../docs/plugin-author-path.md#turn-two-variations-into-a-transition).
 
 Choose **Grade → Duet**. Under **Package controls → Variations**, use **Rosewood** and adjust the two colors. Type a new name and click **Capture**. Compare two choices with **Use**, then leave your preferred defaults on screen and export. **Update** overwrites a stored choice with the current control values. **Remove** deletes just that choice. **Undo edit** reverses either action.

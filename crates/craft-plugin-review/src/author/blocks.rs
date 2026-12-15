@@ -232,6 +232,28 @@ impl Draft {
         Ok(blocks)
     }
 
+    /// Eliminate unused blocks and share identical expressions, keeping the first name.
+    /// Sliders and color pickers stay independent, including in stored variations.
+    pub fn compact(&self) -> Result<Self, String> {
+        let recipe = self.recipe()?;
+        let field = recipe.field.as_ref().ok_or("Choose a draft with a program.")?;
+        let independent = recipe.sliders.iter().map(|s| s.node).chain(recipe.colors.iter().map(|c| c.node));
+        let map = field.compact_indices(independent)?;
+        let mut blocks = Vec::with_capacity(field.nodes.len());
+        for (i, mut block) in self.blocks()?.into_iter().enumerate() {
+            if map[i] != Some(blocks.len() as u8) {
+                continue;
+            }
+            for port in &mut block.inputs[..block.op.ports().len()] {
+                *port = map[usize::from(*port)].ok_or("Missing input in the compact program.")?;
+            }
+            blocks.push(block);
+        }
+        let draft = self.with_blocks(&blocks)?;
+        draft.recipe()?.pack()?;
+        Ok(draft)
+    }
+
     /// Promote a named intermediate result to the final output and drop unrelated blocks and controls.
     pub fn branch(&self, name: &str) -> Result<Self, String> {
         let blocks = self.blocks()?;
