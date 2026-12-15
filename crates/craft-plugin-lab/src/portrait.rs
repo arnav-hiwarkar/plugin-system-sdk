@@ -282,6 +282,23 @@ impl Selection {
 
     /// Mask before every neighborhood read. Use sRGB transfer and linear Rec.709 primaries.
     pub fn render_optics(&self, stack: &craft_field::optics::Stack, cancelled: impl Fn() -> bool) -> Result<Output, &'static str> {
+        self.render_optics_masked(stack, None, craft_field::optics::Primaries::Rec709, cancelled)
+    }
+
+    /// Accept only primaries with the sRGB transfer curve and an optional native painted selection.
+    pub fn render_optics_masked(
+        &self,
+        stack: &craft_field::optics::Stack,
+        paint: Option<&craft_brush_pack::Mask>,
+        space: craft_field::optics::Primaries,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Output, &'static str> {
+        if !matches!(space, craft_field::optics::Primaries::Rec709 | craft_field::optics::Primaries::DisplayP3) {
+            return Err("Use sRGB or Display P3 for RGB8 optics.");
+        }
+        if paint.is_some_and(|m| m.width() != self.width || m.data().len() != self.pixels.len()) {
+            return Err("Check the painted selection dimensions.");
+        }
         if self.reference.is_some() || self.second_reference.is_some() {
             return Err("Optics uses the selected target only.");
         }
@@ -295,9 +312,9 @@ impl Selection {
             width,
             self.pixels.len() / width,
             1.0,
-            craft_field::optics::Primaries::Rec709,
+            space,
             |i| {
-                if self.coverage[i] == 0 {
+                if self.coverage[i] == 0 || paint.is_some_and(|m| u16::from(m.data()[i]) * u16::from(self.coverage[i]) < 128) {
                     return [0.0; 4];
                 }
                 let [r, g, b, a] = self.pixels[i];
@@ -317,7 +334,7 @@ impl Selection {
                 low: None,
                 workspace: None,
             },
-            None,
+            paint,
             None,
             Some(&frame),
             cancelled,
