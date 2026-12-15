@@ -59,6 +59,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-ext"
+version = "0.1.0"
+dependencies = [
+ "craft-ext-core",
+ "craft-ext-store",
+ "craft-glow-host",
+ "proc-macro2",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "craft-ext-core"
 version = "0.1.0"
 dependencies = [
@@ -80,6 +94,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-glow-host"
+version = "0.1.0"
+
+[[package]]
 name = "craft-plugin"
 version = "0.1.0"
 dependencies = [
@@ -94,6 +112,13 @@ version = "0.1.0"
 dependencies = [
  "quote",
  "syn",
+]
+
+[[package]]
+name = "craft-plugin-lab"
+version = "0.1.0"
+dependencies = [
+ "craft-glow-host",
 ]
 
 [[package]]

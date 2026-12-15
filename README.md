@@ -2,20 +2,48 @@
 
 ## Local plugin SDK preview
 
-Start with [the standalone Glow example](crates/craft-plugin/tests/fixtures/dependent/src/lib.rs).
-It declares one strength control and describes three operations on the current image.
-The [SDK](crates/craft-plugin/src/lib.rs) checks the Rust types. The [core validator](crates/ext-core/src/glow.rs)
-checks a separate in-memory declaration, including its operation versions and connections.
+You can now create, test and export one fixed [Glow recipe](crates/craft-plugin/tests/fixtures/dependent/src/lib.rs).
+It declares one strength control and three operations on the current image. The CLI recognizes that
+recipe without executing author code. Only whitespace and ordinary comments can change in this preview.
 
-From this repository, with the locked dependencies available locally, run
+From the kit root on macOS or Linux, with dependencies cached and the default Cargo target directory,
+run this in a shell. The temporary folder keeps your project and exported package together.
 
 ```sh
-cargo test --offline --locked -p craft-plugin -p craft-ext-core
+(
+  set -e
+  cargo build --offline --locked --release -p craft-ext
+  cli="$PWD/target/release/craft-ext"
+  demo=$(mktemp -d)
+  cd "$demo"
+  project=$("$cli" new glow --id org.example.glow)
+  cd "$project"
+  "$cli" build
+  "$cli" test --expect glow-a > "$demo/test-receipt.txt"
+  cat "$demo/test-receipt.txt"
+  package=$("$cli" pack)
+  echo "$package"
+  "$cli" inspect "$package"
+)
 ```
 
-The example compiles in a separate crate using only public SDK names. Its source is fixed for this first test.
-Passing these tests gives no editor access. Converting source to a package, testing that package in a host,
-and explicitly enabling it in an editor are later steps. Leave the example out of the store.
+Keep the test line. Its first field is the SHA-256 of the entire package. The second identifies the
+control schema. Test verifies the frozen recipe and checks twelve complete CPU outputs against
+[independently derived expectations](crates/craft-ext/tests/it/golden.rs). Pack replays the frozen
+Build input, so later source edits require another Build and Test. A replaced candidate fails verification.
+The local project state assumes a trusted working directory. The receipt is unsigned.
+
+**Stop at UNBOUND.** Inspect reports metadata. Its editor instructions describe a future step.
+No editor currently opens this package through this path. Leave it out of the store.
+
+The [SDK](crates/craft-plugin/src/lib.rs) also has a separate Rust consumer test. The
+[plugin lab](crates/craft-plugin-lab/README.md) exercises tracked light, dialogue cuts and
+scratch repair as standalone Rust examples. They do not use the Glow package format.
+
+```sh
+cargo test --offline --locked -p craft-plugin -p craft-ext-core -p craft-ext
+cargo run --offline --locked --release -p craft-plugin-lab --example demo
+```
 
 ## Existing extensions and store
 
