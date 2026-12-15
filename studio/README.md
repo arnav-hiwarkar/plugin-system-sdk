@@ -15,6 +15,10 @@ Open **Templates… → Grade → Harbor**. In **Edit blocks → Reuse program�
 
 Use **Run after** for sequential RGB operations or **Replace blocks** to start from another program. Use **From file…** for your own JSON or package. The incoming program supplies only its blocks and controls. Check the base operation and resources before exporting. **Cancel** discards all block edits together. See [supported inputs and limits](../docs/plugin-author-path.md#reuse-another-program).
 
+## Explore geometry and lighting
+
+Under **Templates…**, choose **Formation → Orrery** and change **Tilt**. In **Edit blocks**, follow the arm into the **spin** operation. The three components of the result place a solid in EffectCraft. For PhotoCraft, choose **Portrait → Locket** to try reflection and directional shading, or **Dapple** for a noise-shaped border. Use **Grade → Velvet** to process related colors in all three editors. Each is an editable [field v3 program](../docs/plugin-author-path.md#vector-fields-v3).
+
 ## Follow a calculation
 
 Open **Grade → Estuary**, choose **Edit blocks**, select `luma` and check **Preview selected block**. Try the `tinted` and `graded` rows in turn. Each selection feeds the chosen output through the same native operation. Uncheck the box to restore the whole program. To turn the selection into the new output, choose **Extract selected branch**. The editor removes all rows and controls outside its dependencies. **Remove unused blocks** does the same for the final output. Review the result, then keep the program or cancel.

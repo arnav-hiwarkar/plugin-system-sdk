@@ -1,0 +1,49 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.locket",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    13
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 2,
+      "detail_gain": 1,
+      "tone_gain": 1
+    }
+  },
+  "program": [
+    "rgb = source",
+    "p = position",
+    "radius = slider 0.58 0.1 1 Radius",
+    "square = mul radius radius",
+    "radial = dot p p",
+    "depth = sub square radial",
+    "height = sqrt depth",
+    "axis = vector 0 0 1",
+    "zpart = mul axis height",
+    "normal = add p zpart",
+    "light = vector -0.48 0.61 0.63",
+    "shade = diffuse normal light",
+    "bronze = color 0.88 0.43 0.15 Metal",
+    "base = mul bronze shade",
+    "ambient = value 0.07",
+    "body = add base ambient",
+    "incident = vector 0 0 -1",
+    "ray = reflect incident normal",
+    "specular = diffuse ray light",
+    "hardness = slider 0.89 0.4 0.99 Polish",
+    "one = value 1",
+    "shine = smooth hardness one specular",
+    "sphere = add body shine",
+    "zero = value 0",
+    "edge = value 0.008",
+    "mask = smooth zero edge depth",
+    "output = mix rgb sphere mask"
+  ]
+}

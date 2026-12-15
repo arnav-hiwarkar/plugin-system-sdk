@@ -1,0 +1,51 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.orrery",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    13
+  ],
+  "settings": {
+    "Formation": {
+      "shape": "Sphere",
+      "count": 18,
+      "size": 0.064,
+      "spread": 0.74,
+      "depth": 0.82,
+      "twist": 75,
+      "start": [
+        0.98,
+        0.66,
+        0.19
+      ],
+      "end": [
+        0.64,
+        0.23,
+        0.04
+      ],
+      "metallic": 0.82,
+      "roughness": 0.22
+    }
+  },
+  "program": [
+    "t = source",
+    "span = value 5.934119",
+    "phase = slider 0 -3.14 3.14 Phase",
+    "arc = mul t span",
+    "angle = add arc phase",
+    "radius = slider 0.44 0.1 0.5 Orbit radius",
+    "zero = value 0",
+    "one = value 1",
+    "tilt = slider 0.8 -3 3 Tilt",
+    "axis = join zero tilt one",
+    "arm = join radius zero zero",
+    "point = spin arm axis angle",
+    "center = value 0.5",
+    "orbit = add point center"
+  ]
+}

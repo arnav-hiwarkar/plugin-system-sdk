@@ -27,6 +27,7 @@ impl Template {
         Grade "Dusk" "Lift deep blues and soften whites with an embedded 3D look.",
         Grade "Cove" "Shape a four-color palette over luminance with a cubic curve.",
         Grade "Copper" "Shift reds toward copper with a feathered color key.",
+        Grade "Velvet" "Dye a band of related colors while protecting the shadows.",
         Beacon "Pendulum" "Swing a light along an adjustable path.",
         Beacon "Shade" "Paint a soft or hard holdout over a traveling light.",
         Beacon "Arctic" "Follow bright pixels with an icy streak.",
@@ -36,6 +37,7 @@ impl Template {
         Formation "Ribbon" "Blend a cubic bridge with the path of a swinging light.",
         Formation "Bridge" "Place a line of cubes along an editable 3D curve.",
         Formation "Scatter" "Scatter spheres through a seeded volume.",
+        Formation "Orrery" "Tilt a ring of brass spheres about a 3D axis.",
         Dialogue "Crosstalk" "Suppress camera switches while voices overlap.",
         Dialogue "Interview" "Favor the starting microphone and protect the opening and closing.",
         Dialogue "Roundtable" "Hold each camera longer before switching.",
@@ -43,7 +45,9 @@ impl Template {
         Portrait "Prism" "Split tones between ink and paper colors.",
         Portrait "Texture" "Boost local texture and lift tone.",
         Portrait "Moon" "Paint a shaded sphere with pressure-sensitive brushes.",
+        Portrait "Locket" "Shade a metal sphere with a movable edge and a polished highlight.",
         Portrait "Newsprint" "Screen an image with adjustable ink dots.",
+        Portrait "Dapple" "Darken an irregular border with soft procedural grain.",
         Mend "Dust" "Repair dust specks and hairlines with donor pixels.",
     ];
 

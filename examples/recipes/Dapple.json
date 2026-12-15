@@ -1,0 +1,42 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.dapple",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    13
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 2,
+      "detail_gain": 1,
+      "tone_gain": 1
+    }
+  },
+  "program": [
+    "rgb = source",
+    "p = position",
+    "extent = vector 0.78 0.62 1",
+    "frame = box p extent",
+    "scale = slider 6 1 30 Frequency",
+    "cell = mul p scale",
+    "grain = noise cell",
+    "mid = value 0.5",
+    "offset = sub grain mid",
+    "jitter = slider 0.42 0 1 Feather texture",
+    "edge = mul offset jitter",
+    "border = add frame edge",
+    "lo = value -0.16",
+    "hi = value 0.31",
+    "mask = smooth lo hi border",
+    "strength = slider 0.76 0 1 Density",
+    "weight = mul mask strength",
+    "tint = color 0.12 0.18 0.31 Edge color",
+    "dark = mul rgb tint",
+    "output = mix rgb dark weight"
+  ]
+}

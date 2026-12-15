@@ -307,9 +307,9 @@ keys. Lights add to the layer in linear color and respect existing opacity. Use
 a visible layer at least two frames long. This is a prescribed flow without
 collisions, emission masks or pressure simulation.
 
-## API 1.12
+## API 1.13
 
-The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. API 1.12 adds an optional embedded 3D table to Grade. `version` is the author's release triple.
+The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. API 1.12 adds an optional embedded 3D table to Grade. API 1.13 adds vector fields v3. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested
 minor must be supported. API 1.0 supports settings. 1.1 adds Portrait fields and brush
 packs. 1.2 adds motion and audio fields plus Sin and Div. 1.3 adds up to eight sliders.
@@ -375,6 +375,22 @@ Set `api` to `[1, 9]`. A named program automatically chooses the lowest field ve
 
 Start with [Copper](../examples/recipes/Copper.json) to isolate reds across all three editors. In [Newsprint](../examples/recipes/Newsprint.json), rotate the dot screen in PhotoCraft and vary ink strength. [Scatter](../examples/recipes/Scatter.json) uses three shifted cell hashes to place 24 editable solids in EffectCraft. Try changing the seed before applying.
 
+### Vector fields v3
+
+Use `"api": [1, 13]` and either named assignments or a numbered field with version 3. Hosts must opt into v1, v2 and v3. All distances and light levels repeat across the three channels. Distances use the units of the input, so the same operation can measure proximity in a picture, a volume or RGB space.
+
+| Expression | Result | Work units |
+|---|---|---|
+| `distance p center` | Euclidean distance | 2 |
+| `box p extent` | Signed distance from the surface of a box centered at zero. Absolute components of extent give half sizes. Negative inside | 4 |
+| `segment p a b` | Distance to the closest point on a finite line. A zero-length segment uses a | 5 |
+| `diffuse normal light` | Cosine toward the light. Zero for back faces or a zero vector | 4 |
+| `reflect ray normal` | Incoming ray mirrored across a plane, preserving length. A zero normal leaves the ray unchanged | 3 |
+| `spin p axis radians` | Right-handed rotation around an axis through zero. Uses the first angle component. A zero axis leaves p unchanged | 6 |
+| `noise p` | Repeatable 3D value noise in [0, 1] from cubic interpolation between eight cell hashes | 12 |
+
+[Orrery](../examples/recipes/Orrery.json) rotates a radial arm in 3D. Try changing the tilt or the direction of the arm. [Velvet](../examples/recipes/Velvet.json) measures distance to the line between black and a chosen color to isolate related shades. [Locket](../examples/recipes/Locket.json) combines a sphere normal, diffuse light and a reflected ray. [Dapple](../examples/recipes/Dapple.json) displaces a rectangular border with noise. Adjust Frequency to change the width of the irregularities.
+
 ### Inputs and results
 
 | Adapter | Source | Result |
@@ -389,7 +405,11 @@ Start with [Copper](../examples/recipes/Copper.json) to isolate reds across all 
 | Portrait | Normalized straight RGB8 in document encoding after tone and detail adjustment | Straight RGB, blended once under selection and brush coverage. Transparent pixels retain their RGB |
 
 The [field evaluator](../crates/craft-field/src/lib.rs) accepts 1–32 nodes, with at
-most 128 × 1024² pixel-node evaluations per picture. It reuses up to 24 KiB of register
+most 128 × 1024² work units per picture. Add the costs above and one per other
+block, including constants and unused nodes, then multiply by the pixel count.
+Studio and `craft-ext inspect` show the cost per sample. Portrait uses the entire
+selection rectangle, even when a brush covers only part of it. Grade always uses
+17³ samples. It reuses up to 24 KiB of register
 storage. It has no loops in the author language, imports, neighboring reads or mutable
 state. Optimizations and latency still need measurement.
 

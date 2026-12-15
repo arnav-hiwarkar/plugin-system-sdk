@@ -1,0 +1,39 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.velvet",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    13
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "rgb = source",
+    "black = value 0",
+    "key = color 1 0.3 0.2 Key color",
+    "silk = color 0.7 0.08 0.28 Dye",
+    "width = slider 0.35 0.02 0.9 Color width",
+    "amount = slider 0.8 0 1 Amount",
+    "range = segment rgb black key",
+    "brightness = distance rgb black",
+    "shadow = value 0.24",
+    "protect = smooth black shadow brightness",
+    "outside = smooth black width range",
+    "one = value 1",
+    "inside = sub one outside",
+    "coverage = mul inside protect",
+    "weight = mul coverage amount",
+    "tinted = mul silk brightness",
+    "output = mix rgb tinted weight"
+  ]
+}
