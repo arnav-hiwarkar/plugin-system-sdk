@@ -1,0 +1,107 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.cadence",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    20
+  ],
+  "settings": {
+    "Formation": {
+      "shape": "Cube",
+      "count": 19,
+      "size": 0.08,
+      "spread": 0.8,
+      "depth": 0.58,
+      "twist": 185,
+      "start": [
+        1,
+        1,
+        1
+      ],
+      "end": [
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.3,
+      "roughness": 0.33
+    }
+  },
+  "program": [
+    "order = source",
+    "elapsed = time",
+    "waves = slider 1.5 0.5 4 Waves",
+    "cycles = mul order waves",
+    "speed = slider 1 -3 3 Travel",
+    "shift = mul elapsed speed",
+    "front = sub cycles shift",
+    "tau = value 6.2831855",
+    "phase = mul front tau",
+    "s = sin phase",
+    "c = cos phase",
+    "mid = value 0.5",
+    "radius = slider 0.23 0 0.45 Amplitude",
+    "dy = mul s radius",
+    "dz = mul c radius",
+    "height = add mid dy",
+    "depth = add mid dz",
+    "point = join order height depth",
+    "weight = mul s mid",
+    "pulse = add mid weight",
+    "cool = color 0.07 0.18 0.62 Low color",
+    "hot = color 1 0.58 0.08 High color",
+    "tint = mix cool hot pulse",
+    "small = value 0.28",
+    "one = value 1",
+    "size = mix small one pulse",
+    "style = join size height depth",
+    "result = outputs point tint style"
+  ],
+  "variations": [
+    {
+      "name": "Embers",
+      "sliders": {
+        "Waves": 2,
+        "Travel": -1,
+        "Amplitude": 0.21
+      },
+      "colors": {
+        "Low color": [
+          0.24,
+          0.03,
+          0.09
+        ],
+        "High color": [
+          1,
+          0.68,
+          0.11
+        ]
+      }
+    },
+    {
+      "name": "Surf",
+      "sliders": {
+        "Waves": 1.25,
+        "Travel": 2,
+        "Amplitude": 0.28
+      },
+      "colors": {
+        "Low color": [
+          0.02,
+          0.14,
+          0.28
+        ],
+        "High color": [
+          0.27,
+          0.98,
+          0.89
+        ]
+      }
+    }
+  ]
+}

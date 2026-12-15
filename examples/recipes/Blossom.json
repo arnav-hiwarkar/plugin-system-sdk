@@ -1,0 +1,81 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.blossom",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    20
+  ],
+  "settings": {
+    "Formation": {
+      "shape": "Cone",
+      "count": 16,
+      "size": 0.12,
+      "spread": 0.81,
+      "depth": 0.8,
+      "twist": 360,
+      "start": [
+        0.98,
+        0.4,
+        0.22
+      ],
+      "end": [
+        0.54,
+        0.12,
+        0.86
+      ],
+      "metallic": 0.3,
+      "roughness": 0.33
+    }
+  },
+  "program": [
+    "order = source",
+    "elapsed = time",
+    "turn = value 5.8904862",
+    "angle = mul order turn",
+    "s = sin angle",
+    "c = cos angle",
+    "lag = slider 0.32 0 0.75 Stagger",
+    "start = mul order lag",
+    "one = value 1",
+    "duration = sub one lag",
+    "finish = add start duration",
+    "bloom = smooth start finish elapsed",
+    "closed = value 0.08",
+    "open = slider 0.43 0.15 0.48 Open radius",
+    "radius = mix closed open bloom",
+    "dx = mul c radius",
+    "dz = mul s radius",
+    "mid = value 0.5",
+    "x = add mid dx",
+    "z = add mid dz",
+    "high = value 0.84",
+    "low = value 0.22",
+    "y = mix high low bloom",
+    "point = join x y z",
+    "scale = mix closed one bloom",
+    "tilt = mix mid high bloom",
+    "style = join scale tilt mid",
+    "result = outputs point one style"
+  ],
+  "variations": [
+    {
+      "name": "Together",
+      "sliders": {
+        "Stagger": 0,
+        "Open radius": 0.38
+      }
+    },
+    {
+      "name": "Spiral",
+      "sliders": {
+        "Stagger": 0.68,
+        "Open radius": 0.46
+      }
+    }
+  ]
+}

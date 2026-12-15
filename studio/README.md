@@ -35,6 +35,8 @@ Under **Templates…**, choose **Formation → Orrery** and change **Tilt**. In 
 
 Choose **Formation → Bridge**, then **Edit blocks → Add appearance**. The last block now takes three inputs. Select the tint and choose a color. Change the shape vector to reduce the size or turn the cubes. The original path stays connected. Select **Keep program** or **Cancel** to finish.
 
+To animate a path, start with **Formation → Helix** and choose **Edit blocks → Animate orbit**. With eight blocks free this adds a rotation to the existing path. Scrub **Motion sample** through 0–32. **Orbit view** changes the preview camera only. Try **Cadence** to vary color and size with the motion, **Blossom** for staggered timing and **Turntable** for an editable orbit. [Animation authoring](../docs/plugin-author-path.md#animate-a-3d-layout).
+
 To vary every cube, try **Reuse program… → Copy appearance → Formation · Spindle** on Bridge. Look for colored cubes of changing size along the bridge. The two sliders that define the donor coil are left out. To try a moving light, open **Beacon → Solstice** and scrub through the sample. Change the two colors or the pulse speed. See [path, tint and shape](../docs/plugin-author-path.md#path-tint-and-shape).
 
 ## Animate a clip grade
@@ -133,7 +135,7 @@ The two traces show unweighted microphone levels. The strip and time list show p
 | Starter | Sample controls | Destination |
 |---|---|---|
 | Grade | Original/processed divider over color ramps and shaded forms | EffectCraft, FilmCraft and PhotoCraft |
-| Formation | Orbit a faceted 3D layout with depth testing | EffectCraft Advanced 3D |
+| Formation | Inspect a faceted 3D layout and scrub animated poses | EffectCraft Advanced 3D |
 | Drift | Scrub a particle simulation on a dim frame | EffectCraft |
 | Beacon | Scrub 65 light samples over a dim linear frame | EffectCraft |
 | Pulse | Inspect exposure and color over generated shots or a local PNG/JPEG sequence | FilmCraft |

@@ -416,9 +416,9 @@ keys. Lights add to the layer in linear color and respect existing opacity. Use
 a visible layer at least two frames long. This is a prescribed flow without
 collisions, emission masks or pressure simulation.
 
-## API 1.17
+## API 1.20
 
-The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. API 1.12 adds an optional embedded 3D table to Grade. API 1.13 adds vector fields v3. API 1.14 adds separate path, tint and shape outputs. API 1.15 extends Pulse with native color tracks. API 1.16 adds selected raster inputs to Portrait. API 1.17 adds named variations. API 1.18 adds selected offset samples. API 1.19 adds Pulse frame measurements. `version` is the author's release triple.
+The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. API 1.12 adds an optional embedded 3D table to Grade. API 1.13 adds vector fields v3. API 1.14 adds separate path, tint and shape outputs. API 1.15 extends Pulse with native color tracks. API 1.16 adds selected raster inputs to Portrait. API 1.17 adds named variations. API 1.18 adds selected offset samples. API 1.19 adds Pulse frame measurements. API 1.20 adds Formation time. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested
 minor must be supported. API 1.0 supports settings. 1.1 adds Portrait fields and brush
 packs. 1.2 adds motion and audio fields plus Sin and Div. 1.3 adds up to eight sliders.
@@ -513,6 +513,20 @@ Set native color to white to use the authored tint directly. [Spindle](../exampl
 
 Use `draft.with_appearance()?` to add three blocks to an existing path. The initial multiplier is white and the shape leaves every native setting unchanged. A tint picker is added when control slots are available. For the evaluator, `Field::series` takes equal-sized path and `Appearance` buffers. It replaces the input time fractions with positions and writes the additional channels. The host must support all earlier field capabilities plus `outputs`. A single-output kernel refuses this program. Extract the path before blending or transferring between operations.
 
+### Animate a 3D layout
+
+Use **Formation → Helix → Edit blocks → Animate orbit**. In the CLI, run `craft-ext orbit Helix.json --id studio.example.revolving` beside a copy of the source. Both call `Draft::with_orbit()`. The tool wraps the existing position around a vertical axis through [0.5, 0.5, 0.5] before applying layout spread and depth. Eight free blocks are required. The sweep defaults to a full turn. With space for another control the helper adds **Orbit radians** from −4π to 4π. Otherwise edit its constant. Existing tint and shape outputs stay connected. Coordinates outside the unit cube clip at its faces.
+
+For custom motion, choose recipe API 1.20 and write `elapsed = time` alongside `order = source`. Both are scalar values repeated across the three components. Source still means instance order. Time runs from 0 at the start to 1 at the last visible frame. Named programs using time require field v8 and the `object_time` capability. They can return just position or all three [appearance outputs](#path-tint-and-shape). Convert a timed path back to a static path by replacing time with a value before reusing it in other operations.
+
+- [Turntable](../examples/recipes/Turntable.json) adds an orbit to Helix with forward and reverse choices.
+- [Cadence](../examples/recipes/Cadence.json) uses the difference between order and time to send a wave through 19 cubes. Change **Travel** to reverse the wave or choose **Surf** to change its colors and rhythm together.
+- [Blossom](../examples/recipes/Blossom.json) delays each cone by a fraction of its index. The smooth transition ends at or before the last frame, even at maximum stagger.
+
+A Rust adapter can use `Formation::at(field, time)` for a single pose or `Formation::keyframes(field)` for all poses in frame order. Split the result with `chunks_exact(usize::from(layout.count))`. Static programs yield one pose. Timed programs yield 33 poses in matching object order. The generic `Field::timeline(objects, samples)` prepares the declared work once. Reuse `Timeline::sample` with one normalized source vector per object and an optional equal-length appearance slice. Restore input values before each call since the path result replaces them.
+
+In EffectCraft choose an Advanced 3D composition and a visible unlocked layer at least two frames long. Enable after reviewing the new layers and keys. **Inspect motion poses** moves only the new solids over the current frame. Turn it off to review the native frame at the playhead. Apply writes the whole animation as one undo step. Changing the playhead requires a fresh review. Check quick oscillations and short spans in the native timeline since interpolation between samples can differ from the continuous expression.
+
 ### Animate color on a clip
 
 Use Pulse at API 1.15 with a version 4 field. The final assignment is `result = outputs weights balance tone`. All registers use [0, 1].
@@ -584,7 +598,7 @@ Numbered declarations require field v6 and at least one offset instruction. Each
 
 | Adapter | Source | Result |
 |---|---|---|
-| Formation | [t, t, t] where t is instance index / (count − 1), or 0.5 for a single solid | Normalized xyz, centered at (0.5, 0.5, 0.5) and scaled by spread and depth |
+| Formation | [t, t, t] where t is instance index / (count − 1), or 0.5 for a single solid. Optional [time](#animate-a-3d-layout) runs across the layer | Normalized xyz, centered at (0.5, 0.5, 0.5) and scaled by spread and depth |
 | Pulse | Geometric mean brightness, unsigned correction divided by the limit, normalized frame index | Brightening weight, darkening weight and a gate. A gate under 0.5 suppresses correction. Optional [color and tone outputs](#animate-color-on-a-clip) |
 | Drift | [t, t, t] for 65 samples across the layer | Fractions of the configured time, size and intensity |
 | Mend | Estimated donor RGB in normalized layer encoding | RGB for the sparse repair layer before brush alpha |
