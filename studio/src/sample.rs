@@ -1,3 +1,4 @@
+use crate::photo::Picture;
 use craft_brush_pack::{EXAMPLE_PACK, KNOWN_CAPABILITIES, Pack, StrokePoint};
 use craft_plugin_lab::{
     beacon::{self, Flare},
@@ -8,14 +9,14 @@ use craft_plugin_lab::{
 use craft_plugin_review::{Settings, recipe::Recipe};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub const W: usize = 384;
-pub const H: usize = 216;
+const W: usize = 384;
+const H: usize = 216;
 pub const WINDOWS: usize = 200;
 
 pub enum Output {
     Exposure { values: Vec<f32>, stops: Vec<f32>, boundaries: Vec<usize> },
     Scene(Vec<u8>),
-    Picture { before: Vec<u8>, after: Vec<u8>, caption: String },
+    Picture { size: [usize; 2], before: Vec<u8>, after: Vec<u8>, caption: String },
     Shots { levels: Vec<[f32; 2]>, cuts: Vec<dialogue::Cut> },
 }
 
@@ -26,20 +27,23 @@ pub struct View {
     pub brush: usize,
     pub pressure: f32,
     pub paint: bool,
+    pub focus: [f32; 2],
 }
 
 impl Default for View {
     fn default() -> Self {
-        Self { orbit: 0.0, time: 16, brush: 0, pressure: 1.0, paint: false }
+        Self { orbit: 0.0, time: 16, brush: 0, pressure: 1.0, paint: false, focus: [0.5, 0.5] }
     }
 }
 
-fn dim(input: &mut [[u8; 4]]) -> Vec<[f32; 4]> {
+fn frame(input: &mut [[u8; 4]], generated: bool) -> Vec<[f32; 4]> {
     input
         .iter_mut()
         .map(|p| {
-            for v in &mut p[..3] {
-                *v /= 3;
+            if generated {
+                for v in &mut p[..3] {
+                    *v /= 3;
+                }
             }
             let [r, g, b, _] = *p;
             [f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0, 1.0]
@@ -126,8 +130,15 @@ fn shots(recipe: &Recipe, hold: usize, confirm: usize, margin: f32, cancelled: i
     Ok(Output::Shots { levels, cuts: detector.finish().map_err(describe)? })
 }
 
-fn stroke(view: View) -> [Vec<StrokePoint>; 1] {
-    [vec![StrokePoint { x: 205.5, y: 68.5, pressure: view.pressure }, StrokePoint { x: 219.5, y: 116.5, pressure: view.pressure }]]
+fn stroke(view: View, size: [usize; 2], generated: bool) -> [Vec<StrokePoint>; 1] {
+    let pressure = view.pressure;
+    if generated {
+        return [vec![StrokePoint { x: 205.5, y: 68.5, pressure }, StrokePoint { x: 219.5, y: 116.5, pressure }]];
+    }
+    let [w, h] = size.map(|d| d as f32);
+    let [x, y] = view.focus;
+    let point = |offset: f32| StrokePoint { x: x * (w - 1.0) + 0.5, y: ((y + offset).clamp(0.0, 1.0) * (h - 1.0)) + 0.5, pressure };
+    [vec![point(-0.05), point(0.05)]]
 }
 
 pub fn pack(recipe: &Recipe) -> Result<Pack, String> {
@@ -138,13 +149,13 @@ pub fn pack(recipe: &Recipe) -> Result<Pack, String> {
     .map_err(describe)
 }
 
-fn paint(recipe: &Recipe, view: View, cancelled: impl Fn() -> bool) -> Result<craft_brush_pack::Mask, String> {
+fn paint(recipe: &Recipe, view: View, size: [usize; 2], generated: bool, cancelled: impl Fn() -> bool) -> Result<craft_brush_pack::Mask, String> {
     let brushes = pack(recipe)?;
     let brush = brushes.brushes().get(view.brush).ok_or("Choose an available brush.")?;
-    brush.coverage_until(W, H, &stroke(view), [0.0, 0.0], cancelled).map_err(describe)
+    brush.coverage_until(size[0], size[1], &stroke(view, size, generated), [0.0, 0.0], cancelled).map_err(describe)
 }
 
-pub fn render(recipe: Recipe, view: View, stop: &AtomicBool) -> Result<Output, String> {
+pub fn render(recipe: Recipe, view: View, photo: Option<&Picture>, stop: &AtomicBool) -> Result<Output, String> {
     let cancelled = || stop.load(Ordering::Relaxed);
     if let Settings::Pulse { radius, max_stops, cut, strength } = recipe.settings {
         use craft_plugin_lab::pulse::{Pulse, Reading};
@@ -175,12 +186,18 @@ pub fn render(recipe: Recipe, view: View, stop: &AtomicBool) -> Result<Output, S
     if let Settings::Dialogue { hold_windows, confirm_windows, margin_db } = recipe.settings {
         return shots(&recipe, hold_windows, confirm_windows, margin_db, cancelled);
     }
-    let mut input = picture();
+    let generated = photo.is_none();
+    let (size, mut input) = match photo {
+        Some(p) => (p.size, p.pixels.clone()),
+        None => ([W, H], picture()),
+    };
+    let [w, h] = size;
+
     let (after, caption) = match recipe.settings {
         Settings::Grade { .. } => {
             let grade = recipe.grade()?;
             let mut after = Vec::with_capacity(input.len() * 4);
-            for row in input.chunks_exact(W) {
+            for row in input.chunks_exact(w) {
                 if cancelled() {
                     return Err("Preview cancelled.".into());
                 }
@@ -192,19 +209,21 @@ pub fn render(recipe: Recipe, view: View, stop: &AtomicBool) -> Result<Output, S
             (after, "17³ table · numeric SDR RGB".to_string())
         }
         Settings::Portrait { radius, detail_gain, tone_gain } => {
-            let paint = view.paint.then(|| paint(&recipe, view, cancelled)).transpose()?;
+            let paint = view.paint.then(|| paint(&recipe, view, size, generated, cancelled)).transpose()?;
             let pass = Pass { radius, detail_gain, tone_gain, field: recipe.field };
-            let out = pass.render_masked(W, &input, &vec![255; input.len()], paint.as_ref(), cancelled)?;
+            let out = pass.render_masked(w, &input, &vec![255; input.len()], paint.as_ref(), cancelled)?;
             (out.thumbnail, format!("{} covered pixels · RGB8", out.touched))
         }
         Settings::Mend { reach, texture, strength } => {
-            let paint = paint(&recipe, view, cancelled)?;
-            for row in 68..=116 {
-                let col = 205 + ((row - 68) * 14 + 24) / 48;
-                input[row * W + col] = [249, 244, 224, 255];
+            let paint = paint(&recipe, view, size, generated, cancelled)?;
+            if generated {
+                for row in 68..=116 {
+                    let col = 205 + ((row - 68) * 14 + 24) / 48;
+                    input[row * w + col] = [249, 244, 224, 255];
+                }
             }
             let pass = Mend { reach, texture, strength, field: recipe.field };
-            let out = pass.render(W, &input, &vec![255; input.len()], Some(&paint), cancelled)?;
+            let out = pass.render(w, &input, &vec![255; input.len()], Some(&paint), cancelled)?;
             (out.thumbnail, format!("{} painted pixels · opaque scan", out.samples.len()))
         }
         Settings::Drift(mut drift) => {
@@ -213,8 +232,8 @@ pub fn render(recipe: Recipe, view: View, stop: &AtomicBool) -> Result<Output, S
             drift.seconds = time;
             drift.size = size;
             drift.intensity = intensity;
-            let mut frame = dim(&mut input);
-            let region = Region { width: W, origin: [0.0; 2], extent: [W as f32, H as f32], scale: 1.0 };
+            let mut frame = frame(&mut input, generated);
+            let region = Region { width: w, origin: [0.0; 2], extent: [w as f32, h as f32], scale: 1.0 };
             Player::default().draw(drift, region, &mut frame, std::convert::identity, std::convert::identity)?;
             let after = frame.into_iter().flat_map(|p| p.map(|v| (v * 255.0).round() as u8)).collect();
             (after, format!("{} particles · {time:.2} s · linear channels clipped for display", drift.count))
@@ -225,26 +244,26 @@ pub fn render(recipe: Recipe, view: View, stop: &AtomicBool) -> Result<Output, S
             } else {
                 [0.3, 0.3, 1.0]
             };
-            let anchor = ((at[0] * (W - 1) as f32).round() as usize, (at[1] * (H - 1) as f32).round() as usize);
-            let mut frame = dim(&mut input);
-            if search > 0 {
-                frame[anchor.1 * W + anchor.0] = [1.0; 4];
-                input[anchor.1 * W + anchor.0] = [255; 4];
+            let anchor = ((at[0] * (w - 1) as f32).round() as usize, (at[1] * (h - 1) as f32).round() as usize);
+            let mut frame = frame(&mut input, generated);
+            if generated && search > 0 {
+                frame[anchor.1 * w + anchor.0] = [1.0; 4];
+                input[anchor.1 * w + anchor.0] = [255; 4];
             }
             let flare =
                 Flare { search, threshold, radius, intensity: intensity * at[2], color, streak, angle_radians: angle_degrees.to_radians(), ring };
             let (x, y) = if view.paint && recipe.brushes.is_some() {
                 let labels = pack(&recipe)?;
                 let brush = labels.brushes().get(view.brush).ok_or("Choose an available brush.")?;
-                let extent = [W as f64, H as f64];
+                let extent = [w as f64, h as f64];
                 let mut holdout = beacon::Holdout::new(extent).map_err(describe)?;
                 let center = [holdout.mask().width() as f32 * 0.5, holdout.mask().height() as f32 * 0.5];
                 let line = [-0.55, 0.55].map(|dy| StrokePoint { x: center[0], y: center[1] * (1.0 + dy), pressure: view.pressure });
                 holdout.stroke(brush, &line).map_err(describe)?;
                 let sample = holdout.projection([0.0; 2], extent).map_err(describe)?;
-                flare.apply_projected(W, &mut frame, anchor, sample, std::convert::identity, std::convert::identity)
+                flare.apply_projected(w, &mut frame, anchor, sample, std::convert::identity, std::convert::identity)
             } else {
-                flare.apply(W, &mut frame, None, anchor)
+                flare.apply(w, &mut frame, None, anchor)
             }
             .map_err(describe)?;
             let after = frame.into_iter().flat_map(|p| p.map(|v| (v * 255.0).round() as u8)).collect();
@@ -252,5 +271,8 @@ pub fn render(recipe: Recipe, view: View, stop: &AtomicBool) -> Result<Output, S
         }
         Settings::Pulse { .. } | Settings::Formation(_) | Settings::Dialogue { .. } => return Err("Choose the appropriate sample.".into()),
     };
-    Ok(Output::Picture { before: input.into_flattened(), after, caption })
+    if after.len() != input.len() * 4 {
+        return Err("Unexpected preview dimensions.".into());
+    }
+    Ok(Output::Picture { size, before: input.into_flattened(), after, caption })
 }

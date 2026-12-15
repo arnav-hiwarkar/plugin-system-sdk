@@ -62,6 +62,12 @@ For a palette, try **Grade → Cove**. Change each stop with its color picker or
    permission deliberately, then preview before applying. The sample in Studio has
    no access to an editor document and grants no permission.
 
+## Preview on a local image
+
+With Grade, Portrait, Mend, Beacon or Drift, click **Choose sample image…**. Choose a local 8-bit PNG or JPEG up to 16 MiB, 16,777,216 pixels and 8192 per side. Studio applies the orientation tag, flattens transparency over gray and fits the image within 384 × 384. The short side must still be at least 16 pixels. It uses the numeric channels without profile conversion. Pixel radii apply to the reduced image. Inspect full resolution, profiles and transparency in the target editor.
+
+Use **Stroke X** and **Stroke Y** for Mend or a masked Portrait. A local image receives no synthetic scratch, dimming or search light. **Cancel load** drops a pending read. **Use generated sample** clears the picture. Opening another draft also clears it. Neither the path nor sample pixels enter the source, package, undo records or cube exports.
+
 ## More starting points
 
 | Starter | Sample controls | Destination |

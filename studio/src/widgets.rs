@@ -125,7 +125,7 @@ pub fn guide(ui: &mut Ui, operation: Reference) {
         Reference::Pulse => "Source is brightness, relative correction size and time. Return lift weight, lowering weight and a gate.",
         Reference::Drift => "Source repeats time. Return age, size and intensity multipliers.",
         Reference::Formation => "Source repeats the instance fraction. Return normalized x, y and depth.",
-        Reference::Grade => "Source is RGB after contrast and saturation. Output supplies table RGB.",
+        Reference::Grade => "Source is RGB after saturation, contrast and any embedded look. Output supplies table RGB.",
         Reference::Portrait => "Source is RGB after retouch. Position gives centered x and y coordinates and zero depth.",
         Reference::Beacon => "Source repeats time from 0 to 1. Return x, y and brightness.",
         Reference::Dialogue => "Source is left RMS, right RMS and time. Return two votes and a switch gate.",
@@ -154,9 +154,9 @@ impl Display {
                 let image = egui::ColorImage::from_rgb([256, 256], &bytes);
                 Self::Scene(ctx.load_texture("Formation", image, egui::TextureOptions::LINEAR))
             }
-            Output::Picture { before, after, caption } => {
+            Output::Picture { size, before, after, caption } => {
                 let texture = |name: &str, bytes: &[u8]| {
-                    ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied([sample::W, sample::H], bytes), egui::TextureOptions::LINEAR)
+                    ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied(size, bytes), egui::TextureOptions::LINEAR)
                 };
                 Self::Images { before: texture("input", &before), after: texture("output", &after), caption }
             }
@@ -188,8 +188,10 @@ impl Display {
                 ui.small("Faceted layout preview. Check materials, lighting and the active camera in EffectCraft.");
             }
             Self::Images { before, after, caption } => {
-                let w = ui.available_width().min(700.0);
-                let (rect, drag) = ui.allocate_exact_size(vec2(w, w * sample::H as f32 / sample::W as f32), egui::Sense::click_and_drag());
+                let [width, height] = before.size();
+                let ratio = height as f32 / width as f32;
+                let w = ui.available_width().min(700.0).min(460.0 / ratio);
+                let (rect, drag) = ui.allocate_exact_size(vec2(w, w * ratio), egui::Sense::click_and_drag());
                 if let Some(p) = drag.interact_pointer_pos() {
                     *split = ((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
                 }
