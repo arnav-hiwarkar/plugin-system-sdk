@@ -1,4 +1,12 @@
-//! Compile-time types for the Glow recipe. The host evaluates the image operations.
+//! Compile-time types for the fixed Glow recipe.
+//!
+//! The image represents a step in a recipe. Authors borrow it to describe operations
+//! without accessing pixel buffers or implementing an editor callback.
+//! This preview checks signatures only. It cannot evaluate the recipe or grant access.
+//!
+//! ```no_run
+#![doc = include_str!("../tests/fixtures/dependent/src/lib.rs")]
+//! ```
 
 mod recipe;
 

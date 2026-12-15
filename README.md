@@ -1,5 +1,24 @@
 # craft-extensions
 
+## Local plugin SDK preview
+
+Start with [the standalone Glow example](crates/craft-plugin/tests/fixtures/dependent/src/lib.rs).
+It declares one strength control and describes three operations on the current image.
+The [SDK](crates/craft-plugin/src/lib.rs) checks the Rust types. The [core validator](crates/ext-core/src/glow.rs)
+checks a separate in-memory declaration, including its operation versions and connections.
+
+From this repository, with the locked dependencies available locally, run
+
+```sh
+cargo test --offline --locked -p craft-plugin -p craft-ext-core
+```
+
+The example compiles in a separate crate using only public SDK names. Its source is fixed for this first test.
+Passing these tests gives no editor access. Converting source to a package, testing that package in a host,
+and explicitly enabling it in an editor are later steps. Leave the example out of the store.
+
+## Existing extensions and store
+
 One place to find, install and switch **themes, plug-ins and resources** for the Craft App Suite,
 shared by every app and reachable from each of them. The browser itself is native to ArtCraft Launcher;
 this repository holds the shared contract and the on-disk store the launcher and the apps both use.
