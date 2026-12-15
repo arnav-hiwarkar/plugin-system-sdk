@@ -1,14 +1,12 @@
 use crate::{
     document::{self, Artifact, Editor, TextKind},
-    sample::{self, View},
-    widgets::{self, Display},
+    preview::Preview,
+    sample::View,
+    widgets,
 };
-use craft_plugin_review::{Draft, PreviewTask, Template, reference::Reference};
+use craft_plugin_review::{Draft, Template, reference::Reference};
 use eframe::egui::{self, Ui};
-use std::{
-    collections::VecDeque,
-    time::{Duration, Instant},
-};
+use std::collections::VecDeque;
 
 enum Replace {
     Switch(Draft, bool),
@@ -30,12 +28,9 @@ pub struct Studio {
     pending: Option<Replace>,
     closing: bool,
     notice: Option<Result<String, String>>,
-    due: Option<Instant>,
-    job: Option<PreviewTask<sample::Output>>,
-    sample: Option<Result<Display, String>>,
+    preview: Preview,
     view: View,
     media: crate::media::SampleMedia,
-    split: f32,
 }
 
 impl Studio {
@@ -58,12 +53,9 @@ impl Studio {
             pending: None,
             closing: false,
             notice: None,
-            due: Some(Instant::now()),
-            job: None,
-            sample: None,
+            preview: Preview::new(),
             view: View::default(),
             media: Default::default(),
-            split: 0.42,
         })
     }
 
@@ -117,11 +109,7 @@ impl Studio {
     }
 
     fn queue(&mut self, ctx: &egui::Context) {
-        self.job = None;
-        self.sample = None;
-        let delay = Duration::from_millis(110);
-        self.due = self.artifact.is_ok().then(|| Instant::now() + delay);
-        ctx.request_repaint_after(delay);
+        self.preview.queue(ctx, self.artifact.is_ok());
     }
 
     fn refresh(&mut self, ctx: &egui::Context) {
@@ -135,26 +123,7 @@ impl Studio {
             self.view.held = 1;
             self.queue(ctx);
         }
-        if let Some(done) = self.job.as_ref().and_then(PreviewTask::poll) {
-            self.job = None;
-            self.sample = Some(done.map(|output| Display::load(ctx, output)));
-        }
-        let Some(due) = self.due else { return };
-        let wait = due.saturating_duration_since(Instant::now());
-        if !wait.is_zero() {
-            ctx.request_repaint_after(wait);
-            return;
-        }
-        self.due = None;
-        let view = self.view;
-        let media = self.media.current.clone();
-        let wake = ctx.clone();
-        match self.draft.recipe().and_then(|recipe| {
-            PreviewTask::start_interruptible(move |stop| sample::render(recipe, view, media.as_deref(), &stop), move || wake.request_repaint())
-        }) {
-            Ok(task) => self.job = Some(task),
-            Err(e) => self.sample = Some(Err(e)),
-        }
+        self.preview.update(ctx, &self.draft, self.view, self.media.current.as_ref());
     }
 
     fn request(&mut self, ctx: &egui::Context, action: Replace) {
@@ -518,19 +487,7 @@ impl Studio {
                 }
             });
         }
-        match &self.sample {
-            None => {
-                ui.spinner();
-            }
-            Some(Ok(display)) => display.show(ui, &mut self.split, &mut self.view.held),
-            Some(Err(e)) => {
-                ui.colored_label(ui.visuals().error_fg_color, e.as_str());
-                if ui.button("Retry preview").clicked() {
-                    self.queue(ui.ctx());
-                    return;
-                }
-            }
-        }
+        self.preview.show(ui, &mut self.view);
         ui.separator();
         if let Some(field) = &artifact.field {
             ui.label(field.as_str());

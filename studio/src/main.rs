@@ -7,6 +7,7 @@ mod curve;
 mod document;
 mod gradient;
 mod media;
+mod preview;
 mod sample;
 mod variations;
 mod wave;
