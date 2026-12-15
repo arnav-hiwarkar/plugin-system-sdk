@@ -37,6 +37,31 @@ fn unique(text: &str, limit: usize, used: impl Fn(&str) -> bool) -> String {
     value
 }
 
+pub(super) fn reserve_points(existing: &[Block], incoming: &mut [Block]) {
+    let unit = |b: &Block| b.op == Op::Slider && b.kind.is_continuous() && b.value[1..] == [0.0, 1.0];
+    for x in 0..incoming.len() {
+        if !unit(&incoming[x]) {
+            continue;
+        }
+        let Some(stem) = incoming[x].label.strip_suffix(" X") else {
+            continue;
+        };
+        let Some(y) = incoming.iter().position(|b| unit(b) && b.label.strip_suffix(" Y") == Some(stem)) else {
+            continue;
+        };
+        let name = unique(stem, 30, |candidate| {
+            let conflict = |b: &Block| {
+                b.label
+                    .rsplit_once(' ')
+                    .is_some_and(|(v, axis)| (axis.eq_ignore_ascii_case("X") || axis.eq_ignore_ascii_case("Y")) && v.eq_ignore_ascii_case(candidate))
+            };
+            existing.iter().any(conflict) || incoming.iter().enumerate().any(|(i, b)| i != x && i != y && conflict(b))
+        });
+        incoming[x].label = format!("{name} X");
+        incoming[y].label = format!("{name} Y");
+    }
+}
+
 pub(super) fn push(blocks: &mut Vec<Block>, mut block: Block) -> u8 {
     block.name = unique(&block.name, 32, |name| blocks.iter().any(|b| b.name == name));
     if !block.label.is_empty() {
@@ -165,7 +190,7 @@ impl Draft {
         if !mode.supports(target, donor.settings.operation()) {
             return Err("Choose compatible input channels. Only RGB programs can run in sequence.".into());
         }
-        let other = donor.blocks()?;
+        let mut other = donor.blocks()?;
         if other.is_empty() {
             return Err("Choose a source with a custom program.".into());
         }
@@ -173,6 +198,7 @@ impl Draft {
         if mode != Combine::Replace && blocks.is_empty() {
             return Err("Use Replace to import the first program.".into());
         }
+        reserve_points(&blocks, &mut other);
         let donor_outputs = other.last().filter(|b| b.op == Op::Outputs);
         let base_outputs = blocks.last().filter(|b| b.op == Op::Outputs);
         if mode == Combine::Blend && (base_outputs.is_some() || donor_outputs.is_some()) {

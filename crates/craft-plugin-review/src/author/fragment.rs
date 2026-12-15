@@ -245,11 +245,13 @@ impl Fragment {
                 }
             }
         }
+        let mut body = self.blocks.clone();
+        super::combine::reserve_points(&blocks, &mut body);
         for pass in 0..passes {
             if pass != 0 {
                 refs[port] = refs[self.blocks.len() - 1];
             }
-            for (i, block) in self.blocks.iter().enumerate().skip(self.inputs.len()) {
+            for (i, block) in body.iter().enumerate().skip(self.inputs.len()) {
                 if pass != 0 && varying & (1 << i) == 0 {
                     continue;
                 }
