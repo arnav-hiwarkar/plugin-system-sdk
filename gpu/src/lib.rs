@@ -345,6 +345,11 @@ impl PixelAccelerator for Gpu {
 }
 
 impl Gpu {
+    /// Create a fresh report for one granted preview. No project or pixel state is retained.
+    pub fn comparison() -> craft_field::optics::Comparison {
+        craft_field::optics::Comparison::new(optics::dispatch)
+    }
+
     fn dispatch(plan: &ComputePlan, input: PixelInputs<'_>, cache: &mut Option<Buffers>, retain: bool, stop: &dyn Fn() -> bool) -> Option<Vec<u8>> {
         let n = plan.byte_len() / 4;
         if input.source.len() != n

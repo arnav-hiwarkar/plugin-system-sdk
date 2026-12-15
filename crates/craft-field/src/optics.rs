@@ -1,6 +1,66 @@
 //! Ordered linear-light passes. Only typed numbers survive review and native persistence.
 use serde::{Deserialize, Serialize};
 type Pixel = [f32; 4];
+
+/// One private video preview. A trusted adapter dispatches the admitted passes on its
+/// own device. Only counters survive the render, including across motion-blur samples.
+pub struct Comparison {
+    dispatch: fn(&[Pass], [f32; 3], usize, &[Pixel], &dyn Fn() -> bool) -> Option<Vec<Pixel>>,
+    stats: std::sync::Mutex<Metrics>,
+}
+
+#[derive(Default)]
+struct Metrics {
+    matched: usize,
+    fallback: usize,
+    different: usize,
+    peak: f32,
+}
+
+impl Comparison {
+    pub fn new(dispatch: fn(&[Pass], [f32; 3], usize, &[Pixel], &dyn Fn() -> bool) -> Option<Vec<Pixel>>) -> Self {
+        Self { dispatch, stats: std::sync::Mutex::default() }
+    }
+    pub fn report(&self) -> String {
+        let stats = self.stats.lock().unwrap_or_else(|e| e.into_inner());
+        if stats.different != 0 {
+            format!("CPU fallback · {} pixel differences · peak linear error {:.6} before Strength", stats.different, stats.peak)
+        } else if stats.fallback != 0 {
+            format!("CPU fallback on {} frame samples · unsupported scale, size, work or device", stats.fallback)
+        } else if stats.matched == 0 {
+            "No optical samples evaluated".into()
+        } else {
+            format!("GPU · {} frame samples matched CPU exactly before Strength", stats.matched)
+        }
+    }
+
+    fn compare(&self, candidate: Option<&[Pixel]>, canonical: &[Pixel], stop: &impl Fn() -> bool) -> Result<bool, &'static str> {
+        let Some(image) = candidate else {
+            let mut stats = self.stats.lock().unwrap_or_else(|e| e.into_inner());
+            stats.fallback = stats.fallback.saturating_add(1);
+            return Ok(false);
+        };
+        let mut different = 0;
+        let mut peak = 0.0f32;
+        for (row, reference) in image.chunks(1024).zip(canonical.chunks(1024)) {
+            check(stop)?;
+            for (a, b) in row.iter().zip(reference) {
+                if a.map(f32::to_bits) != b.map(f32::to_bits) {
+                    different += 1;
+                    for c in 0..4 {
+                        peak = peak.max((a[c] - b[c]).abs());
+                    }
+                }
+            }
+        }
+        let mut stats = self.stats.lock().unwrap_or_else(|e| e.into_inner());
+        stats.different = stats.different.saturating_add(different);
+        stats.peak = stats.peak.max(peak);
+        stats.matched = stats.matched.saturating_add(usize::from(different == 0));
+        Ok(different == 0)
+    }
+}
+
 const LIMIT: usize = 4096 * 2304;
 const SIDE: usize = 16384;
 
@@ -182,7 +242,25 @@ impl Stack {
         self.render_using(width, height, scale, primaries, read, stop, |_, _, _| None).map(|(pixels, _)| pixels)
     }
 
-    /// Hand the admitted, decoded input to a trusted backend at unit scale. The fallback
+    /// Compare an opt-in GPU proposal with the same decoded CPU plane. A differing
+    /// component keeps the CPU result. No second input acquisition or conversion.
+    pub fn render_checked(
+        &self,
+        size: [usize; 2],
+        scale: f32,
+        primaries: Primaries,
+        read: impl Fn(usize) -> Pixel,
+        stop: impl Fn() -> bool,
+        comparison: Option<&Comparison>,
+    ) -> Result<Vec<Pixel>, &'static str> {
+        let [width, height] = size;
+        let Some(c) = comparison else {
+            return self.render(width, height, scale, primaries, read, stop);
+        };
+        self.render_inner(size, scale, primaries, read, &stop, |passes, k, plane| (c.dispatch)(passes, k, width, plane, &stop), Some(c)).map(|v| v.0)
+    }
+
+    /// Hand the admitted, decoded input to a trusted backend. The fallback
     /// keeps the original private plane until a complete result has passed the alpha checks.
     pub fn render_using(
         &self,
@@ -193,6 +271,19 @@ impl Stack {
         read: impl Fn(usize) -> Pixel,
         stop: impl Fn() -> bool,
         backend: impl FnOnce(&[Pass], [f32; 3], &[Pixel]) -> Option<Vec<Pixel>>,
+    ) -> Result<(Vec<Pixel>, bool), &'static str> {
+        self.render_inner([width, height], scale, primaries, read, stop, backend, None)
+    }
+
+    fn render_inner(
+        &self,
+        [width, height]: [usize; 2],
+        scale: f32,
+        primaries: Primaries,
+        read: impl Fn(usize) -> Pixel,
+        stop: impl Fn() -> bool,
+        backend: impl FnOnce(&[Pass], [f32; 3], &[Pixel]) -> Option<Vec<Pixel>>,
+        comparison: Option<&Comparison>,
     ) -> Result<(Vec<Pixel>, bool), &'static str> {
         self.validate()?;
         Self::admit(width, height)?;
@@ -223,9 +314,25 @@ impl Stack {
             }
         }
         let mut accelerated = false;
-        if scale == 1.0
+        let mut candidate = None;
+        let native = scale == 1.0;
+        let supports_scale = native || (comparison.is_some() && !self.plan.passes.iter().any(|p| matches!(p, Pass::Crt { .. })));
+        let scaled = |n: u8, lo: usize, hi: usize| ((n as f32 * scale).round() as usize).clamp(lo, hi);
+        let mut adjusted;
+        let passes = if !native && supports_scale {
+            adjusted = self.plan.passes.clone();
+            for pass in &mut adjusted {
+                if let Pass::Bloom { radius, .. } = pass {
+                    *radius = scaled(*radius, 1, 96) as u8;
+                }
+            }
+            adjusted.as_slice()
+        } else {
+            self.plan.passes.as_slice()
+        };
+        if supports_scale
             && pixels.len() <= 2_097_152
-            && let Some(result) = backend(&self.plan.passes, k, &pixels)
+            && let Some(result) = backend(passes, k, &pixels)
             && result.len() == pixels.len()
         {
             let mut valid = true;
@@ -236,13 +343,14 @@ impl Stack {
                     break;
                 }
             }
-            if valid {
+            if valid && comparison.is_some() {
+                candidate = Some(result);
+            } else if valid {
                 pixels = result;
                 accelerated = true;
             }
         }
         if !accelerated {
-            let scaled = |n: u8, lo: usize, hi: usize| ((n as f32 * scale).round() as usize).clamp(lo, hi);
             for &pass in &self.plan.passes {
                 check(&stop)?;
                 match pass {
@@ -258,6 +366,13 @@ impl Stack {
                     }
                 }
             }
+        }
+        if let Some(c) = comparison
+            && c.compare(candidate.as_deref(), &pixels, &stop)?
+            && let Some(verified) = candidate
+        {
+            pixels = verified;
+            accelerated = true;
         }
         if self.strength != 1.0 {
             for (y, row) in pixels.chunks_exact_mut(width).enumerate() {
