@@ -1,6 +1,7 @@
 //! Lower named author expressions into the same small field used by all adapters.
 //! Editors never link this module or parse source text.
 
+pub mod blocks;
 use crate::reference::Reference;
 use crate::{
     Settings, Slider,
@@ -202,32 +203,7 @@ fn assignment<'a>(line: &'a str, names: &[&str], sliders: &mut Vec<Slider>) -> R
             });
             Constant([value; 3])
         }
-        ["x", a] => X(get(a)?),
-        ["y", a] => Y(get(a)?),
-        ["z", a] => Z(get(a)?),
-        ["join", a, b, c] => Join(get(a)?, get(b)?, get(c)?),
-        ["length", a] => Length(get(a)?),
-        ["cos", a] => Cos(get(a)?),
-        ["fract", a] => Fract(get(a)?),
-        ["floor", a] => Floor(get(a)?),
-        ["rotate", a, b] => Rotate(get(a)?, get(b)?),
-        ["smooth", a, b, c] => Smooth(get(a)?, get(b)?, get(c)?),
-        ["hash", a] => Hash(get(a)?),
-        ["sqrt", a] => Sqrt(get(a)?),
-        ["abs", a] => Abs(get(a)?),
-        ["normalize", a] => Normalize(get(a)?),
-        ["sin", a] => Sin(get(a)?),
-        ["add", a, b] => Add(get(a)?, get(b)?),
-        ["sub", a, b] => Sub(get(a)?, get(b)?),
-        ["mul", a, b] => Mul(get(a)?, get(b)?),
-        ["div", a, b] => Div(get(a)?, get(b)?),
-        ["min", a, b] => Min(get(a)?, get(b)?),
-        ["max", a, b] => Max(get(a)?, get(b)?),
-        ["step", a, b] => Step(get(a)?, get(b)?),
-        ["dot", a, b] => Dot(get(a)?, get(b)?),
-        ["cross", a, b] => Cross(get(a)?, get(b)?),
-        ["mix", a, b, w] => Mix(get(a)?, get(b)?, get(w)?),
-        _ => return Err(format!("Unknown operation or wrong number of arguments in {expression:?}.")),
+        _ => blocks::Op::parse(&args, get)?,
     };
     Ok((name, node))
 }

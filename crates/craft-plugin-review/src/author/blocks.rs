@@ -1,0 +1,186 @@
+use super::{Draft, Node};
+use crate::recipe::API;
+
+macro_rules! operators {
+    ($($op:ident $word:literal ($($arg:ident),+) $help:literal),+ $(,)?) => {
+        /// The author palette. Each operator has a fixed number of input ports.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum Op { Source, Position, Value, Vector, Slider, $($op),+ }
+
+        impl Op {
+            pub const ALL: &'static [Self] = &[Self::Source,Self::Position,Self::Value,Self::Vector,Self::Slider,$(Self::$op),+];
+
+            pub fn name(self) -> &'static str {
+                match self {
+                    Self::Source => "source", Self::Position => "position", Self::Value => "value",
+                    Self::Vector => "vector", Self::Slider => "slider", $(Self::$op => $word),+
+                }
+            }
+
+            pub fn help(self) -> &'static str {
+                match self {
+                    Self::Source => "The adapter's input, such as color, time or microphone levels.",
+                    Self::Position => "Pixel coordinates about the center of the selection, with y pointing up.",
+                    Self::Value => "One number repeated across the three channels.",
+                    Self::Vector => "Three numbers such as RGB or a point in space.",
+                    Self::Slider => "Expose a bounded number as a control in the editor.",
+                    $(Self::$op => $help),+
+                }
+            }
+
+            pub fn ports(self) -> &'static [&'static str] {
+                match self {
+                    Self::Source | Self::Position | Self::Value | Self::Vector | Self::Slider => &[],
+                    $(Self::$op => &[$(stringify!($arg)),+]),+
+                }
+            }
+
+            pub(super) fn parse(args: &[&str], get: impl Fn(&str) -> Result<u8,String>) -> Result<Node,String> {
+                match args {
+                    $([$word,$($arg),+] => Ok(Node::$op($(get($arg)?),+)),)+
+                    _ => Err(format!("Unknown operation or wrong number of arguments in {:?}.",args.join(" "))),
+                }
+            }
+
+            fn unpack(node:Node, inputs:&mut [u8;3]) -> (Self,[f32;3]) {
+                match node {
+                    Node::Source => (Self::Source,[0.0;3]),
+                    Node::Position => (Self::Position,[0.0;3]),
+                    Node::Constant([a,b,c]) if a==b && b==c => (Self::Value,[a;3]),
+                    Node::Constant(v) => (Self::Vector,v),
+                    $(Node::$op($($arg),+) => {
+                        let args=[$($arg),+];
+                        inputs[..args.len()].copy_from_slice(&args);
+                        (Self::$op,[0.0;3])
+                    }),+
+                }
+            }
+        }
+    };
+}
+
+operators! {
+    X "x" (input) "Extract red or x and repeat it.",
+    Y "y" (input) "Extract green or y and repeat it.",
+    Z "z" (input) "Extract blue or z and repeat it.",
+    Join "join" (x,y,z) "Take the first channel of each input.",
+    Add "add" (left,right) "Add corresponding channels.",
+    Sub "sub" (left,right) "Subtract right from left.",
+    Mul "mul" (left,right) "Multiply corresponding channels.",
+    Div "div" (top,bottom) "Divide each channel, returning zero near a zero denominator.",
+    Min "min" (left,right) "Keep the smaller value in each channel.",
+    Max "max" (left,right) "Keep the larger value in each channel.",
+    Abs "abs" (input) "Take absolute values.",
+    Sqrt "sqrt" (input) "Square root of each channel, zero for negatives.",
+    Sin "sin" (angle) "Sine in radians.",
+    Cos "cos" (angle) "Cosine in radians.",
+    Rotate "rotate" (point,angle) "Rotate xy counterclockwise in radians. Keep z.",
+    Dot "dot" (left,right) "Sum the three pairwise products and repeat the result.",
+    Cross "cross" (left,right) "Form the perpendicular vector in three dimensions.",
+    Length "length" (input) "Repeat the vector length.",
+    Normalize "normalize" (input) "Keep direction with unit length, or zero near the origin.",
+    Floor "floor" (input) "Round each channel down.",
+    Fract "fract" (input) "Keep the part above the rounded-down value.",
+    Hash "hash" (cell) "Get a repeatable number between 0 and 1 for each integer cell.",
+    Step "step" (edge,input) "One when input reaches edge, zero below.",
+    Smooth "smooth" (low,high,input) "Ease from zero to one between the two edges.",
+    Mix "mix" (from,to,amount) "Blend two inputs using an amount between 0 and 1.",
+}
+
+/// One step of a named program. Only the first op.ports().len() input indices are read.
+/// A slider stores its default, minimum and maximum in that order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    pub name: String,
+    pub op: Op,
+    pub inputs: [u8; 3],
+    pub value: [f32; 3],
+    pub label: String,
+}
+
+impl Block {
+    pub const LIMIT: usize = craft_field::MAX_NODES;
+
+    pub fn new(name: impl Into<String>, op: Op) -> Self {
+        Self { name: name.into(), op, inputs: [0; 3], value: if op == Op::Slider { [0.5, 0.0, 1.0] } else { [0.0; 3] }, label: String::new() }
+    }
+
+    fn line(&self, prior: &[Self]) -> Result<String, String> {
+        if self.name.contains('=') || self.name.trim() != self.name {
+            return Err("Choose a variable name without spaces or punctuation.".into());
+        }
+        let mut line = format!("{} = {}", self.name, self.op.name());
+        let [a, b, c] = self.value;
+        match self.op {
+            Op::Value => line.push_str(&format!(" {a}")),
+            Op::Vector => line.push_str(&format!(" {a} {b} {c}")),
+            Op::Slider => {
+                line.push_str(&format!(" {a} {b} {c}"));
+                if !self.label.is_empty() {
+                    if self.label.split_whitespace().collect::<Vec<_>>().join(" ") != self.label {
+                        return Err("Use single spaces between words in slider labels.".into());
+                    }
+                    line.push(' ');
+                    line.push_str(&self.label);
+                }
+            }
+            _ => {
+                for &index in &self.inputs[..self.op.ports().len()] {
+                    let source = prior.get(usize::from(index)).ok_or("Connect each port to an earlier block.")?;
+                    line.push(' ');
+                    line.push_str(&source.name);
+                }
+            }
+        }
+        Ok(line)
+    }
+}
+
+impl Draft {
+    /// Recover named blocks from source or a fork. Numbered vector-axis bindings stay in JSON.
+    pub fn blocks(&self) -> Result<Vec<Block>, String> {
+        let recipe = self.recipe()?;
+        if recipe.sliders.iter().any(|s| s.axis.is_some()) {
+            return Err("Use Edit JSON for packages with sliders on individual vector channels.".into());
+        }
+        let Some(field) = recipe.field else { return Ok(Vec::new()) };
+        let mut blocks = Vec::with_capacity(field.nodes.len());
+        for (i, node) in field.nodes.into_iter().enumerate() {
+            let name = self
+                .program
+                .as_ref()
+                .and_then(|p| p.get(i))
+                .and_then(|s| s.split_once('='))
+                .map_or_else(|| format!("n{i}"), |(key, _)| key.trim().to_owned());
+            let mut inputs = [0; 3];
+            let (op, value) = Op::unpack(node, &mut inputs);
+            let mut block = Block { name, op, inputs, value, label: String::new() };
+            if let Some(s) = recipe.sliders.iter().find(|s| usize::from(s.node) == i) {
+                block.op = Op::Slider;
+                block.value = [value[0], s.min, s.max];
+                block.label = s.label.clone();
+            }
+            blocks.push(block);
+        }
+        Ok(blocks)
+    }
+
+    /// Build an editable copy. A rejected change cannot mutate the current source.
+    pub fn with_blocks(&self, blocks: &[Block]) -> Result<Self, String> {
+        if blocks.len() > Block::LIMIT {
+            return Err(format!("Use up to {} blocks.", Block::LIMIT));
+        }
+        let lines = blocks
+            .iter()
+            .enumerate()
+            .map(|(i, b)| b.line(&blocks[..i]).map_err(|e| format!("Block {}. {e}", i + 1)))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut next = self.clone();
+        next.program = (!lines.is_empty()).then_some(lines);
+        next.field = None;
+        next.sliders.clear();
+        next.api = API;
+        next.source()?;
+        Ok(next)
+    }
+}

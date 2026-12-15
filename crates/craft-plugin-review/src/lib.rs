@@ -3,7 +3,10 @@
 #[cfg(feature = "author")]
 mod author;
 #[cfg(feature = "author")]
-pub use author::Draft;
+pub use author::{
+    Draft,
+    blocks::{Block, Op},
+};
 mod carrier;
 mod controls;
 pub use controls::{Control, Slider};

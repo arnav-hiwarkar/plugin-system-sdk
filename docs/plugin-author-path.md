@@ -31,6 +31,30 @@ Use `craft-ext guide` to read this page from the terminal.
 | `beacon` | [Pendulum](../examples/recipes/Pendulum.json) | Swings and swing size drive the animated path |
 | `dialogue` | [Crosstalk](../examples/recipes/Crosstalk.json) | Minimum RMS gap and starting microphone weight affect cut suggestions. Adjust before Enable |
 
+### Build a program from blocks
+
+With the `recipes` feature, import `Block`, `Draft` and `Op` from `craft_plugin::author`. Use `draft.blocks()?` to edit a source or a fork. An empty list means the operation uses its built-in behavior. Each input index addresses an earlier block, starting at zero. The last block produces the result. This example creates a variable monochrome grade from a Grade draft.
+
+```rust
+use craft_plugin::author::{Block, Draft, Op};
+
+fn monochrome(draft: &Draft) -> Result<Draft, String> {
+    let rgb = Block::new("rgb", Op::Source);
+    let mut weights = Block::new("weights", Op::Vector);
+    weights.value = [0.2126, 0.7152, 0.0722];
+    let mut gray = Block::new("gray", Op::Dot);
+    gray.inputs = [0, 1, 0];
+    let mut blend = Block::new("amount", Op::Slider);
+    blend.value = [0.8, 0.0, 1.0];
+    blend.label = "Monochrome".into();
+    let mut result = Block::new("result", Op::Mix);
+    result.inputs = [0, 2, 3];
+    draft.with_blocks(&[rgb, weights, gray, blend, result])
+}
+```
+
+`Op::ALL` lists the palette. Use `ports()` and `help()` to draw controls. A changed block list produces a new named draft at the current API version. The original stays intact. The same parser validates every connection and slider. Keep vector-axis sliders in numbered JSON. An imported package stores indices only, so the editor synthesizes names such as `n0` when forking it.
+
 ### Write a named program
 
 This is the complete program for a desaturation slider. Replace the starter’s
