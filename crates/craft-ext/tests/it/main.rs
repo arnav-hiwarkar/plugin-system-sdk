@@ -180,3 +180,36 @@ fn mac_confined_bake_requires_opt_in_and_writes_only_editable_samples() {
     let mut review = Review::default();
     assert!(!review.import(&draft.recipe().unwrap().pack().unwrap()).unwrap().enabled);
 }
+
+#[test]
+fn create_and_verify_require_matching_source_and_an_explicit_destination() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let create = ["create", "RippleTime", "--id", "studio.example.delay", "--for", "EffectCraft"];
+    let verify = ["verify", "studio.example.delay.json", "studio.example.delay.craftplugin", "--for", "effectcraft"];
+    let mut wrong = create;
+    wrong[5] = "filmcraft";
+    assert!(run(root, &wrong, false).contains("EffectCraft"));
+    assert_eq!(fs::read_dir(root).unwrap().count(), 0);
+    let package = root.join(verify[2]);
+    fs::write(&package, b"unrelated").unwrap();
+    run(root, &create, false);
+    assert!(!root.join(verify[1]).exists());
+    assert_eq!(fs::read(&package).unwrap(), b"unrelated");
+    fs::remove_file(&package).unwrap();
+    let summary = run(root, &create, true);
+    assert!(summary.contains("Off") && summary.contains("Plugin Package"));
+    assert_eq!(summary, run(root, &create, true));
+    assert!(run(root, &verify, true).contains("Matching source"));
+    let mut other = verify;
+    other[4] = "photocraft";
+    run(root, &other, false);
+    fs::remove_file(&package).unwrap();
+    assert_eq!(summary, run(root, &create, true));
+    let json = root.join(verify[1]);
+    let source = fs::read_to_string(&json).unwrap().replace("studio.example.delay", "studio.example.variant");
+    fs::write(&json, &source).unwrap();
+    assert!(run(root, &verify, false).contains("different package"));
+    run(root, &create, false);
+    assert_eq!(fs::read_to_string(json).unwrap(), source);
+}

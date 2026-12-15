@@ -6,6 +6,23 @@ Use the kit and editors from the same local handoff. These are development inter
 The source and package pairs in [examples/recipes](../examples/recipes/) are ready for the
 editor workflow. The desktop builds are local development builds.
 
+## Make your first editable package
+
+Choose a template and an ID you own. These commands run in an empty working folder with the local binaries on your path.
+
+```sh
+craft-ext templates --for effectcraft --find glow
+craft-ext create Aureole --id studio.example.first-light --for effectcraft
+craft-ext verify studio.example.first-light.json studio.example.first-light.craftplugin --for effectcraft
+craft-plugin-studio --open studio.example.first-light.json
+```
+
+Use **Save for editor…** to export a new matching pair with its digest in both filenames. In EffectCraft select a visible, unlocked layer, go to **Effect → Plugin Package…**, choose the package, then review and enable it for that layer. Preview, cancel or apply. Undo removes the edit. Keep the JSON for your next change. Only the package goes to an editor.
+
+Try `create MicCheck --id studio.example.mics --for filmcraft` for a two-microphone cut or `create Trio --id studio.example.mix --for photocraft` for two named source layers. Each command prints the editor menu and target conditions.
+
+`create` checks both destinations, writes source first and never replaces different files. If interrupted, run the same command to finish a missing file. After an edit use `pack <source.json> --revision --for <editor>` and pass the printed path to `verify`. Verification rebuilds from the actual JSON, compares every package byte, imports in the Off state and checks the named adapter. A match says nothing about publisher identity, target eligibility or render quality.
+
 ## Build a spatial effect, a panel or a motion rig
 
 This walkthrough covers recipe API 1.33. EffectLayerV13, FilmClipV12 and PhotoSelectionV12 accept inline panels and matrix filters. FilmDialogueV9 supports conditional panels, native radio groups, units, named values and steps. Each host still checks the actual selection, media, requested operations and working space. A template destination means the adapter understands the recipe.
@@ -218,7 +235,7 @@ Studio's **Review · Off** section, `craft-ext pack` and `craft-ext inspect` lis
 
 To require a specific editor, add `--for effectcraft`, `--for filmcraft` or `--for photocraft` after any `--revision` flag. The CLI stops before writing if that editor cannot accept the operation or its required capabilities. The flag leaves package bytes and portability unchanged. Untargeted export permits sharing a package as a source of reusable parts.
 
-In the SDK, `recipe.destinations()?` returns each candidate's `editor`, `menu`, `selection` and `compatible` result. Editors select the same versioned profile through `Review::offer_for`. They still check the current target, project and media locally. Compatibility grants no access. Enable is a separate user action for each import.
+In a Rust author tool, `craft_ext::pair::check(source, package, editor)?` verifies a pair in memory. `craft_ext::pair::save(folder, source, package, editor, true)?` writes both digest-named files. In the SDK, `recipe.destinations()?` returns each candidate's `editor`, `menu`, `selection` and `compatible` result. Editors select the same versioned profile through `Review::offer_for`. They still check the current target, project and media locally. Compatibility grants no access. Enable is a separate user action for each import.
 
 ### Share a gradient across editors
 

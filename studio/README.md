@@ -7,6 +7,12 @@ editor adapters.
 Build the package in this directory using its lockfile
 and open the resulting `craft-plugin-studio` executable.
 
+## From source to editor
+
+Drop a single local file on the main workspace or launch `craft-plugin-studio --open path/to/look.json`. A JSON recipe keeps its ID. Opening a `.craftplugin` forks the recipe with a fresh example ID. A `.cube` starts a Grade. Set your own ID before exporting. Finish any block or source edits first. Unsaved changes require confirmation before switching drafts.
+
+Choose **Save for editor…** and a compatible editor. Pick a folder to save editable JSON and a matching `.craftplugin` with a digest suffix. The same check is available through [craft-ext verify](../docs/plugin-author-path.md#make-your-first-editable-package). The editor still opens the package Off. If the ID and digest already exist with different source bytes, choose another folder. An interrupted export can be repeated without replacing files.
+
 For an optical effect, start with **Telecast** for 360 scan lines, **Radiance** for a soft glow, or **Twilight** for a glow and outline. Adjust the controls and edit the pass list. The line screen follows image height. Bands below two preview pixels display as an average. [Optical control mappings](../docs/plugin-author-path.md#resolution-aware-screens-and-soft-glow).
 
 Choose **Bake numeric source…** to review a selected numeric function and approve a single calculation on synthetic colors or a path. **Open editable draft** loads the result. This experimental tool uses a separate bounded interpreter and never sends your sample media. See [author computation](../docs/plugin-author-path.md#custom-computation-outside-editors) for limits and system requirements.
@@ -18,7 +24,7 @@ Use **Templates…** to start with a shipped example. Choose **Grade → Copper*
 
 Choose **Templates… → Browse and preview…** to try an example before opening it. Filter by compatible editor or operation. Search for a slider name, variation, block or capability. Try **animated motion**, **offset** or **shadow floor**. Switch variations, scrub a motion sample or inspect a graph. The gallery uses generated inputs and keeps the current draft and its local sample separate. **Back to draft** leaves the draft intact. **Use this template** starts a new draft with the selected variation as its defaults. If the open draft has unsaved edits Studio asks before replacing it.
 
-Check **Review · Off** for each editor's picker, selection requirements and any unsupported capabilities. A warning still allows export for reuse in another draft. For a target-specific export gate see [Check the destination](../docs/plugin-author-path.md#check-the-destination-before-export). The editor verifies the actual layer or clip when you import.
+Check **Review · Off** for each editor's picker, selection requirements and any unsupported capabilities. A warning still allows export for reuse in another draft. To require a specific editor use **Save for editor…** or see [Check the destination](../docs/plugin-author-path.md#check-the-destination-before-export). The editor verifies the actual layer or clip when you import.
 
 ## Move colors between effects
 

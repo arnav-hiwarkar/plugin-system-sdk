@@ -40,11 +40,20 @@ pub struct Studio {
 
 impl Studio {
     pub fn new(_cc: &eframe::CreationContext<'_>) -> Result<Self, String> {
-        let selected = Reference::Grade;
-        let draft = document::starter(selected, true)?;
+        let mut args = std::env::args_os().skip(1);
+        let (draft, saved) = if args.next().as_deref() == Some(std::ffi::OsStr::new("--open")) {
+            let path = args.next().ok_or("Supply one local JSON, .craftplugin or .cube path after --open.")?;
+            if args.next().is_some() {
+                return Err("Open one file at a time.".into());
+            }
+            document::read(std::path::Path::new(&path))?
+        } else {
+            (document::starter(Reference::Grade, true)?, true)
+        };
+        let selected = draft.settings.operation();
         let artifact = Artifact::prepare(&draft)?;
         Ok(Self {
-            saved_source: Some(artifact.source.clone()),
+            saved_source: saved.then(|| artifact.source.clone()),
             artifact: Ok(artifact),
             draft,
             selected,
@@ -183,6 +192,59 @@ impl Studio {
         }
     }
 
+    fn export_pair(&mut self, ui: &mut Ui) {
+        let Ok(artifact) = &self.artifact else { return };
+        let mut chosen = None;
+        ui.menu_button("Save for editor…", |ui| {
+            ui.label("Save editable JSON and a matching package together.");
+            for target in &artifact.destinations {
+                let button = ui.add_enabled(target.compatible.is_ok(), egui::Button::new(target.editor));
+                match &target.compatible {
+                    Ok(()) => {
+                        if button.on_hover_text(target.selection).clicked() {
+                            chosen = Some(target.editor);
+                            ui.close();
+                        }
+                    }
+                    Err(reason) => {
+                        button.on_disabled_hover_text(reason.as_str());
+                    }
+                }
+            }
+        });
+        if let Some(editor) = chosen {
+            match artifact.save_pair(editor) {
+                Ok(Some(message)) => {
+                    self.saved_source = Some(artifact.source.clone());
+                    self.notice = Some(Ok(message));
+                }
+                Ok(None) => {}
+                Err(e) => self.notice = Some(Err(e)),
+            }
+        }
+    }
+
+    fn drop_file(&mut self, ui: &Ui) {
+        let incoming = ui.input(|input| match input.raw.dropped_files.as_slice() {
+            [] => None,
+            [file] => Some(Some(file.path().to_path_buf())),
+            _ => Some(None),
+        });
+        let Some(incoming) = incoming else { return };
+        if self.editing() {
+            self.notice = Some(Err("Finish or cancel the current edit before dropping a file.".into()));
+            return;
+        }
+        let Some(path) = incoming else {
+            self.notice = Some(Err("Drop one local recipe, package or cube at a time.".into()));
+            return;
+        };
+        match document::read(&path) {
+            Ok((draft, saved)) => self.request(ui.ctx(), Replace::Switch(draft, saved)),
+            Err(e) => self.notice = Some(Err(e)),
+        }
+    }
+
     fn toolbar(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.heading("Plugin Studio");
@@ -263,6 +325,7 @@ impl Studio {
             if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo edit")).clicked() {
                 self.restore(ui.ctx(), true);
             }
+            self.export_pair(ui);
             if ui.add_enabled(self.artifact.is_ok(), egui::Button::new("Save source…")).clicked() {
                 self.save(true);
             }
@@ -723,6 +786,11 @@ impl eframe::App for Studio {
                         self.request(ui.ctx(), Replace::Switch(draft, saved));
                     }
                 }
+                ui.ctx().request_repaint();
+                return;
+            }
+            self.drop_file(ui);
+            if self.pending.is_some() {
                 ui.ctx().request_repaint();
                 return;
             }

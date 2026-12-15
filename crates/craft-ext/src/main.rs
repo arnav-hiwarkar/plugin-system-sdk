@@ -18,7 +18,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext bake <source.rgb> <--allow-generated-grid|--allow-generated-curve operation> --id <owned-id> | learn <swatches.json> <portrait|grade> --id <owned-id> | cpp <template> --id <owned-id> | templates [--for <editor>] [--find <words>] | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse|motion|timing> --id <owned-id> [--controls|--curve|--gradient] | fork <package> --id <new-id> | pack <recipe.json> [--revision] [--for <effectcraft|filmcraft|photocraft>] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | gradient <recipe.json|package.craftplugin> | gradient <base.json> --apply <gradient.json> <auto|across|down|radius|detail> --id <new-id> | fragments | fragment <source.json> --output <block> --inputs <a,b> --name <name> | insert <source.json> --after <block> --fragment <file|@example> --id <new-id> <input=block>... | iterate <source.json> --after <block> --fragment <file|@example> --feed <input> --passes <1..8> --id <new-id> <input=block>... | focus <portrait.json> --id <new-id> | duck <dialogue.json> --id <new-id> | orbit <formation.json> --id <new-id> | compact <source.json> --id <new-id> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-samples <curve.json|look.cube> <operation> --id <owned-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse|motion|timing> | fit <portrait.json|package.craftplugin> <width> <height> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext create <template> --id <owned-id> --for <editor> | verify <recipe.json> <package.craftplugin> --for <editor> | bake <source.rgb> <--allow-generated-grid|--allow-generated-curve operation> --id <owned-id> | learn <swatches.json> <portrait|grade> --id <owned-id> | cpp <template> --id <owned-id> | templates [--for <editor>] [--find <words>] | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse|motion|timing> --id <owned-id> [--controls|--curve|--gradient] | fork <package> --id <new-id> | pack <recipe.json> [--revision] [--for <effectcraft|filmcraft|photocraft>] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | gradient <recipe.json|package.craftplugin> | gradient <base.json> --apply <gradient.json> <auto|across|down|radius|detail> --id <new-id> | fragments | fragment <source.json> --output <block> --inputs <a,b> --name <name> | insert <source.json> --after <block> --fragment <file|@example> --id <new-id> <input=block>... | iterate <source.json> --after <block> --fragment <file|@example> --feed <input> --passes <1..8> --id <new-id> <input=block>... | focus <portrait.json> --id <new-id> | duck <dialogue.json> --id <new-id> | orbit <formation.json> --id <new-id> | compact <source.json> --id <new-id> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-samples <curve.json|look.cube> <operation> --id <owned-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse|motion|timing> | fit <portrait.json|package.craftplugin> <width> <height> | inspect <artifact>";
 
 fn main() -> ExitCode {
     if let Some(ok) = craft_ext::bake::worker_entry() {
@@ -80,6 +80,15 @@ fn run() -> Result<()> {
         ["templates", "--find", query] => templates(query, None),
         ["templates", "--for", editor] => templates("", Some(editor)),
         ["templates", "--for", editor, "--find", query] | ["templates", "--find", query, "--for", editor] => templates(query, Some(editor)),
+        ["create", name, "--id", id, "--for", editor] => {
+            let (source, recipe) = Template::named(name)?.create(id)?.prepare()?;
+            line(&craft_ext::pair::save(Path::new("."), &source, &recipe.pack()?, editor, false)?)
+        }
+        ["verify", json, file, "--for", editor] => {
+            let pair = craft_ext::pair::verify(Path::new(json), Path::new(file), editor)?;
+            line(&format!("Matching source · {} · SHA-256 {} · Off", pair.status.id, pair.status.digest))?;
+            describe_destinations(&[pair.destination])
+        }
         ["from", name, "--id", id] => {
             let source = Template::named(name)?.create(id)?;
             write_recipe(id, &source.source()?)
@@ -151,13 +160,7 @@ fn run() -> Result<()> {
             let destinations = offer.destinations();
             let revision = args.get(2) == Some(&"--revision");
             if let ["pack", _, "--for", target] | ["pack", _, "--revision", "--for", target] = args.as_slice() {
-                let destination = destinations.iter().find(|d| d.editor.eq_ignore_ascii_case(target)).ok_or_else(|| {
-                    let editors = destinations.iter().map(|d| d.editor).collect::<Vec<_>>().join(" or ");
-                    format!("{} needs {editors}. Choose a supported editor.", recipe.settings.operation().name())
-                })?;
-                if let Err(e) = &destination.compatible {
-                    return Err(format!("{} cannot import this package. {e}", destination.editor).into());
-                }
+                craft_ext::pair::destination(&destinations, target)?;
             }
             let file = if revision {
                 Path::new(path).with_file_name(format!("{}-{}.craftplugin", status.id, &status.digest[..12]))

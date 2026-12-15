@@ -53,6 +53,11 @@ impl Artifact {
         })
     }
 
+    pub fn save_pair(&self, editor: &str) -> Result<Option<String>, String> {
+        let Some(folder) = FileDialog::new().set_title(format!("Save source and package for {editor}")).pick_folder() else { return Ok(None) };
+        craft_ext::pair::save(&folder, &self.source, &self.package, editor, true).map(Some).map_err(|e| e.to_string())
+    }
+
     pub fn save(&self, source: bool) -> Result<Option<String>, String> {
         let (suffix, bytes) = if source { ("json", &self.source) } else { ("craftplugin", &self.package) };
         let [a, b, c] = self.status.version;
@@ -74,19 +79,23 @@ pub fn open() -> Result<Option<(Draft, bool)>, String> {
     let Some(path) = FileDialog::new().add_filter("Recipe, package or 3D look", &["json", "craftplugin", "cube"]).pick_file() else {
         return Ok(None);
     };
-    if extension(&path, "cube") {
-        return Draft::from_cube("studio.example.my-look", &cube_bytes(&path)?).map(|draft| Some((draft, false)));
+    read(&path).map(Some)
+}
+
+pub fn read(path: &Path) -> Result<(Draft, bool), String> {
+    if extension(path, "cube") {
+        return Draft::from_cube("studio.example.my-look", &cube_bytes(path)?).map(|draft| (draft, false));
     }
-    let bytes = craft_ext::bounded(&path, MAX_PACKAGE_BYTES).map_err(|e| e.to_string())?;
-    if extension(&path, "json") {
-        return Draft::read(&bytes).map(|draft| Some((draft, true)));
-    }
-    if !extension(&path, "craftplugin") {
+    if !extension(path, "json") && !extension(path, "craftplugin") {
         return Err("Choose JSON, a Craft package or a .cube look.".into());
+    }
+    let bytes = craft_ext::bounded(path, MAX_PACKAGE_BYTES).map_err(|e| e.to_string())?;
+    if extension(path, "json") {
+        return Draft::read(&bytes).map(|draft| (draft, true));
     }
     let status = Review::default().import(&bytes)?;
     let id = if status.id == "studio.example.copy" { "studio.example.variant" } else { "studio.example.copy" };
-    Ok(Some((Recipe::fork(&bytes, id)?.into(), false)))
+    Ok((Recipe::fork(&bytes, id)?.into(), false))
 }
 
 fn cube_bytes(path: &Path) -> Result<Vec<u8>, String> {
@@ -179,6 +188,34 @@ impl Editor {
                 next.source()?;
                 Ok(next)
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_preserves_editable_source_but_forks_a_package_with_a_fresh_id() {
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/recipes");
+        for name in ["Aureole", "MicCheck", "Trio", "RippleTime"] {
+            let (draft, saved) = read(&examples.join(format!("{name}.json"))).unwrap();
+            assert!(saved);
+            let package = examples.join(format!("{name}.craftplugin"));
+            let art = Artifact::prepare(&draft).unwrap();
+            assert_eq!(art.package, std::fs::read(&package).unwrap());
+            assert!(!art.status.enabled);
+            for editor in art.destinations.iter().filter(|d| d.compatible.is_ok()) {
+                let pair = craft_ext::pair::check(&art.source, &art.package, editor.editor).unwrap();
+                assert_eq!(art.status, pair.status);
+            }
+            let (fork, saved) = read(&package).unwrap();
+            assert!(!saved);
+            let copied = Artifact::prepare(&fork).unwrap();
+            assert!(!copied.status.enabled);
+            assert_ne!(art.status.id, copied.status.id);
+            assert_eq!(art.permission, copied.permission);
         }
     }
 }
