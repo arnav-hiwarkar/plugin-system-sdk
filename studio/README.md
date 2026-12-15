@@ -94,8 +94,7 @@ Editor compositing, media decoding and native layer behavior require separate ch
 **Open or fork…** resumes a JSON source or gives a reviewed package a new placeholder ID
 and version 1.0.0. Give each fork your own ID. Compiled packages store numbered
 nodes. **Edit JSON** exposes those nodes and the slider bindings. Keep the original
-source for human-readable variable names. **Undo edit** retains up to 32 prior valid
-drafts in memory. Discarding changes or closing clears this history.
+source for human-readable variable names. **Undo edit** and **Redo edit** share a history of up to 32 valid drafts in memory. Slider drags and complete block edits each make one entry. A new edit clears the redo branch. Returning to the last saved source clears the unsaved warning. Undoing an invalid edit restores the last valid draft and skips the invalid one on Redo. Opening a different source or closing clears this history.
 
 See the [author guide](../docs/plugin-author-path.md) for the CLI, expression meanings,
 resource limits, brush format and editor menus.

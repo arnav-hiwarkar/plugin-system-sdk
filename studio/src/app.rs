@@ -22,8 +22,10 @@ pub struct Studio {
     controls: bool,
     editor: Option<Editor>,
     blocks: Option<crate::blocks::Workspace>,
-    saved: bool,
+    saved_source: Option<Vec<u8>>,
     history: VecDeque<Vec<u8>>,
+    redo: Vec<Vec<u8>>,
+    gesture: Option<egui::Id>,
     pending: Option<Replace>,
     closing: bool,
     notice: Option<Result<String, String>>,
@@ -39,14 +41,17 @@ impl Studio {
     pub fn new(_cc: &eframe::CreationContext<'_>) -> Result<Self, String> {
         let selected = Reference::Grade;
         let draft = document::starter(selected, true)?;
+        let artifact = Artifact::prepare(&draft)?;
         Ok(Self {
-            artifact: Ok(Artifact::prepare(&draft)?),
+            saved_source: Some(artifact.source.clone()),
+            artifact: Ok(artifact),
             draft,
             selected,
             controls: true,
             editor: None,
             blocks: None,
-            saved: true,
+            redo: Vec::new(),
+            gesture: None,
             history: VecDeque::new(),
             pending: None,
             closing: false,
@@ -64,12 +69,49 @@ impl Studio {
         self.editor.is_some() || self.blocks.is_some()
     }
 
-    fn remember(&mut self, source: Vec<u8>) {
+    fn saved(&self) -> bool {
+        self.artifact.as_ref().is_ok_and(|art| self.saved_source.as_ref() == Some(&art.source))
+    }
+
+    fn remember(&mut self, source: Vec<u8>, gesture: Option<egui::Id>) {
+        self.redo.clear();
+        if gesture.is_some() && self.gesture == gesture {
+            return;
+        }
+        self.gesture = gesture;
         if self.history.len() == 32 {
             self.history.pop_front();
         }
         self.history.push_back(source);
-        self.saved = false;
+    }
+
+    fn restore(&mut self, ctx: &egui::Context, forward: bool) {
+        let next = if forward { self.redo.last() } else { self.history.back() };
+        let Some(bytes) = next else { return };
+        let Ok(restored) = Draft::read(bytes) else {
+            self.notice = Some(Err("Could not restore that draft.".into()));
+            return;
+        };
+        let previous = self.artifact.as_mut().ok().map(|art| std::mem::take(&mut art.source));
+        if forward {
+            self.redo.pop();
+            if let Some(bytes) = previous {
+                self.history.push_back(bytes);
+            }
+        } else {
+            self.history.pop_back();
+            if let Some(bytes) = previous {
+                self.redo.push(bytes);
+            }
+        }
+        self.gesture = None;
+        if restored.settings.operation() != self.draft.settings.operation() {
+            self.media = Default::default();
+        }
+        self.selected = restored.settings.operation();
+        self.draft = restored;
+        self.view = View::default();
+        self.refresh(ctx);
     }
 
     fn queue(&mut self, ctx: &egui::Context) {
@@ -113,7 +155,7 @@ impl Studio {
     }
 
     fn request(&mut self, ctx: &egui::Context, action: Replace) {
-        if !self.saved || self.editing() {
+        if !self.saved() || self.editing() {
             self.pending = Some(action);
         } else {
             self.replace(ctx, action);
@@ -125,13 +167,15 @@ impl Studio {
             Replace::Switch(draft, saved) => {
                 self.selected = draft.settings.operation();
                 self.draft = draft;
-                self.saved = saved;
                 self.editor = None;
                 self.blocks = None;
                 self.history.clear();
+                self.redo.clear();
+                self.gesture = None;
                 self.media = Default::default();
                 self.view = View::default();
                 self.refresh(ctx);
+                self.saved_source = self.artifact.as_ref().ok().filter(|_| saved).map(|art| art.source.clone());
             }
             Replace::Close => {
                 self.closing = true;
@@ -145,7 +189,7 @@ impl Studio {
         match artifact.save(source) {
             Ok(Some(message)) => {
                 if source {
-                    self.saved = true;
+                    self.saved_source = Some(artifact.source.clone());
                 }
                 self.notice = Some(Ok(message));
             }
@@ -197,21 +241,11 @@ impl Studio {
                     Err(e) => self.notice = Some(Err(e)),
                 }
             }
-            if ui.add_enabled(!self.history.is_empty(), egui::Button::new("Undo edit")).clicked()
-                && let Some(previous) = self.history.pop_back()
-            {
-                let Ok(restored) = Draft::read(&previous) else {
-                    self.notice = Some(Err("Could not restore the previous source.".into()));
-                    return;
-                };
-                if restored.settings.operation() != self.draft.settings.operation() {
-                    self.media = Default::default();
-                }
-                self.selected = restored.settings.operation();
-                self.draft = restored;
-                self.saved = false;
-                self.view = View::default();
-                self.refresh(ui.ctx());
+            if ui.add_enabled(!self.history.is_empty(), egui::Button::new("Undo edit")).clicked() {
+                self.restore(ui.ctx(), false);
+            }
+            if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo edit")).clicked() {
+                self.restore(ui.ctx(), true);
             }
             if ui.add_enabled(self.artifact.is_ok(), egui::Button::new("Save source…")).clicked() {
                 self.save(true);
@@ -293,7 +327,7 @@ impl Studio {
                 }
                 Action::Accept => {
                     if let Some(completed) = self.blocks.take() {
-                        self.remember(completed.source);
+                        self.remember(completed.source, None);
                     }
                 }
                 Action::Cancel => {
@@ -425,7 +459,7 @@ impl Studio {
                 ui.monospace(lines.join("\n"));
             });
         }
-        if !self.saved {
+        if !self.saved() {
             ui.weak("Source has unsaved edits.");
         }
         changed
@@ -484,9 +518,12 @@ impl Studio {
 
 impl eframe::App for Studio {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        if !self.closing && ui.input(|i| i.viewport().close_requested()) && (!self.saved || self.editing()) {
+        if !self.closing && ui.input(|i| i.viewport().close_requested()) && (!self.saved() || self.editing()) {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.pending = Some(Replace::Close);
+        }
+        if ui.ctx().drag_started_id().is_some() || (ui.ctx().dragged_id().is_none() && ui.ctx().drag_stopped_id().is_none()) {
+            self.gesture = None;
         }
         self.update_sample(ui.ctx());
         egui::CentralPanel::default().show(ui, |ui| {
@@ -510,9 +547,8 @@ impl eframe::App for Studio {
                     if self.properties(ui) {
                         if let Ok(artifact) = &mut self.artifact {
                             let source = std::mem::take(&mut artifact.source);
-                            self.remember(source);
+                            self.remember(source, ui.ctx().dragged_id().or_else(|| ui.ctx().drag_stopped_id()));
                         }
-                        self.saved = false;
                         self.refresh(ui.ctx());
                     }
                 });
