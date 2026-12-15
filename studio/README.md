@@ -174,3 +174,7 @@ the recipe and restores the editor’s standard brushes. Editing a pressure
 coefficient updates the pack’s pressure requirement for review.
 
 For a traveling light behind a foreground object, open **Templates… → Beacon → Shade**. Enable **Paint a light holdout** and scrub the sample across the central stroke. The brush pack travels in the file. The artist draws the actual holdout after consent in EffectCraft. Choose pressure-independent brushes for that adapter. To reuse a pressure pack, choose the sample pressure, then **Bake all presets** under Brush pack. The draft keeps the dab size and flow at that pressure. Undo restores the dynamic pack. Save a separate copy to preserve both versions.
+
+## Named choices, switches and number controls
+
+Open **Grade → Press** and try Ink, Intervals and Negative. In **Edit blocks** select the corresponding slider block. Pick Slider, Integer, Toggle or Choice. Use the radio buttons to choose a default and edit up to eight option names. Saved variations use option indices, so keep the order stable. **Dialogue → Chair** uses the same controls for microphone priority and overlap.

@@ -399,7 +399,7 @@ impl Studio {
             }
             for (index, control) in artifact.controls.iter().enumerate() {
                 let mut value = control.default;
-                if ui.add(egui::Slider::new(&mut value, control.min..=control.max).text(control.label.as_str())).changed() {
+                if craft_plugin_review::control_widget!(ui, control, &mut value) {
                     match self.draft.set_default(index, value) {
                         Ok(()) => changed = true,
                         Err(e) => self.notice = Some(Err(e)),

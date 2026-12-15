@@ -558,6 +558,7 @@ fn properties(ui: &mut Ui, prior: &[Block], b: &mut Block, target: Reference, la
         }
         match b.op {
             Op::Slider => {
+                b.kind = Default::default();
                 let v = b.value[0];
                 b.value = [v, v.min(0.0), v.max(1.0)];
             }
@@ -596,7 +597,14 @@ fn properties(ui: &mut Ui, prior: &[Block], b: &mut Block, target: Reference, la
         });
     }
     let fields: &[&str] = match b.op {
-        Op::Slider => &["Default", "Min", "Max"],
+        Op::Slider => {
+            changed |= control_kind(ui, b);
+            if matches!(b.kind, craft_plugin_review::ControlKind::Integer | craft_plugin_review::ControlKind::Continuous) {
+                &["Default", "Min", "Max"]
+            } else {
+                &[]
+            }
+        }
         Op::Vector => &["X", "Y", "Z"],
         Op::Color => &["Red", "Green", "Blue"],
         Op::Value => &["Value"],
@@ -607,7 +615,15 @@ fn properties(ui: &mut Ui, prior: &[Block], b: &mut Block, target: Reference, la
             let limit = if b.op == Op::Color { 0.0..=1.0 } else { -65536.0..=65536.0 };
             for (v, label) in b.value.iter_mut().zip(fields) {
                 ui.label(*label);
-                changed |= ui.add(egui::DragValue::new(v).range(limit.clone()).speed(0.01)).changed();
+                if b.op == Op::Slider && b.kind == craft_plugin_review::ControlKind::Integer {
+                    let mut n = *v as i32;
+                    if ui.add(egui::DragValue::new(&mut n).range(-65536..=65536)).changed() {
+                        *v = n as f32;
+                        changed = true;
+                    }
+                } else {
+                    changed |= ui.add(egui::DragValue::new(v).range(limit.clone()).speed(0.01)).changed();
+                }
             }
             if matches!(b.op, Op::Vector | Op::Color) && b.value.iter().all(|v| (0.0..=1.0).contains(v)) {
                 changed |= craft_plugin_review::ColorControl::edit(&mut b.value, |rgb| ui.color_edit_button_srgb(rgb).changed());
@@ -619,6 +635,73 @@ fn properties(ui: &mut Ui, prior: &[Block], b: &mut Block, target: Reference, la
             ui.label("Control label");
             changed |= ui.add(egui::TextEdit::singleline(&mut b.label).hint_text(b.name.as_str()).char_limit(32)).changed();
         });
+    }
+    changed
+}
+
+fn control_kind(ui: &mut Ui, b: &mut Block) -> bool {
+    use craft_plugin_review::ControlKind::*;
+    let old = match &b.kind {
+        Continuous => 0,
+        Integer => 1,
+        Toggle => 2,
+        Choice(_) => 3,
+    };
+    let mut style = old;
+    ui.horizontal_wrapped(|ui| {
+        for (i, title) in ["Slider", "Integer", "Toggle", "Choice"].iter().enumerate() {
+            ui.selectable_value(&mut style, i, *title);
+        }
+    });
+    let mut changed = style != old;
+    if changed {
+        let [v, lo, hi] = b.value;
+        b.kind = match style {
+            0 => Continuous,
+            1 => {
+                b.value = [v.round(), lo.floor(), hi.ceil()];
+                Integer
+            }
+            2 => {
+                b.value = [v.round().clamp(0.0, 1.0), 0.0, 1.0];
+                Toggle
+            }
+            _ => {
+                b.value = [v.round().clamp(0.0, 1.0), 0.0, 1.0];
+                Choice(vec!["First".into(), "Second".into()])
+            }
+        };
+    }
+    match &mut b.kind {
+        Toggle => {
+            let mut enabled = b.value[0] == 1.0;
+            if ui.checkbox(&mut enabled, "On by default").changed() {
+                b.value[0] = if enabled { 1.0 } else { 0.0 };
+                changed = true;
+            }
+        }
+        Choice(names) => {
+            ui.weak("Select a default and name each option.");
+            for (i, name) in names.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    changed |= ui.radio_value(&mut b.value[0], i as f32, i.to_string()).changed();
+                    changed |= ui.text_edit_singleline(name).changed();
+                });
+            }
+            ui.horizontal(|ui| {
+                if names.len() < 8 && ui.button("Add option").clicked() {
+                    names.push(format!("Option {}", names.len() + 1));
+                    changed = true;
+                }
+                if names.len() > 2 && ui.button("Remove last").clicked() {
+                    names.pop();
+                    changed = true;
+                }
+            });
+            b.value[2] = (names.len() - 1) as f32;
+            b.value[0] = b.value[0].min(b.value[2]);
+        }
+        _ => {}
     }
     changed
 }
