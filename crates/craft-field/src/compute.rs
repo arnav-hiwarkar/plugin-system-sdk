@@ -19,9 +19,7 @@ impl ComputePlan {
     pub fn rebind(&mut self, field: &Field) -> Result<bool, &'static str> {
         let [w, h] = self.size;
         field.admit(w as usize, h as usize)?;
-        if self.graph.len() != field.nodes.len()
-            || self.graph.iter().zip(&field.nodes).any(|(a, b)| !matches!((a, b), (Node::Constant(_), Node::Constant(_))) && a != b)
-        {
+        if !field.matches_graph(&self.graph) {
             return Ok(false);
         }
         for (index, node) in field.nodes.iter().enumerate() {

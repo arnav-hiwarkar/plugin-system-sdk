@@ -138,7 +138,9 @@ pub fn guide(ui: &mut Ui, operation: Reference) {
         Reference::Grade => "Source is RGB after saturation, contrast and any embedded look. Output supplies table RGB.",
         Reference::Portrait => "Source is RGB after retouch. Position gives centered x and y coordinates and zero depth.",
         Reference::Beacon => "Source repeats time from 0 to 1. Return x, y and brightness.",
-        Reference::Dialogue => "Source is left RMS, right RMS and time. Return two votes and a switch gate.",
+        Reference::Dialogue => {
+            "Source is left RMS, right RMS and time. Return two votes and a switch gate. Add ducking for optional mic weights and fades."
+        }
         Reference::Mend => "Source is donor RGB. Return the repair color. Brush and selection set opacity.",
     });
     ui.monospace("input = source\ngain = slider 0.8 0 1 Gain\nresult = mul input gain");

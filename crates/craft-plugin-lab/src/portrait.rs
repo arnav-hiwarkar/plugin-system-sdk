@@ -154,11 +154,13 @@ pub struct PixelInputs<'a> {
 /// Private to one immutable selection and donor set. Paint, field constants and grade may change.
 pub struct PixelWorkspace {
     plan: Option<craft_field::ComputePlan>,
+    cpu: craft_field::PortraitPlan,
+    row: Vec<[f32; 3]>,
     slot: Option<Box<dyn std::any::Any + Send + Sync>>,
 }
 impl PixelWorkspace {
     fn empty() -> Self {
-        Self { plan: None, slot: None }
+        Self { plan: None, slot: None, cpu: Default::default(), row: Vec::new() }
     }
 
     /// One backend allocation. Changing backend type drops the previous resources.
@@ -309,6 +311,14 @@ impl Selection {
 impl Pass {
     /// Run before reading pixels, and again when consuming the actual buffers.
     pub fn admit(&self, width: usize, height: usize) -> Result<(), &'static str> {
+        self.check_extent(width, height)?;
+        if let Some(field) = &self.field {
+            field.admit(width, height)?;
+        }
+        Ok(())
+    }
+
+    fn check_extent(&self, width: usize, height: usize) -> Result<(), &'static str> {
         use craft_brush_pack::{MAX_MASK_PIXELS, MAX_MASK_SIDE};
         if !(2..=MAX_MASK_SIDE).contains(&width) || !(2..=MAX_MASK_SIDE).contains(&height) || width * height > MAX_MASK_PIXELS {
             return Err("Choose a smaller selection with at least two pixels per side.");
@@ -316,11 +326,8 @@ impl Pass {
         if !(1..=8).contains(&self.radius) || ![self.detail_gain, self.tone_gain].into_iter().all(|v| (0.0..=2.0).contains(&v)) {
             return Err("Use a radius of 1–8 pixels and gains of 0–200%.");
         }
-        if let Some(field) = &self.field {
-            if field.has_outputs() {
-                return Err("Portrait requires a single RGB result.");
-            }
-            field.admit(width, height)?;
+        if self.field.as_ref().is_some_and(craft_field::Field::has_outputs) {
+            return Err("Portrait requires a single RGB result.");
         }
         Ok(())
     }
@@ -384,7 +391,7 @@ impl Pass {
             return Err("Source and coverage must have the same extent.");
         }
         let height = source.len() / width;
-        self.admit(width, height)?;
+        self.check_extent(width, height)?;
         if cancelled() {
             return Err("Preview cancelled.");
         }
@@ -405,7 +412,7 @@ impl Pass {
         let result = if let (Some(backend), Some(plan)) = (accelerator, plan) {
             let pixels = PixelInputs { source, selection: mask, brush: paint.map(|m| m.data()), reference, second_reference };
             let bytes = plan.byte_len();
-            let result = if let Some(workspace) = workspace {
+            let result = if let Some(workspace) = workspace.as_deref_mut() {
                 let output = backend.preview_held(&plan, pixels, workspace, &cancelled);
                 if grade.is_none() {
                     workspace.plan = Some(plan);
@@ -422,7 +429,13 @@ impl Pass {
             return Err("Preview cancelled.");
         }
         let accelerated = result.is_some();
-        let mut kernel = self.field.as_ref().filter(|_| !accelerated).map(|f| f.prepare_portrait(width, height)).transpose()?;
+        let mut kernel = match self.field.as_ref().filter(|_| !accelerated) {
+            None => None,
+            Some(field) => Some(match workspace.as_deref_mut() {
+                Some(w) => w.cpu.bind(field, width, height)?,
+                None => field.prepare_portrait(width, height)?,
+            }),
+        };
         let source_needed = grade.is_none() && !accelerated && kernel.as_ref().is_none_or(|k| k.needs_source());
         let low_needed = (self.detail_gain != self.tone_gain && source_needed) || kernel.as_ref().is_some_and(|k| k.needs_mean());
         let selected_only = self.field.as_ref().is_some_and(craft_field::Field::uses_raster);
@@ -444,7 +457,13 @@ impl Pass {
         let mut peak = None;
         let mut largest = 0u16;
         let mut spans = Vec::with_capacity(height);
-        let mut row = vec![[0.0; 3]; if kernel.is_some() { width } else { 0 }];
+        let mut row = if kernel.is_some() {
+            let mut row = workspace.as_deref_mut().map(|w| std::mem::take(&mut w.row)).unwrap_or_default();
+            row.resize(width, [0.0; 3]);
+            row
+        } else {
+            Vec::new()
+        };
         let mut emit = |y: usize, low: &[[u8; 3]]| -> Result<(), &'static str> {
             if cancelled() {
                 return Err("Preview cancelled.");
@@ -550,6 +569,10 @@ impl Pass {
             }
         } else {
             bands(width, height, self.radius, read, emit)?;
+        }
+        if let (Some(w), Some(k)) = (workspace, kernel) {
+            w.cpu.recycle(k);
+            w.row = row;
         }
         if touched == 0 {
             return Err("The mask covers no visible pixels.");

@@ -10,6 +10,7 @@ pub mod drift;
 pub mod formation;
 mod geometry;
 mod layout;
+pub use layout::{PlanCost, PortraitPlan};
 mod raster;
 mod timeline;
 pub use raster::RasterRow;
@@ -475,7 +476,18 @@ impl Field {
 
     fn prepared<'a>(&'a self, width: usize, height: usize, info: FieldInfo, nodes: &'a [Node]) -> Result<Kernel<'a>, &'static str> {
         let layout = layout::Layout::new(nodes, info.live, 0);
-        Ok(Kernel {
+        Ok(self.bind_layout([width, height], info, nodes, layout, vec![[[0.0; 3]; LANES]; layout.count]))
+    }
+
+    fn bind_layout<'a>(
+        &'a self,
+        [width, height]: [usize; 2],
+        info: FieldInfo,
+        nodes: &'a [Node],
+        layout: layout::Layout,
+        registers: Vec<Block>,
+    ) -> Kernel<'a> {
+        Kernel {
             needs_source: info.reads_source,
             needs_mean: info.reads_mean,
             raster: self.uses_raster(),
@@ -486,9 +498,9 @@ impl Field {
             width,
             height,
             scale: 1.0 / width.min(height) as f32,
-            registers: vec![[[0.0; 3]; LANES]; layout.count],
+            registers,
             layout,
-        })
+        }
     }
 }
 

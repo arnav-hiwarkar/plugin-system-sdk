@@ -546,10 +546,22 @@ impl Studio {
         } else {
             ui.strong("Review · Off");
             ui.label(artifact.permission);
+            if let Some(cost) = artifact.cost {
+                ui.collapsing("Computation cost",|ui|{
+                    ui.label(format!("{} CPU registers · {} bytes of register storage",cost.registers,cost.scratch_bytes));
+                    ui.label(format!("{} per sample · {} constant across the run · {} per time step",cost.per_lane,cost.invariant,cost.registers-cost.per_lane-cost.invariant));
+                    ui.label(format!("{} unused blocks · {} repeated expressions shared",cost.unused,cost.shared));
+                    ui.weak("Estimates at package defaults. The admission limit counts all declared blocks. Image buffers and native staging are separate.");
+                    if operation==Reference::Dialogue{
+                        ui.weak("Shot timing changes reuse up to 96,000 bytes of votes. Editing package controls replaces them.");
+                        if artifact.volume {ui.weak("A separate Volume grant adds up to 96,000 bytes of fade cues. The same field pass feeds both edits.");}
+                    }
+                });
+            }
             if let Some(budget) = artifact.budget {
                 let bounds = &mut self.bounds;
                 ui.collapsing("Check selection size", |ui| {
-                    ui.weak("Use the bounding rectangle in pixels. This estimate leaves the sample and package unchanged.");
+                    ui.weak("Use the bounding rectangle in pixels. Plane sizes exclude paint, thumbnails, GPU buffers and editor staging.");
                     for (value, axis) in bounds.iter_mut().zip(["Width", "Height"]) {
                         ui.add(egui::Slider::new(value, 2..=65536).logarithmic(true).text(axis));
                     }

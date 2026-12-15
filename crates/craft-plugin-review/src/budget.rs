@@ -7,6 +7,8 @@ use craft_field::{Field, FieldInfo};
 pub struct PortraitBudget {
     field: Option<FieldInfo>,
     neutral: bool,
+    low: bool,
+    donors: u8,
 }
 
 /// Selection bounds are measured before paint. Sparse masks do not reduce the area charged.
@@ -16,6 +18,11 @@ pub struct SelectionFit {
     pub suggested: [u32; 2],
     pub max_pixels: usize,
     pub field_work: u128,
+    /// Source RGBA, selection, read-only donors and output RGB. Excludes paint and native staging.
+    pub pixel_bytes: u128,
+    /// Optional separated RGB plane when the held selection is small enough for reuse.
+    pub low_cache_bytes: u128,
+    pub needs_low: bool,
     pub gpu: Result<(), &'static str>,
 }
 
@@ -24,7 +31,12 @@ impl Offer {
         let Settings::Portrait { detail_gain, tone_gain, .. } = self.settings else {
             return None;
         };
-        Some(PortraitBudget { field: self.field, neutral: detail_gain == 1.0 && tone_gain == 1.0 })
+        Some(PortraitBudget {
+            field: self.field,
+            neutral: detail_gain == 1.0 && tone_gain == 1.0,
+            low: self.field.is_some_and(|f| f.reads_mean) || (detail_gain != tone_gain && self.field.is_none_or(|f| f.reads_source)),
+            donors: u8::from(self.required.reference) + u8::from(self.required.second_reference),
+        })
     }
 }
 
@@ -60,7 +72,9 @@ impl PortraitBudget {
             _ => Ok(()),
         };
         let field_work = u128::from(area) * self.field.map_or(0, |f| f.work_per_sample as u128);
-        Ok(SelectionFit { requested, suggested, max_pixels, field_work, gpu })
+        let pixel_bytes = u128::from(area) * (8 + 4 * u128::from(self.donors));
+        let low_cache_bytes = if self.low && area <= 4 * 1024 * 1024 { 3 * u128::from(area) } else { 0 };
+        Ok(SelectionFit { requested, suggested, max_pixels, field_work, pixel_bytes, low_cache_bytes, needs_low: self.low, gpu })
     }
 }
 
@@ -82,7 +96,23 @@ impl std::fmt::Display for SelectionFit {
             );
         }
         write!(f, "{w} × {h} fits · {} field work units · ", self.field_work)?;
-        f.write_str(self.gpu.err().unwrap_or("Eligible for optional GPU preview at package defaults."))
+        write!(f, "{} bytes of pixel planes · ", self.pixel_bytes)?;
+        if self.needs_low {
+            if self.low_cache_bytes > 0 {
+                write!(f, "{} bytes of optional low-band cache · ", self.low_cache_bytes)?;
+            } else {
+                f.write_str("streaming low band · ")?;
+            }
+        } else {
+            f.write_str("no low-band pass · ")?;
+        }
+        if let Err(reason) = self.gpu {
+            return f.write_str(reason);
+        }
+        if u64::from(w) * u64::from(h) > 2_097_152 {
+            return f.write_str("GPU math eligible. PhotoCraft uses CPU above the comparison limit.");
+        }
+        f.write_str("Eligible for optional GPU comparison at package defaults.")
     }
 }
 
