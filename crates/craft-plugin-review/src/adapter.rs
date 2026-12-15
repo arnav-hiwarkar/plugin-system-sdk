@@ -187,7 +187,7 @@ impl Offer {
                     (Surface::Layer, Formation) => "Select a layer in an Advanced 3D composition.",
                     (Surface::Layer,Grade) if self.required.optics=>"Select one visible, unlocked, non-adjustment layer up to 9 Mi pixels in a supported working space.",
                     (Surface::Layer, Grade) => "Select one visible unlocked layer in an SDR composition.",
-                    (Surface::Layer,Motion) if matches!(self.settings,Settings::Motion(m) if m.text_only)=>"Select one to twelve eligible text layers.",
+                    (Surface::Layer,Motion) if matches!(self.settings,crate::Settings::Motion(m) if m.text_only)=>"Select one to twelve eligible text layers.",
                     (Surface::Layer,Motion)=>"Select one to twelve eligible layers.",
                     (Surface::Layer, Drift) => "Select one visible unlocked layer at least two frames long.",
                     (Surface::Layer, Beacon) if self.required.field_v1 => "Select one visible unlocked layer at least two frames long.",

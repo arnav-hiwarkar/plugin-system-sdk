@@ -57,14 +57,21 @@
       "sliders": {
         "Launch": -0.4,
         "Brake": 1.4,
-        "Sweep": 1.5
+        "Coils": 2.0,
+        "Sweep": 1.5,
+        "Inner radius": 0.08,
+        "Outer radius": 0.46
       }
     },
     {
       "name": "Reverse",
       "sliders": {
+        "Launch": 0.0,
+        "Brake": 1.0,
+        "Coils": 3,
         "Sweep": -2,
-        "Coils": 3
+        "Inner radius": 0.08,
+        "Outer radius": 0.46
       }
     }
   ]

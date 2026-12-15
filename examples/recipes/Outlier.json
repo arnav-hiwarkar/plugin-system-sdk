@@ -38,6 +38,8 @@
     {
       "name": "Flash only",
       "sliders": {
+        "Ignore below": 0.025,
+        "Full correction": 0.18,
         "Lift shadows": 0,
         "Lower highlights": 1
       }
@@ -46,7 +48,9 @@
       "name": "Soft",
       "sliders": {
         "Ignore below": 0.04,
-        "Full correction": 0.31
+        "Full correction": 0.31,
+        "Lift shadows": 1.0,
+        "Lower highlights": 0.85
       }
     }
   ]

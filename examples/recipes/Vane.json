@@ -51,14 +51,25 @@
     {
       "name": "Copper sun",
       "sliders": {
+        "Hub X": 0.5,
+        "Hub Y": 0.5,
         "Vanes": 12,
         "Spiral": 1,
         "Opacity": 0.85
+      },
+      "colors": {
+        "Foil": [
+          0.94,
+          0.62,
+          0.2
+        ]
       }
     },
     {
       "name": "Ice bloom",
       "sliders": {
+        "Hub X": 0.5,
+        "Hub Y": 0.5,
         "Vanes": 5,
         "Spiral": -6,
         "Opacity": 0.62

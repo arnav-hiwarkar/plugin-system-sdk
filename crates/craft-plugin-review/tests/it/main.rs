@@ -207,3 +207,43 @@ fn dialogue_volume_needs_the_new_picker_and_starts_off() {
     assert_eq!(music.blocks().unwrap().len(), chair.blocks().unwrap().len() + 9);
     assert!(music.recipe().unwrap().field.unwrap().has_outputs());
 }
+
+#[cfg(feature = "author")]
+#[test]
+fn every_template_rebuilds_its_off_package_and_negotiates_a_picker() {
+    use craft_plugin_review::{Capabilities, Draft, Template};
+    let recipes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/recipes");
+    for template in Template::ALL {
+        let stem = recipes.join(template.name);
+        let source = std::fs::read(stem.with_extension("json")).unwrap();
+        let bytes = std::fs::read(stem.with_extension("craftplugin")).unwrap();
+        let draft = Draft::read(&source).unwrap_or_else(|e| panic!("{}: {e}", template.name));
+        assert!(draft.recipe().unwrap().pack().unwrap() == bytes, "{}", template.name);
+        let mut review = Review::default();
+        assert!(!review.import(&bytes).unwrap().enabled);
+        let offer = review.offer_with(template.operation, Capabilities::ALL).unwrap();
+        let destinations = offer.destinations();
+        assert!(destinations.iter().any(|d| d.compatible.is_ok()), "{} {destinations:?}", template.name);
+        for destination in destinations {
+            assert_eq!(review.offer_for(destination.adapter).is_ok(), destination.compatible.is_ok(), "{} {:?}", template.name, destination.adapter);
+        }
+        assert!(!review.status().unwrap().enabled);
+    }
+}
+
+#[cfg(feature = "author")]
+#[test]
+fn sampled_curves_stay_editable_for_every_operation() {
+    use craft_plugin_review::{SampledCurve, reference::Reference};
+    let ramp = SampledCurve::new(vec![[0.0; 3], [0.5, 0.0, 1.0], [1.0; 3]]).unwrap();
+    for count in [2, 5, SampledCurve::MAX_POINTS] {
+        let curve = ramp.resampled(count).unwrap();
+        for &operation in Reference::ALL {
+            let draft = curve.draft("org.example.samples", operation).unwrap_or_else(|e| panic!("{operation:?} {count}: {e}"));
+            let bytes = draft.recipe().unwrap().pack().unwrap();
+            let mut review = Review::default();
+            assert!(!review.import(&bytes).unwrap().enabled);
+            assert_eq!(SampledCurve::from_blocks(operation, &draft.blocks().unwrap()), Some((curve.clone(), 0.0, 1.0)), "{operation:?} {count}");
+        }
+    }
+}

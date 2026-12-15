@@ -45,17 +45,25 @@
     {
       "name": "Even mix",
       "sliders": {
+        "Overlap ratio": 0.64,
+        "Hold on overlap": 1,
         "Guest weight": 1,
         "Solo depth": 0.65,
-        "Overlap depth": 0.65
+        "Overlap depth": 0.65,
+        "Attack": 0.15,
+        "Release": 0.6
       }
     },
     {
       "name": "Quick return",
       "sliders": {
+        "Overlap ratio": 0.64,
+        "Hold on overlap": 1,
+        "Guest weight": 0.7,
+        "Solo depth": 0.75,
+        "Overlap depth": 1.0,
         "Attack": 0,
-        "Release": 0.12,
-        "Solo depth": 0.75
+        "Release": 0.12
       }
     }
   ],
