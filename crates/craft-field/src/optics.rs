@@ -266,21 +266,46 @@ impl Stack {
         stop: impl Fn() -> bool,
         comparison: Option<&Comparison>,
     ) -> Result<Vec<Pixel>, &'static str> {
-        let [width, height] = size;
-        let Some(c) = comparison else {
-            return self.render(width, height, scale, primaries, read, stop);
-        };
+        self.render_source(size, scale, primaries, (read, None), stop, comparison)
+    }
+
+    /// Consume a host-decoded plane instead of allocating a second RGBA image.
+    /// Call `admit` before decoding, and keep the original source immutable until success.
+    /// The reader must return the same decoded pixel for Strength below one. All input
+    /// checks, color transforms, cancellation and proposal checks still run in this kit.
+    pub fn render_decoded_checked(
+        &self,
+        size: [usize; 2],
+        scale: f32,
+        primaries: Primaries,
+        decoded: Vec<Pixel>,
+        original: impl Fn(usize) -> Pixel,
+        stop: impl Fn() -> bool,
+        comparison: Option<&Comparison>,
+    ) -> Result<Vec<Pixel>, &'static str> {
+        self.render_source(size, scale, primaries, (original, Some(decoded)), stop, comparison)
+    }
+
+    fn render_source(
+        &self,
+        size: [usize; 2],
+        scale: f32,
+        primaries: Primaries,
+        source: (impl Fn(usize) -> Pixel, Option<Vec<Pixel>>),
+        stop: impl Fn() -> bool,
+        comparison: Option<&Comparison>,
+    ) -> Result<Vec<Pixel>, &'static str> {
         self.render_inner(
             size,
             scale,
             primaries,
-            read,
+            source,
             &stop,
-            |passes, k, plane| match c.dispatch {
-                Dispatch::Native(run) => run(passes, k, width, plane, &stop),
-                Dispatch::Scaled(run) => run(passes, k, width, scale, plane, &stop),
+            |passes, k, plane| match comparison?.dispatch {
+                Dispatch::Native(run) => run(passes, k, size[0], plane, &stop),
+                Dispatch::Scaled(run) => run(passes, k, size[0], scale, plane, &stop),
             },
-            Some(c),
+            comparison,
         )
         .map(|v| v.0)
     }
@@ -297,7 +322,7 @@ impl Stack {
         stop: impl Fn() -> bool,
         backend: impl FnOnce(&[Pass], [f32; 3], &[Pixel]) -> Option<Vec<Pixel>>,
     ) -> Result<(Vec<Pixel>, bool), &'static str> {
-        self.render_inner([width, height], scale, primaries, read, stop, backend, None)
+        self.render_inner([width, height], scale, primaries, (read, None), stop, backend, None)
     }
 
     fn render_inner(
@@ -305,7 +330,7 @@ impl Stack {
         [width, height]: [usize; 2],
         scale: f32,
         primaries: Primaries,
-        read: impl Fn(usize) -> Pixel,
+        (read, decoded): (impl Fn(usize) -> Pixel, Option<Vec<Pixel>>),
         stop: impl Fn() -> bool,
         backend: impl FnOnce(&[Pass], [f32; 3], &[Pixel]) -> Option<Vec<Pixel>>,
         comparison: Option<&Comparison>,
@@ -317,27 +342,43 @@ impl Stack {
         }
         check(&stop)?;
         let k = primaries.coefficients();
-        let mut pixels = Vec::new();
-        pixels.try_reserve_exact(width * height).map_err(|_| "Insufficient optical frame memory.")?;
-        for y in 0..height {
-            check(&stop)?;
-            for x in 0..width {
-                let mut p = read(y * width + x);
-                if !unit(p[3]) || p[..3].iter().any(|v| !(-65504.0..=65504.0).contains(v)) {
-                    return Err("Optics requires finite half-float range RGB and unit alpha.");
-                }
-                if p[3] == 0.0 {
-                    p = [0.0; 4];
-                } else if self.contrast != 1.0 || self.saturation != 1.0 {
-                    let grey = luma(p, k);
-                    let pivot = 0.18 * p[3];
-                    for v in &mut p[..3] {
-                        *v = pivot + self.contrast * ((grey + self.saturation * (*v - grey)) - pivot);
-                    }
-                }
-                pixels.push(p);
+        let prepare = |mut p: Pixel| {
+            if !unit(p[3]) || p[..3].iter().any(|v| !(-65504.0..=65504.0).contains(v)) {
+                return Err("Optics requires finite half-float range RGB and unit alpha.");
             }
-        }
+            if p[3] == 0.0 {
+                p = [0.0; 4];
+            } else if self.contrast != 1.0 || self.saturation != 1.0 {
+                let grey = luma(p, k);
+                let pivot = 0.18 * p[3];
+                for v in &mut p[..3] {
+                    *v = pivot + self.contrast * ((grey + self.saturation * (*v - grey)) - pivot);
+                }
+            }
+            Ok(p)
+        };
+        let mut pixels = if let Some(mut plane) = decoded {
+            if plane.len() != width * height {
+                return Err("Decoded plane does not match the optical frame.");
+            }
+            for row in plane.chunks_exact_mut(width) {
+                check(&stop)?;
+                for p in row {
+                    *p = prepare(*p)?;
+                }
+            }
+            plane
+        } else {
+            let mut plane = Vec::new();
+            plane.try_reserve_exact(width * height).map_err(|_| "Insufficient optical frame memory.")?;
+            for y in 0..height {
+                check(&stop)?;
+                for x in 0..width {
+                    plane.push(prepare(read(y * width + x))?);
+                }
+            }
+            plane
+        };
         let mut accelerated = false;
         let mut candidate = None;
         let native = scale == 1.0;
@@ -672,4 +713,46 @@ fn crt(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod plane_tests {
+    use super::*;
+
+    #[test]
+    fn decoded_plane_keeps_storage_and_matches_the_scalar_path() {
+        let input: Vec<Pixel> = (0..91).map(|i| [i as f32 / 11.0, -0.03, 0.4, if i % 3 == 0 { 0.25 } else { 1.0 }]).collect();
+        let plan = Optics { version: 2, passes: vec![Pass::Crt { pitch: 3, scan: 0.55, grille: 0.2, split: 1 }] };
+        for strength in [0.0, 0.35, 1.0] {
+            let stack = plan.bind(None, 0.9, 1.3, strength).unwrap();
+            let expected = stack.render(13, 7, 0.7, Primaries::DisplayP3, |i| input[i], || false).unwrap();
+            let plane = input.clone();
+            let ptr = plane.as_ptr();
+            let rendered = stack
+                .render_decoded_checked(
+                    [13, 7],
+                    0.7,
+                    Primaries::DisplayP3,
+                    plane,
+                    |i| {
+                        assert_ne!(strength, 1.0);
+                        input[i]
+                    },
+                    || false,
+                    None,
+                )
+                .unwrap();
+            assert_eq!(rendered.as_ptr(), ptr);
+            assert_eq!(rendered, expected);
+        }
+    }
+
+    #[test]
+    fn decoded_plane_refuses_bad_extent_nan_and_cancellation() {
+        let stack = Optics { version: 1, passes: vec![Pass::Crt { pitch: 2, scan: 0.3, grille: 0.0, split: 0 }] }.bind(None, 1.0, 1.0, 1.0).unwrap();
+        let run = |plane, cancel| stack.render_decoded_checked([1, 1], 1.0, Primaries::Rec709, plane, |_| unreachable!(), || cancel, None);
+        assert!(run(vec![], false).is_err());
+        assert!(run(vec![[f32::NAN, 0.0, 0.0, 1.0]], false).is_err());
+        assert!(run(vec![[0.0; 4]], true).is_err());
+    }
 }
