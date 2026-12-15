@@ -45,12 +45,14 @@ In an empty folder with copies of the named sources, try these author commands a
 craft-ext combine Harbor.json --blend Prism.json --id studio.example.estuary
 craft-ext combine Bridge.json --blend Pendulum.json --id studio.example.ribbon
 craft-ext combine Dust.json --then Copper.json --id studio.example.warmrepair
+craft-ext combine Bridge.json --appearance Spindle.craftplugin --id studio.example.procession
 craft-ext combine Texture.json --replace Tritone.craftplugin --id studio.example.ink
 craft-ext pack studio.example.estuary.json
 ```
 
 - **Blend outputs** evaluates both branches on the same input. A new **Program blend** slider mixes their normalized outputs. At 0 it selects the base and at 1 the imported branch. [Estuary](../examples/recipes/Estuary.json) turns a Portrait split tone into one branch of a portable Grade. [Ribbon](../examples/recipes/Ribbon.json) uses a Beacon light path to position cubes in Formation. Its 32 blocks fill the available budget.
 - **Run after** passes the first RGB result, clamped to 0–1, to every `source` in the next program. The second program must use the input. Position remains local to Portrait.
+- **Copy appearance** takes the tint and shape dependencies from a [multiple-output program](#path-tint-and-shape) of the same operation. The current path and native settings stay in place. Unused controls and blocks are removed. In Rust, use `Combine::Appearance`.
 - **Replace blocks** brings just the donor program into the base, including a base with no existing blocks.
 
 Grade, Mend and Portrait share RGB. Beacon, Formation and Drift share normalized sampling along a path. For the latter three, check the meaning of the output axes in the [adapter table](#inputs-and-results) before reusing the program. Pulse and Dialogue each accept programs only from the same operation. Only RGB supports **Run after**.
@@ -307,9 +309,9 @@ keys. Lights add to the layer in linear color and respect existing opacity. Use
 a visible layer at least two frames long. This is a prescribed flow without
 collisions, emission masks or pressure simulation.
 
-## API 1.13
+## API 1.14
 
-The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. API 1.12 adds an optional embedded 3D table to Grade. API 1.13 adds vector fields v3. `version` is the author's release triple.
+The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. API 1.12 adds an optional embedded 3D table to Grade. API 1.13 adds vector fields v3. API 1.14 adds separate path, tint and shape outputs. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested
 minor must be supported. API 1.0 supports settings. 1.1 adds Portrait fields and brush
 packs. 1.2 adds motion and audio fields plus Sin and Div. 1.3 adds up to eight sliders.
@@ -390,6 +392,19 @@ Use `"api": [1, 13]` and either named assignments or a numbered field with versi
 | `noise p` | Repeatable 3D value noise in [0, 1] from cubic interpolation between eight cell hashes | 12 |
 
 [Orrery](../examples/recipes/Orrery.json) rotates a radial arm in 3D. Try changing the tilt or the direction of the arm. [Velvet](../examples/recipes/Velvet.json) measures distance to the line between black and a chosen color to isolate related shades. [Locket](../examples/recipes/Locket.json) combines a sphere normal, diffuse light and a reflected ray. [Dapple](../examples/recipes/Dapple.json) displaces a rectangular border with noise. Adjust Frequency to change the width of the irregularities.
+
+### Path, tint and shape
+
+For Formation or Beacon, use API 1.14 and finish the program with `result = outputs path tint shape`. The compiler writes a version 4 field ending in `{"Outputs":[a,b,c]}` where each argument names an earlier register. All three outputs are evaluated in the same pass, with shared inputs computed once. The final block counts toward the 32-block limit. Each result is clamped to [0, 1].
+
+| Operation | Path | Tint | Shape |
+|---|---|---|---|
+| Formation | Normalized xyz | Multiply the start-to-end color ramp | Size fraction with minimum size 0.005, extra pitch and roll from −180° to +180° with 0.5 neutral |
+| Beacon | Normalized x and y, intensity multiplier | Multiply the light color | Radius, streak and ring fractions with minimum radius 0.5 px |
+
+Set native color to white to use the authored tint directly. [Spindle](../examples/recipes/Spindle.json) varies 21 cubes along a coil. [Solstice](../examples/recipes/Solstice.json) uses a single pulse to change an arc of light from ember to sky blue, opening the ring as the streak fades. Varying light controls become native keys across the layer. Constant values stay editable without extra keys.
+
+Use `draft.with_appearance()?` to add three blocks to an existing path. The initial multiplier is white and the shape leaves every native setting unchanged. A tint picker is added when control slots are available. For the evaluator, `Field::series` takes equal-sized path and `Appearance` buffers. It replaces the input time fractions with positions and writes the additional channels. The host must support all earlier field capabilities plus `outputs`. A single-output kernel refuses this program. Extract the path before blending or transferring between operations.
 
 ### Inputs and results
 

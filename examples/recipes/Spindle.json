@@ -1,0 +1,62 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.spindle",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    14
+  ],
+  "settings": {
+    "Formation": {
+      "shape": "Cube",
+      "count": 21,
+      "size": 0.097,
+      "spread": 0.82,
+      "depth": 0.53,
+      "twist": 300,
+      "start": [
+        1,
+        1,
+        1
+      ],
+      "end": [
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.34,
+      "roughness": 0.33
+    }
+  },
+  "program": [
+    "t = source",
+    "turn = slider 12.566371 0 25.13 Coil angle",
+    "phase = mul t turn",
+    "s = sin phase",
+    "c = cos phase",
+    "mid = value 0.5",
+    "radius = slider 0.24 0 0.48 Coil radius",
+    "height = mul s radius",
+    "depth = mul c radius",
+    "y = add mid height",
+    "z = add mid depth",
+    "path = join t y z",
+    "frequency = slider 18.849556 0 37.7 Color rhythm",
+    "angle = mul t frequency",
+    "wave = cos angle",
+    "half = mul wave mid",
+    "pulse = add half mid",
+    "cobalt = color 0.06 0.25 0.96 Enamel",
+    "gold = color 1 0.61 0.07 Brass",
+    "tint = mix cobalt gold pulse",
+    "small = slider 0.32 0.08 1 Minimum size",
+    "one = value 1",
+    "scale = mix small one pulse",
+    "shape = join scale pulse t",
+    "result = outputs path tint shape"
+  ]
+}

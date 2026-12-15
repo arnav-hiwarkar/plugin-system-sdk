@@ -1,0 +1,57 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.solstice",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    14
+  ],
+  "settings": {
+    "Beacon": {
+      "search": 0,
+      "threshold": 0.75,
+      "radius": 110,
+      "intensity": 2.2,
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "streak": 0.83,
+      "angle_degrees": 23,
+      "ring": 0.58
+    }
+  },
+  "program": [
+    "t = source",
+    "one = value 1",
+    "mid = value 0.5",
+    "halfturn = value 3.1415927",
+    "angle = mul t halfturn",
+    "height = sin angle",
+    "offset = slider 0.31 0 0.48 Arc height",
+    "dy = mul height offset",
+    "y = sub mid dy",
+    "left = value 0.12",
+    "right = value 0.88",
+    "x = mix left right t",
+    "path = join x y one",
+    "speed = slider 12.566371 0 31.42 Flicker speed",
+    "phase = mul t speed",
+    "wave = cos phase",
+    "half = mul wave mid",
+    "pulse = add mid half",
+    "warm = color 1 0.28 0.06 Ember",
+    "cool = color 0.08 0.59 1 Sky",
+    "tint = mix warm cool pulse",
+    "small = slider 0.33 0.05 1 Minimum size",
+    "size = mix small one pulse",
+    "ring = sub one pulse",
+    "shape = join size pulse ring",
+    "result = outputs path tint shape"
+  ]
+}

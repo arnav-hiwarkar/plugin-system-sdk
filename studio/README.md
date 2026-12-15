@@ -19,6 +19,12 @@ Use **Run after** for sequential RGB operations or **Replace blocks** to start f
 
 Under **Templates…**, choose **Formation → Orrery** and change **Tilt**. In **Edit blocks**, follow the arm into the **spin** operation. The three components of the result place a solid in EffectCraft. For PhotoCraft, choose **Portrait → Locket** to try reflection and directional shading, or **Dapple** for a noise-shaped border. Use **Grade → Velvet** to process related colors in all three editors. Each is an editable [field v3 program](../docs/plugin-author-path.md#vector-fields-v3).
 
+## Style a path
+
+Choose **Formation → Bridge**, then **Edit blocks → Add appearance**. The last block now takes three inputs. Select the tint and choose a color. Change the shape vector to reduce the size or turn the cubes. The original path stays connected. Select **Keep program** or **Cancel** to finish.
+
+To vary every cube, try **Reuse program… → Copy appearance → Formation · Spindle** on Bridge. Look for colored cubes of changing size along the bridge. The two sliders that define the donor coil are left out. To try a moving light, open **Beacon → Solstice** and scrub through the sample. Change the two colors or the pulse speed. See [path, tint and shape](../docs/plugin-author-path.md#path-tint-and-shape).
+
 ## Follow a calculation
 
 Open **Grade → Estuary**, choose **Edit blocks**, select `luma` and check **Preview selected block**. Try the `tinted` and `graded` rows in turn. Each selection feeds the chosen output through the same native operation. Uncheck the box to restore the whole program. To turn the selection into the new output, choose **Extract selected branch**. The editor removes all rows and controls outside its dependencies. **Remove unused blocks** does the same for the final output. Review the result, then keep the program or cancel.
