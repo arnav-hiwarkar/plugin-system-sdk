@@ -82,8 +82,15 @@ impl Recipe {
                 brushes.bind(&craft_brush_pack::KNOWN_CAPABILITIES).map_err(|e| format!("Invalid brush pack. {e:?}"))?;
             }
         }
+        self.settings.validate()
+    }
+}
+
+impl Settings {
+    /// Validate edited native controls against the same ranges as authored packages.
+    pub fn validate(self) -> Result<(), String> {
         let unit = |v: f32| (0.0..=1.0).contains(&v);
-        let valid = match self.settings {
+        let valid = match self {
             Settings::Beacon { search, threshold, radius, intensity, color, streak, angle_degrees, ring } => {
                 search <= 512
                     && (0.0..=16.0).contains(&threshold)
@@ -102,7 +109,7 @@ impl Recipe {
             }
         };
         if !valid {
-            return Err(format!("{} settings exceed the supported range.", self.settings.operation().name()));
+            return Err(format!("{} settings exceed the supported range.", self.operation().name()));
         }
         Ok(())
     }

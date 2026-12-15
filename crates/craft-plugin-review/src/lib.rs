@@ -2,7 +2,9 @@
 
 mod carrier;
 mod invocation;
+mod preview;
 pub use invocation::{Cancellation, Capabilities, Grant, Offer, PortraitResources, Settings};
+pub use preview::PreviewTask;
 use std::{fs, io::Read, path::Path, sync::Arc};
 pub mod glow;
 pub mod recipe;
