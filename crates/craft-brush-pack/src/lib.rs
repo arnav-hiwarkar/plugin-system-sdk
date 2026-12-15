@@ -244,6 +244,21 @@ impl Brush {
 
     /// Paint into a new private mask. Bound total work across all strokes, including stamps outside the mask.
     pub fn coverage(&self, width: usize, height: usize, strokes: &[Vec<StrokePoint>], origin: [f32; 2]) -> Result<Mask, Refusal> {
+        self.coverage_until(width, height, strokes, origin, || false)
+    }
+
+    /// Check cancellation before allocation and between dabs. Never return partial coverage.
+    pub fn coverage_until(
+        &self,
+        width: usize,
+        height: usize,
+        strokes: &[Vec<StrokePoint>],
+        origin: [f32; 2],
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Mask, Refusal> {
+        if cancelled() {
+            return Err(Refusal::Stroke("cancelled"));
+        }
         if strokes.is_empty() || strokes.len() > 64 {
             return Err(Refusal::Stroke("stroke count"));
         }
@@ -257,6 +272,9 @@ impl Brush {
             local.clear();
             local.extend(stroke.iter().map(|p| StrokePoint { x: p.x - origin[0], y: p.y - origin[1], pressure: p.pressure }));
             for dab in self.dabs(&local)? {
+                if cancelled() {
+                    return Err(Refusal::Stroke("cancelled"));
+                }
                 let side = 2 * dab.radius.ceil() as usize + 1;
                 remaining = remaining.checked_sub(side * side).ok_or(Refusal::Stroke("brush area budget exceeded"))?;
                 mask.stamp(&dab, self.0.hardness);
@@ -281,7 +299,10 @@ impl Mask {
         if !(1..=MAX_MASK_SIDE).contains(&width) || !(1..=MAX_MASK_SIDE).contains(&height) || width * height > MAX_MASK_PIXELS {
             return Err(Refusal::Bounds("mask size"));
         }
-        Ok(Mask { width, height, data: vec![0; width * height] })
+        let mut data = Vec::new();
+        data.try_reserve_exact(width * height).map_err(|_| Refusal::Bounds("not enough memory for mask"))?;
+        data.resize(width * height, 0);
+        Ok(Mask { width, height, data })
     }
 
     pub fn width(&self) -> usize {

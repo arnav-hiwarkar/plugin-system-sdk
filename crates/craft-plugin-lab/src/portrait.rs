@@ -122,11 +122,30 @@ impl Pass {
 
     /// One moving window, one output, row-sized scratch. Interrupted work never produces an Output.
     pub fn render(&self, width: usize, source: &[[u8; 4]], mask: &[u8], cancelled: impl Fn() -> bool) -> Result<Output, &'static str> {
-        if width == 0 || !source.len().is_multiple_of(width) || mask.len() != source.len() {
+        self.render_masked(width, source, mask, None, cancelled)
+    }
+
+    /// Intersect optional paint with selection coverage in the output loop.
+    pub fn render_masked(
+        &self,
+        width: usize,
+        source: &[[u8; 4]],
+        mask: &[u8],
+        paint: Option<&craft_brush_pack::Mask>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Output, &'static str> {
+        if width == 0
+            || !source.len().is_multiple_of(width)
+            || mask.len() != source.len()
+            || paint.is_some_and(|m| m.width() != width || m.data().len() != source.len())
+        {
             return Err("Source and coverage must have the same extent.");
         }
         let height = source.len() / width;
         self.admit(width, height)?;
+        if cancelled() {
+            return Err("Preview cancelled.");
+        }
         let mut kernel = self.field.as_ref().map(|f| f.prepare(width, height)).transpose()?;
         let step = width.max(height).div_ceil(384);
         let size = [width.div_ceil(step), height.div_ceil(step)];
@@ -142,6 +161,7 @@ impl Pass {
             let start = y * width;
             let input = &source[start..start + width];
             let coverage = &mask[start..start + width];
+            let brush = paint.map(|m| &m.data()[start..start + width]);
             for (x, (dst, original)) in row.iter_mut().zip(input).enumerate() {
                 *dst = std::array::from_fn(|c| {
                     let value = f32::from(original[c]);
@@ -154,6 +174,7 @@ impl Pass {
             }
             for (x, (&[r, g, b, a], &m)) in input.iter().zip(coverage).enumerate() {
                 let original = [r, g, b];
+                let m = brush.map_or(m, |b| ((u16::from(m) * u16::from(b[x]) + 127) / 255) as u8);
                 let pixel = if a == 0 || m == 0 {
                     original
                 } else {

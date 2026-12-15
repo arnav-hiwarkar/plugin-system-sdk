@@ -81,7 +81,7 @@ impl Capabilities {
             pressure: recipe.brushes.as_ref().is_some_and(|b| b.uses_pressure()),
         };
         if required.field_v1 && !self.field_v1 {
-            return Err("This adapter lacks pixel fields v1.".into());
+            return Err("This adapter lacks vector fields v1.".into());
         }
         if required.mask_paint && !self.mask_paint {
             return Err("This adapter lacks brush masks.".into());
