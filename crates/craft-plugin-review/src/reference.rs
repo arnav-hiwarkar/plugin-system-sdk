@@ -13,6 +13,7 @@ pub enum Reference {
     Portrait,
     Mend,
     Formation,
+    Pulse,
     Grade,
 }
 
@@ -73,6 +74,7 @@ impl Reference {
             Self::Portrait => "Portrait",
             Self::Mend => "Mend",
             Self::Formation => "Formation",
+            Self::Pulse => "Pulse",
             Self::Grade => "Grade",
         }
     }
@@ -84,6 +86,7 @@ impl Reference {
             Self::Portrait => "com.artcraft.portrait",
             Self::Mend => "com.artcraft.mend",
             Self::Formation => "com.artcraft.formation",
+            Self::Pulse => "com.artcraft.pulse",
             Self::Grade => "com.artcraft.grade",
         }
     }
@@ -91,7 +94,7 @@ impl Reference {
     pub fn host(self) -> &'static str {
         match self {
             Self::Beacon | Self::Formation => "effectcraft",
-            Self::Dialogue => "filmcraft",
+            Self::Dialogue | Self::Pulse => "filmcraft",
             Self::Portrait | Self::Mend => "photocraft",
             Self::Grade => "RGB grade adapter",
         }

@@ -7,8 +7,8 @@ use craft_plugin_review::{
 };
 use eframe::egui::{self, Color32, Rect, TextureHandle, Ui, pos2, vec2};
 
-pub const OPERATIONS: [Reference; 6] =
-    [Reference::Formation, Reference::Grade, Reference::Portrait, Reference::Beacon, Reference::Dialogue, Reference::Mend];
+pub const OPERATIONS: [Reference; 7] =
+    [Reference::Pulse, Reference::Formation, Reference::Grade, Reference::Portrait, Reference::Beacon, Reference::Dialogue, Reference::Mend];
 
 pub fn parameters(ui: &mut Ui, settings: &mut Settings) -> bool {
     let mut changed = false;
@@ -18,6 +18,12 @@ pub fn parameters(ui: &mut Ui, settings: &mut Settings) -> bool {
         };
     }
     match settings {
+        Settings::Pulse { radius, max_stops, cut, strength } => {
+            slider!("Window radius", radius, 1..=12);
+            slider!("Limit in stops", max_stops, 0.01..=1.5);
+            slider!("Cut threshold", cut, 0.05..=2.0);
+            slider!("Strength", strength, 0.0..=1.0);
+        }
         Settings::Formation(layout) => {
             egui::ComboBox::from_label("Shape").selected_text(format!("{:?}", layout.shape)).show_ui(ui, |ui| {
                 for shape in Solid::ALL {
@@ -103,6 +109,7 @@ pub fn sample_settings(ui: &mut Ui, view: &mut View, operation: Reference, brush
 
 pub fn guide(ui: &mut Ui, operation: Reference) {
     ui.label(match operation {
+        Reference::Pulse => "Source is brightness, relative correction size and time. Return lift weight, lowering weight and a gate.",
         Reference::Formation => "Source repeats the instance fraction. Return normalized x, y and depth.",
         Reference::Grade => "Source is RGB after contrast and saturation. Output supplies table RGB.",
         Reference::Portrait => "Source is RGB after retouch. Position gives centered x and y coordinates and zero depth.",
@@ -116,6 +123,7 @@ pub fn guide(ui: &mut Ui, operation: Reference) {
 }
 
 pub enum Display {
+    Exposure { values: Vec<f32>, stops: Vec<f32>, boundaries: Vec<usize> },
     Scene(TextureHandle),
     Images { before: TextureHandle, after: TextureHandle, caption: String },
     Timeline { levels: Vec<[f32; 2]>, cuts: Vec<Cut> },
@@ -124,6 +132,7 @@ pub enum Display {
 impl Display {
     pub fn load(ctx: &egui::Context, output: Output) -> Self {
         match output {
+            Output::Exposure { values, stops, boundaries } => Self::Exposure { values, stops, boundaries },
             Output::Scene(bytes) => {
                 let image = egui::ColorImage::from_rgb([256, 256], &bytes);
                 Self::Scene(ctx.load_texture("Formation", image, egui::TextureOptions::LINEAR))
@@ -140,6 +149,22 @@ impl Display {
 
     pub fn show(&self, ui: &mut Ui, split: &mut f32) {
         match self {
+            Self::Exposure { values, stops, boundaries } => {
+                let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), 200.0), egui::Sense::hover());
+                let x = |i: usize| area.left() + area.width() * i as f32 / 119.0;
+                let point = |i: usize, delta: f32| pos2(x(i), area.top() + area.height() * ((-values[i] - delta - 1.0) / 6.0).clamp(0.0, 1.0));
+                let ink = ui.visuals().text_color();
+                for i in 1..values.len() {
+                    if boundaries.contains(&i) {
+                        ui.painter().vline(x(i), area.y_range(), (1.0, ink));
+                    } else {
+                        ui.painter().line_segment([point(i - 1, 0.0), point(i, 0.0)], (1.0, ink.gamma_multiply(0.48)));
+                        ui.painter().line_segment([point(i - 1, stops[i - 1]), point(i, stops[i])], (2.5, Color32::from_rgb(25, 165, 164)));
+                    }
+                }
+                ui.label("120 frames · two shots with a fade and flicker");
+                ui.small("Thin line shows measured light. Teal shows the correction. Vertical lines mark detected cuts.");
+            }
             Self::Scene(texture) => {
                 let side = ui.available_width().min(384.0);
                 ui.add(egui::Image::from_texture(texture).fit_to_exact_size(vec2(side, side)));

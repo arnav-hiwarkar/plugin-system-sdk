@@ -23,6 +23,7 @@ Use `craft-ext guide` to read this page from the terminal.
 | Starter | Example | Author controls |
 |---|---|---|
 | `formation` | [Helix](../examples/recipes/Helix.json) | Turns controls the 3D path through 18 native spheres |
+| `pulse` | [Lantern](../examples/recipes/Lantern.json) | Shadow protection and a separate brightening weight for exposure correction |
 | `grade` | [Harbor](../examples/recipes/Harbor.json) | Cool shadows and warm highlights in a shared RGB transform |
 | `mend` | [Dust](../examples/recipes/Dust.json) | Donor lift, dust-speck and hairline brushes |
 | `portrait` | [Prism](../examples/recipes/Prism.json) | Shadow lift and split tone mix ink and paper colors |
@@ -194,9 +195,19 @@ primitive layers above the selection with the same in and out points. One Undo
 removes the block. The package cannot switch the renderer, read a model file,
 open a texture or change a camera.
 
-## API 1.6
+## Correct flicker in a short shot
 
-The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. `version` is the author's release triple.
+Create a Pulse recipe with `craft-ext new pulse --id studio.example.light --controls`
+or open the Lantern starter in Studio. FilmCraft meters scaled linear frames from
+one short clip. The kit retains log brightness and relative tile brightness on an
+8 × 6 grid. A large exposure jump, changing coverage or structural change splits
+the shot. Within each shot, a local linear fit yields a bounded stop correction.
+Only native exposure keyframes are applied. No media file is rewritten. Moving
+subjects and flashes can still affect metering. Check the curve before applying.
+
+## API 1.7
+
+The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested
 minor must be supported. API 1.0 supports settings. 1.1 adds Portrait fields and brush
 packs. 1.2 adds motion and audio fields plus Sin and Div. 1.3 adds up to eight sliders.
@@ -213,6 +224,7 @@ characters outside the kit's reserved namespaces.
 | Settings variant | Required controls and units |
 |---|---|
 | Formation | `shape` Cube, Sphere, Cylinder or Cone. `count` 1–24. `size` 0.005–0.5, `spread` and `depth` 0–1 in fractions of the shorter side. `twist` ±720 degrees. `start` and `end` RGB triples, `metallic` and `roughness` in [0, 1] |
+| Pulse | `radius` 1–12 frames, `max_stops` 0.01–1.5, `cut` 0.05–2 stops of structural difference, `strength` 0–1 |
 | Mend | `reach` 1–128 pixels, `texture` and `strength` 0–1 |
 | Grade | `contrast` and `saturation` 0–2, `strength` 0–1 |
 | Beacon | `search` 0–512 px (0 is manual), `threshold` and `intensity` 0–16, `radius` 0.5–512 px, `color` three unit channels, `streak` and `ring` 0–1, `angle_degrees` −360 to 360 |
@@ -240,6 +252,7 @@ earlier nodes. The last register supplies the result. Intermediate components cl
 | Adapter | Source | Result |
 |---|---|---|
 | Formation | [t, t, t] where t is instance index / (count − 1), or 0.5 for a single solid | Normalized xyz, centered at (0.5, 0.5, 0.5) and scaled by spread and depth |
+| Pulse | Geometric mean brightness, unsigned correction divided by the limit, normalized frame index | Brightening weight, darkening weight and a gate. A gate under 0.5 suppresses correction |
 | Mend | Estimated donor RGB in normalized layer encoding | RGB for the sparse repair layer before brush alpha |
 | Grade | A normalized RGB lattice point after saturation and contrast | Corrected RGB for the table, before the strength mix |
 | Beacon | [t, t, t] for 65 samples across the layer, t from 0 to 1 | [x, y, intensity multiplier]. Light Position offsets the normalized path. At least two frames are needed |

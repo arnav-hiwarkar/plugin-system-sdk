@@ -16,6 +16,7 @@ pub const H: usize = 216;
 pub const WINDOWS: usize = 200;
 
 pub enum Output {
+    Exposure { values: Vec<f32>, stops: Vec<f32>, boundaries: Vec<usize> },
     Scene(Vec<u8>),
     Picture { before: Vec<u8>, after: Vec<u8>, caption: String },
     Shots { levels: Vec<[f32; 2]>, cuts: Vec<dialogue::Cut> },
@@ -135,6 +136,28 @@ fn paint(recipe: &Recipe, view: View, cancelled: impl Fn() -> bool) -> Result<cr
 
 pub fn render(recipe: Recipe, view: View, stop: &AtomicBool) -> Result<Output, String> {
     let cancelled = || stop.load(Ordering::Relaxed);
+    if let Settings::Pulse { radius, max_stops, cut, strength } = recipe.settings {
+        use craft_plugin_lab::pulse::{Pulse, Reading};
+        let mut levels = Vec::with_capacity(120);
+        let mut values = Vec::with_capacity(120);
+        let mut pixels = [0.0; 8 * 6 * 4];
+        for i in 0..120 {
+            if cancelled() {
+                return Err("Preview cancelled.".into());
+            }
+            let t = i as f32;
+            let ev = if i < 60 { -3.5 + 0.012 * t } else { -5.5 + 0.006 * (t - 60.0) } + 0.24 * (2.6 * t).sin() + 0.05 * (1.4 * t).sin();
+            for (j, p) in pixels.chunks_exact_mut(4).enumerate() {
+                let bright = (j % 8 < 4) == (i < 60);
+                let v = ev.exp2() * if bright { 2.0 } else { 0.5 };
+                p.copy_from_slice(&[v, v, v, 1.0]);
+            }
+            values.push(ev);
+            levels.push(Reading::measure(8, 6, &pixels)?);
+        }
+        let curve = Pulse { radius, max_stops, cut, strength }.correct(&levels, recipe.field.as_ref())?;
+        return Ok(Output::Exposure { values, stops: curve.stops, boundaries: curve.boundaries });
+    }
     if let Settings::Formation(layout) = recipe.settings {
         let image = craft_plugin_lab::scene::formation::sample(&layout, recipe.field.as_ref(), view.orbit)?;
         return Ok(Output::Scene(image.rgb.into_flattened()));
@@ -201,7 +224,7 @@ pub fn render(recipe: Recipe, view: View, stop: &AtomicBool) -> Result<Output, S
             let after = frame.into_iter().flat_map(|p| p.map(|v| (v * 255.0).round() as u8)).collect();
             (after, format!("Light at {x}, {y} · linear channels clipped for display"))
         }
-        Settings::Formation(_) | Settings::Dialogue { .. } => return Err("Choose the appropriate sample.".into()),
+        Settings::Pulse { .. } | Settings::Formation(_) | Settings::Dialogue { .. } => return Err("Choose the appropriate sample.".into()),
     };
     Ok(Output::Picture { before: input.into_flattened(), after, caption })
 }

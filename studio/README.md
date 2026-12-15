@@ -37,6 +37,7 @@ and open the resulting `craft-plugin-studio` executable.
 | Grade | Original/processed divider over color ramps and shaded forms | EffectCraft, FilmCraft and PhotoCraft |
 | Formation | Orbit a faceted 3D layout with depth testing | EffectCraft Advanced 3D |
 | Beacon | Scrub 65 light samples over a dim linear frame | EffectCraft |
+| Pulse | Inspect measured and corrected exposure over two synthetic shots | FilmCraft |
 | Dialogue | Inspect the two synthetic microphone level tracks and proposed shots | FilmCraft |
 | Portrait | Toggle a pressure stroke over an RGB8 selection | PhotoCraft |
 | Mend | Adjust pressure and brush to repair a fine scratch | PhotoCraft |

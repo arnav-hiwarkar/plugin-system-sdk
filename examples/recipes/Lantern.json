@@ -1,0 +1,33 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.lantern",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    7
+  ],
+  "settings": {
+    "Pulse": {
+      "radius": 5,
+      "max_stops": 0.6,
+      "cut": 0.36,
+      "strength": 0.9
+    }
+  },
+  "program": [
+    "meter = source",
+    "luma = vector 1 0 0",
+    "level = dot meter luma",
+    "floor = slider 0.025 0 0.3 Protect shadows",
+    "gate = step floor level",
+    "lift = slider 0.7 0 1 Brighten",
+    "amount = mul lift luma",
+    "rest = vector 0 1 1",
+    "weight = add amount rest",
+    "result = mul weight gate"
+  ]
+}

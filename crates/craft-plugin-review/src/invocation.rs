@@ -14,6 +14,7 @@ pub enum Settings {
     Beacon { search: usize, threshold: f32, radius: f32, intensity: f32, color: [f32; 3], streak: f32, angle_degrees: f32, ring: f32 },
     Dialogue { hold_windows: usize, confirm_windows: usize, margin_db: f32 },
     Formation(crate::recipe::Formation),
+    Pulse { radius: usize, max_stops: f32, cut: f32, strength: f32 },
     Grade { contrast: f32, saturation: f32, strength: f32 },
     Mend { reach: usize, texture: f32, strength: f32 },
     Portrait { radius: usize, detail_gain: f32, tone_gain: f32 },
@@ -25,6 +26,7 @@ impl Settings {
             Self::Beacon { .. } => Reference::Beacon,
             Self::Dialogue { .. } => Reference::Dialogue,
             Self::Formation(_) => Reference::Formation,
+            Self::Pulse { .. } => Reference::Pulse,
             Self::Grade { .. } => Reference::Grade,
             Self::Mend { .. } => Reference::Mend,
             Self::Portrait { .. } => Reference::Portrait,
@@ -39,6 +41,7 @@ impl Reference {
             Self::Beacon => include_bytes!("../../../examples/reference/Beacon.craftplugin"),
             Self::Dialogue => include_bytes!("../../../examples/reference/Dialogue.craftplugin"),
             Self::Formation => include_bytes!("../../../examples/reference/Formation.craftplugin"),
+            Self::Pulse => include_bytes!("../../../examples/reference/Pulse.craftplugin"),
             Self::Grade => include_bytes!("../../../examples/reference/Grade.craftplugin"),
             Self::Mend => include_bytes!("../../../examples/reference/Mend.craftplugin"),
             Self::Portrait => include_bytes!("../../../examples/reference/Portrait.craftplugin"),
@@ -59,6 +62,7 @@ impl Reference {
             },
             Self::Dialogue => Settings::Dialogue { hold_windows: 5, confirm_windows: 3, margin_db: 1.7609125 },
             Self::Formation => Settings::Formation(Default::default()),
+            Self::Pulse => Settings::Pulse { radius: 4, max_stops: 0.45, cut: 0.42, strength: 0.8 },
             Self::Grade => Settings::Grade { contrast: 1.12, saturation: 0.8, strength: 1.0 },
             Self::Mend => Settings::Mend { reach: 32, texture: 0.25, strength: 1.0 },
             Self::Portrait => Settings::Portrait { radius: 3, detail_gain: 0.4, tone_gain: 1.0 },
@@ -70,6 +74,9 @@ impl Reference {
             Self::Beacon => "Read the selected layer to preview a light. Apply adds one editable effect.",
             Self::Dialogue => "Analyze two camera microphones. Apply changes video cuts only. Master audio stays unchanged.",
             Self::Formation => "Preview a 3D layout. Apply adds up to 24 editable solid layers above the selected layer, matching its time span.",
+            Self::Pulse => {
+                "Measure up to 360 frames of the selected clip. Apply adds editable exposure keys to this clip only. Audio stays unchanged."
+            }
             Self::Grade => "Preview an RGB color transform. Apply changes color on this target only.",
             Self::Mend => "Read the selected layer and mask. Use only selected, unpainted donors. Apply adds a separate repair layer.",
             Self::Portrait => "Read the selected layer pixels and mask. Apply changes color inside the mask and preserves opacity.",
