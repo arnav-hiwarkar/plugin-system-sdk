@@ -16,9 +16,9 @@ const FIXTURE: &[u8] = include_bytes!("../../target/wasm32-unknown-unknown/relea
 
 const READY: &[u8; 8] = b"IRISok02";
 
-#[path = "../support/limits.rs"]
+#[path = "../../../../crates/craft-ext/src/bake/limits.rs"]
 mod limits;
-#[path = "../support/process.rs"]
+#[path = "../../../../crates/craft-ext/src/bake/process.rs"]
 mod process;
 use limits::limit_worker;
 

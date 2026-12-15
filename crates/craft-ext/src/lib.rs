@@ -1,3 +1,5 @@
+pub mod bake;
+
 use std::{
     fs::{self, File},
     io::{self, Read, Write},

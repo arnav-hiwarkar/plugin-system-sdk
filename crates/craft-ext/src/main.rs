@@ -18,9 +18,12 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext learn <swatches.json> <portrait|grade> --id <owned-id> | cpp <template> --id <owned-id> | templates [--for <editor>] [--find <words>] | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse|motion> --id <owned-id> [--controls|--curve|--gradient] | fork <package> --id <new-id> | pack <recipe.json> [--revision] [--for <effectcraft|filmcraft|photocraft>] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | gradient <recipe.json|package.craftplugin> | gradient <base.json> --apply <gradient.json> <auto|across|down|radius|detail> --id <new-id> | fragments | fragment <source.json> --output <block> --inputs <a,b> --name <name> | insert <source.json> --after <block> --fragment <file|@example> --id <new-id> <input=block>... | iterate <source.json> --after <block> --fragment <file|@example> --feed <input> --passes <1..8> --id <new-id> <input=block>... | focus <portrait.json> --id <new-id> | duck <dialogue.json> --id <new-id> | orbit <formation.json> --id <new-id> | compact <source.json> --id <new-id> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-samples <curve.json|look.cube> <operation> --id <owned-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse|motion> | fit <portrait.json|package.craftplugin> <width> <height> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext bake <source.rgb> <--allow-generated-grid|--allow-generated-curve operation> --id <owned-id> | learn <swatches.json> <portrait|grade> --id <owned-id> | cpp <template> --id <owned-id> | templates [--for <editor>] [--find <words>] | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse|motion> --id <owned-id> [--controls|--curve|--gradient] | fork <package> --id <new-id> | pack <recipe.json> [--revision] [--for <effectcraft|filmcraft|photocraft>] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | gradient <recipe.json|package.craftplugin> | gradient <base.json> --apply <gradient.json> <auto|across|down|radius|detail> --id <new-id> | fragments | fragment <source.json> --output <block> --inputs <a,b> --name <name> | insert <source.json> --after <block> --fragment <file|@example> --id <new-id> <input=block>... | iterate <source.json> --after <block> --fragment <file|@example> --feed <input> --passes <1..8> --id <new-id> <input=block>... | focus <portrait.json> --id <new-id> | duck <dialogue.json> --id <new-id> | orbit <formation.json> --id <new-id> | compact <source.json> --id <new-id> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-samples <curve.json|look.cube> <operation> --id <owned-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse|motion> | fit <portrait.json|package.craftplugin> <width> <height> | inspect <artifact>";
 
 fn main() -> ExitCode {
+    if let Some(ok) = craft_ext::bake::worker_entry() {
+        return if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+    }
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -38,6 +41,8 @@ fn run() -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["--help" | "-h"] => line(USAGE),
+        ["bake", file, "--allow-generated-grid", "--id", id] => bake(file, id, craft_ext::bake::Target::Grid),
+        ["bake", file, "--allow-generated-curve", op, "--id", id] => bake(file, id, craft_ext::bake::Target::Curve(operation(op)?)),
         ["cpp", template, "--id", id] => cpp::export(template, id),
         ["learn", file, op, "--id", id] => {
             use craft_plugin_review::Swatches;
@@ -333,6 +338,28 @@ fn run() -> Result<()> {
         ["inspect", path] => inspect(Path::new(path)),
         _ => Err(USAGE.into()),
     }
+}
+
+fn bake(file: &str, id: &str, target: craft_ext::bake::Target) -> Result<()> {
+    use std::io::{IsTerminal, Read};
+    let input = craft_ext::bake::Source::read(Path::new(file))?;
+    eprintln!("{} assignments per sample on {} synthetic inputs. No document access.", input.assignments(), target.count());
+    let interactive = io::stdin().is_terminal();
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    if interactive {
+        eprintln!("Press Enter to cancel.");
+        std::thread::Builder::new().name("bake-cancel".into()).spawn(move || {
+            let _ = io::stdin().lock().read_exact(&mut [0; 1]);
+            let _ = tx.send(());
+        })?;
+    }
+    let current = || !interactive || matches!(rx.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty));
+    let draft = input.bake(target, id, &current)?;
+    let source = draft.source()?;
+    if !current() {
+        return Err("Cancelled before writing the recipe.".into());
+    }
+    write_recipe(id, &source)
 }
 
 fn templates(query: &str, editor: Option<&str>) -> Result<()> {

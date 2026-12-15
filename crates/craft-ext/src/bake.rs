@@ -1,0 +1,136 @@
+//! Opt-in author computation over synthetic inputs only. No editor links this worker.
+mod limits;
+mod process;
+mod program;
+mod wire;
+
+use craft_plugin_review::{Draft, SampledCurve, reference::Reference};
+use program::{Op, Program, REGISTERS};
+use std::{path::Path, time::Instant};
+use wire::Domain;
+
+type Result<T> = std::result::Result<T, &'static str>;
+
+/// Select a three-dimensional Grade table or a sampled path for one operation.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Target {
+    Grid,
+    Curve(Reference),
+}
+
+impl Target {
+    fn domain(self) -> Domain {
+        match self {
+            Self::Grid => Domain::Grid,
+            Self::Curve(_) => Domain::Curve,
+        }
+    }
+
+    pub fn count(self) -> usize {
+        self.domain().count()
+    }
+}
+
+/// The bytes shown at review are the only bytes sent after authorization.
+#[derive(Clone)]
+pub struct Source {
+    bytes: Vec<u8>,
+    assignments: usize,
+}
+
+impl Source {
+    pub fn read(path: &Path) -> std::result::Result<Self, String> {
+        let bytes = crate::bounded(path, program::SOURCE_LIMIT).map_err(|e| e.to_string())?;
+        let assignments = Program::parse(&bytes)?.assignments();
+        Ok(Self { bytes, assignments })
+    }
+
+    pub fn assignments(&self) -> usize {
+        self.assignments
+    }
+
+    pub fn text(&self) -> &str {
+        std::str::from_utf8(&self.bytes).unwrap_or_default()
+    }
+
+    /// Call only after an explicit choice of synthetic inputs. An unsuccessful
+    /// request returns no partial table or draft. No editor permissions travel.
+    pub fn bake(&self, target: Target, id: &str, current: impl Fn() -> bool) -> std::result::Result<Draft, String> {
+        let proposal = wire::bake(target.domain(), &self.bytes, &current)?;
+        let draft = match target {
+            Target::Grid => Draft::from_cube(id, proposal.as_bytes())?,
+            Target::Curve(op) => SampledCurve::read(proposal.as_bytes())?.draft(id, op)?,
+        };
+        draft.recipe()?.pack()?;
+        if current() { Ok(draft) } else { Err("Cancelled before accepting the draft.".into()) }
+    }
+}
+
+/// Handle only the internal pipe protocol, before any UI or file access.
+pub fn worker_entry() -> Option<bool> {
+    let mut args = std::env::args_os().skip(1);
+    let domain = match args.next()?.to_str()? {
+        "--rgb-worker" => Domain::Grid,
+        "--curve-worker" => Domain::Curve,
+        _ => return None,
+    };
+    if args.next().is_some() {
+        return Some(false);
+    }
+    Some(
+        wire::worker(domain, Ok, |program, _, _, inputs, until| {
+            inputs
+                .iter()
+                .map(|&pixel| {
+                    if Instant::now() >= until {
+                        return Err("Worker expired.");
+                    }
+                    evaluate(program, pixel)
+                })
+                .collect()
+        })
+        .is_ok(),
+    )
+}
+
+fn evaluate(program: &Program, pixel: [f32; 4]) -> Result<[f32; 4]> {
+    let mut r = [0.0; REGISTERS];
+    r[..3].copy_from_slice(&pixel[..3]);
+    for _ in 0..program.steps {
+        for instruction in &program.ops {
+            let (destination, value) = match *instruction {
+                Op::Set(i, v) => (i, v),
+                Op::Unary(i, op, a) => (
+                    i,
+                    match op {
+                        "abs" => r[a].abs(),
+                        "neg" => -r[a],
+                        "floor" => r[a].floor(),
+                        "ceil" => r[a].ceil(),
+                        "sqrt" => r[a].sqrt(),
+                        "nearest" => r[a].round_ties_even(),
+                        _ => return Err("Unsupported unary operation."),
+                    },
+                ),
+                Op::Binary(i, op, a, b) => (
+                    i,
+                    match op {
+                        "add" => r[a] + r[b],
+                        "sub" => r[a] - r[b],
+                        "mul" => r[a] * r[b],
+                        "div" => r[a] / r[b],
+                        "min" => r[a].min(r[b]),
+                        "max" => r[a].max(r[b]),
+                        _ => return Err("Unsupported binary operation."),
+                    },
+                ),
+                Op::Pick(i, a, b, c, d) => (i, if r[a] < r[b] { r[c] } else { r[d] }),
+            };
+            if !value.is_finite() {
+                return Err("Non-finite intermediate.");
+            }
+            r[destination] = value;
+        }
+    }
+    Ok([r[0], r[1], r[2], pixel[3]])
+}

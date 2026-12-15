@@ -74,6 +74,7 @@ dependencies = [
  "craft-glow-host",
  "craft-plugin-review",
  "proc-macro2",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
