@@ -40,28 +40,32 @@ struct PackFile {
     format: u32,
     name: String,
     requires: Vec<String>,
-    brushes: Vec<Brush>,
+    brushes: Vec<BrushSpec>,
 }
 
 /// One procedural round brush. Pressure scales size and flow towards zero by the given amounts.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Brush {
-    pub name: String,
-    pub radius: f32,
-    pub hardness: f32,
-    pub spacing: f32,
-    pub flow: f32,
-    pub pressure_size: f32,
-    pub pressure_flow: f32,
+struct BrushSpec {
+    name: String,
+    radius: f32,
+    hardness: f32,
+    spacing: f32,
+    flow: f32,
+    pressure_size: f32,
+    pressure_flow: f32,
 }
+
+/// A preset checked against the host's current brush capabilities.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Brush(BrushSpec);
 
 /// A validated pack.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pack {
     pub name: String,
-    pub requires: Vec<String>,
-    pub brushes: Vec<Brush>,
+    requires: Vec<String>,
+    brushes: Vec<Brush>,
 }
 
 /// One input sample: position in mask pixels and pressure in `0..=1`.
@@ -148,19 +152,34 @@ impl Pack {
                 return Err(Refusal::UndeclaredPressure(b.name.clone()));
             }
         }
-        Ok(Pack { name: file.name, requires: file.requires, brushes: file.brushes })
+        Ok(Pack { name: file.name, requires: file.requires, brushes: file.brushes.into_iter().map(Brush).collect() })
+    }
+
+    /// Validated presets in author order.
+    pub fn brushes(&self) -> &[Brush] {
+        &self.brushes
+    }
+
+    /// Capabilities required by the whole pack.
+    pub fn requires(&self) -> &[String] {
+        &self.requires
     }
 
     /// Finds a brush by name.
     pub fn brush(&self, name: &str) -> Result<&Brush, Refusal> {
-        self.brushes.iter().find(|b| b.name == name).ok_or_else(|| Refusal::NoSuchBrush(name.to_owned()))
+        self.brushes.iter().find(|b| b.name() == name).ok_or_else(|| Refusal::NoSuchBrush(name.to_owned()))
     }
 }
 
 impl Brush {
+    /// The preset name, unique within its pack.
+    pub fn name(&self) -> &str {
+        &self.0.name
+    }
+
     fn dab_at(&self, x: f32, y: f32, pressure: f32) -> Dab {
         let lack = 1.0 - pressure;
-        Dab { x, y, radius: (self.radius * (1.0 - self.pressure_size * lack)).max(0.5), flow: self.flow * (1.0 - self.pressure_flow * lack) }
+        Dab { x, y, radius: (self.0.radius * (1.0 - self.0.pressure_size * lack)).max(0.5), flow: self.0.flow * (1.0 - self.0.pressure_flow * lack) }
     }
 
     /// Places dabs along a stroke in order, spaced by `spacing` times the current radius.
@@ -199,14 +218,14 @@ impl Brush {
     }
 
     fn step(&self, dab: &Dab) -> f32 {
-        (self.spacing * dab.radius).max(0.25)
+        (self.0.spacing * dab.radius).max(0.25)
     }
 
     /// Paints a stroke into the mask and returns how many dabs were stamped.
     pub fn paint(&self, mask: &mut Mask, stroke: &[StrokePoint]) -> Result<usize, Refusal> {
         let dabs = self.dabs(stroke)?;
         for dab in &dabs {
-            mask.stamp(dab, self.hardness);
+            mask.stamp(dab, self.0.hardness);
         }
         Ok(dabs.len())
     }
@@ -272,9 +291,9 @@ pub fn demo() -> String {
             let dabs = brush.paint(&mut mask, &stroke)?;
             let covered = mask.data().iter().filter(|&&v| v > 0).count();
             let peak = mask.data().iter().copied().max().unwrap_or(0);
-            Ok(format!("{}: {dabs} dabs, {covered} px covered, peak {peak}", brush.name))
+            Ok(format!("{}: {dabs} dabs, {covered} px covered, peak {peak}", brush.name()))
         });
-        lines.push(result.unwrap_or_else(|e| format!("{}: refused {e:?}", brush.name)));
+        lines.push(result.unwrap_or_else(|e| format!("{}: refused {e:?}", brush.name())));
     }
     let refused = Pack::load(EXAMPLE_PACK, &["mask.paint"]);
     lines.push(format!("host without pressure: {refused:?}"));

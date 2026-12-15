@@ -11,3 +11,4 @@ workspace = true
 
 [dependencies]
 craft-glow-host = { path = "../craft-glow-host" }
+craft-brush-pack = { path = "../craft-brush-pack" }

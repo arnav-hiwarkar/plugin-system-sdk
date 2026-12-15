@@ -11,7 +11,7 @@ fn line(pressure: f32) -> Vec<StrokePoint> {
 #[test]
 fn example_pack_has_two_distinct_presets() {
     let pack = pack();
-    assert!(pack.brushes.len() >= 2);
+    assert!(pack.brushes().len() >= 2);
     assert_ne!(pack.brush("soft-airbrush").unwrap(), pack.brush("hard-liner").unwrap());
 }
 

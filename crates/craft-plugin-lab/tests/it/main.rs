@@ -120,3 +120,32 @@ fn only_clean_full_patches_can_supply_an_edge_pixel() {
     damage[12] = true;
     assert_eq!(mend::repair(5, &scan, &damage, &selected), Err(mend::Refusal::NoDonor(0)));
 }
+
+#[test]
+fn one_pressure_pack_controls_portrait_detail_and_tracked_light() {
+    use craft_brush_pack::{EXAMPLE_PACK, Mask, Pack, StrokePoint};
+    use craft_plugin_lab::portrait::Retouch;
+    let pack = Pack::load(EXAMPLE_PACK, &["mask.paint", "input.pressure"]).unwrap();
+    let brush = pack.brush("soft-airbrush").unwrap();
+    let mut mask = Mask::new(32, 32).unwrap();
+    let stroke = [StrokePoint { x: 12., y: 16., pressure: 0.35 }, StrokePoint { x: 20., y: 16., pressure: 1. }];
+    brush.paint(&mut mask, &stroke).unwrap();
+
+    let image: Vec<_> = (0..1024).map(|i| if i % 2 == 0 { [80; 3] } else { [200; 3] }).collect();
+    let mut photo = Retouch::separate(32, &image, 2).unwrap();
+    photo.set_mask(mask.data()).unwrap();
+    photo.set_gains(0.0, 1.0).unwrap();
+    let retouched = photo.recompose();
+    let mut frame = vec![[0., 0., 0., 1.]; 1024];
+    let center = 16 * 32 + 16;
+    frame[center] = [1.; 4];
+    let light = beacon::follow(32, &frame, mask.data(), (16, 16)).unwrap();
+    assert_ne!(retouched[center], image[center]);
+    assert!(light.pixels[center][0] > frame[center][0]);
+    for (i, &coverage) in mask.data().iter().enumerate() {
+        if coverage == 0 {
+            assert_eq!(retouched[i], image[i]);
+            assert_eq!(light.pixels[i], frame[i]);
+        }
+    }
+}

@@ -35,5 +35,11 @@ fn main() -> Result<(), String> {
     let changed = (0..scan.len()).filter(|&i| repaired[i] != scan[i]).count();
     let remaining = (0..scan.len()).filter(|&i| repaired[i] != clean[i]).count();
     println!("Mend {changed} pixels changed, {remaining} differences from clean scan");
+    println!("{}", craft_plugin_lab::scene::demo());
+    println!("{}", craft_plugin_lab::swarm::demo());
+    println!("{}", craft_plugin_lab::temporal::demo());
+    println!("{}", craft_plugin_lab::grade::demo());
+    println!("{}", craft_brush_pack::demo());
+    println!("{}", craft_plugin_lab::portrait::demo());
     Ok(())
 }

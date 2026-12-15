@@ -59,6 +59,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-brush-pack"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "craft-ext"
 version = "0.1.0"
 dependencies = [
@@ -118,6 +126,7 @@ dependencies = [
 name = "craft-plugin-lab"
 version = "0.1.0"
 dependencies = [
+ "craft-brush-pack",
  "craft-glow-host",
 ]
 
