@@ -1,0 +1,53 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.outlier",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    24
+  ],
+  "settings": {
+    "Pulse": {
+      "radius": 3,
+      "max_stops": 0.85,
+      "cut": 0.6,
+      "strength": 1
+    }
+  },
+  "program": [
+    "before = previous",
+    "frame = meter",
+    "after = next",
+    "middle = median before frame after",
+    "error = distance frame middle",
+    "quiet = slider 0.025 0 0.08 Ignore below",
+    "peak = slider 0.18 0.09 0.6 Full correction",
+    "amount = smooth quiet peak error",
+    "lift = slider 1 0 1 Lift shadows",
+    "lower = slider 0.85 0 1 Lower highlights",
+    "dark = mul amount lift",
+    "light = mul amount lower",
+    "one = value 1",
+    "weights = join dark light one"
+  ],
+  "variations": [
+    {
+      "name": "Flash only",
+      "sliders": {
+        "Lift shadows": 0,
+        "Lower highlights": 1
+      }
+    },
+    {
+      "name": "Soft",
+      "sliders": {
+        "Ignore below": 0.04,
+        "Full correction": 0.31
+      }
+    }
+  ]
+}

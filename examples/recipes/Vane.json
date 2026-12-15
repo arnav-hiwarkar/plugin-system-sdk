@@ -1,0 +1,75 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.vane",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    24
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 2,
+      "detail_gain": 1,
+      "tone_gain": 1
+    }
+  },
+  "program": [
+    "base = original",
+    "p = uv",
+    "cx = slider 0.5 0 1 Hub X",
+    "cy = slider 0.5 0 1 Hub Y",
+    "zero = value 0",
+    "hub = join cx cy zero",
+    "local = sub p hub",
+    "wheel = polar local",
+    "angle = y wheel",
+    "radius = x wheel",
+    "sides = integer 7 2 16 Vanes",
+    "twice = add sides sides",
+    "sector = mul angle twice",
+    "twist = slider 3 -10 10 Spiral",
+    "bend = mul radius twist",
+    "phase = add sector bend",
+    "blade = fold phase",
+    "scale = value 7",
+    "domain = mul local scale",
+    "grain = fractal domain",
+    "etched = mul blade grain",
+    "lo = value 0.08",
+    "hi = value 0.65",
+    "mask = smooth lo hi etched",
+    "ink = color 0.94 0.62 0.2 Foil",
+    "amount = slider 0.72 0 1 Opacity",
+    "alpha = mul mask amount",
+    "result = mix base ink alpha"
+  ],
+  "variations": [
+    {
+      "name": "Copper sun",
+      "sliders": {
+        "Vanes": 12,
+        "Spiral": 1,
+        "Opacity": 0.85
+      }
+    },
+    {
+      "name": "Ice bloom",
+      "sliders": {
+        "Vanes": 5,
+        "Spiral": -6,
+        "Opacity": 0.62
+      },
+      "colors": {
+        "Foil": [
+          0.32,
+          0.82,
+          1
+        ]
+      }
+    }
+  ]
+}

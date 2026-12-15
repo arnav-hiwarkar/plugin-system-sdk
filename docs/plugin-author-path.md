@@ -531,6 +531,8 @@ Use field v11 with EffectLayerV5, PhotoSelectionV5, FilmClipV5 or FilmDialogueV4
 | `median a b c` | Middle value in each component, useful for single-frame spikes. | 4 |
 | `fractal p` | Four octaves of noise with a fixed coordinate shuffle, doubling frequency and halving weight. | 52 |
 
+Try **Vane** in PhotoCraft and drag Hub to move the center of the foil pattern. Try **Auger** on a layer spanning at least two frames in an Advanced 3D composition and change Launch and Brake to reshape the motion. In FilmCraft, **Outlier** requests the two neighboring frame measurements and lets you separately tune corrections for bright and dark jumps.
+
 For instance, `clean = median past here future` in Pulse can use previous, meter and next. A Formation path can use `rise = curve elapsed low high` with scalar or triple inner control values. A Portrait program can rotate texture coordinates via polar, add a turn offset and call cartesian. Offset still reads only the bounded selection.
 
 ## API 1.24
