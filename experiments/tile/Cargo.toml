@@ -11,6 +11,7 @@ publish = false
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+craft-tile-author = { path = "author" }
 wasmtime = { version = "=51.0.0", default-features = false, features = ["cranelift", "runtime", "std"] }
 
 [dev-dependencies]

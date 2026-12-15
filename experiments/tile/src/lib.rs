@@ -5,7 +5,7 @@ use wasmtime::{Config, Engine, Instance, Module, Store, StoreLimitsBuilder};
 
 const MAX_MODULE: usize = 256 * 1024;
 const MAX_MEMORY: usize = 2 * 1024 * 1024;
-pub type Pixel = [f32; 4];
+pub use craft_tile_author::{Pixel, Window};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Refusal {
@@ -52,6 +52,30 @@ impl Kernel {
         if !(1..=64).contains(&width) || !(1..=64).contains(&height) {
             return Err(Refusal::Layout);
         }
+        self.invoke(width, height, None, current, source)
+    }
+
+    /// Window-aware guest. A v1 guest cannot silently accept the new context.
+    pub fn preview_window<'a>(
+        &self,
+        window: Window,
+        current: impl Fn() -> bool,
+        source: impl FnOnce() -> &'a [Pixel],
+    ) -> Result<Vec<Pixel>, Refusal> {
+        if !window.valid() {
+            return Err(Refusal::Layout);
+        }
+        self.invoke(window.extent[0] as usize, window.extent[1] as usize, Some(window), current, source)
+    }
+
+    fn invoke<'a>(
+        &self,
+        width: usize,
+        height: usize,
+        window: Option<Window>,
+        current: impl Fn() -> bool,
+        source: impl FnOnce() -> &'a [Pixel],
+    ) -> Result<Vec<Pixel>, Refusal> {
         if !current() {
             return Err(Refusal::Stale);
         }
@@ -70,7 +94,18 @@ impl Kernel {
         let instance = Instance::new(&mut store, &self.0, &[]).map_err(|_| Refusal::Execution)?;
         let memory = instance.get_memory(&mut store, "memory").ok_or(Refusal::Layout)?;
         let ptr = instance.get_typed_func::<(), u32>(&mut store, "craft_tile_ptr_v1").map_err(|_| Refusal::Layout)?;
-        let run = instance.get_typed_func::<(u32, u32), u32>(&mut store, "craft_tile_run_v1").map_err(|_| Refusal::Layout)?;
+        type Params = (u32, u32, u32, u32, u32, u32, f32, f32, f32, f32, f32);
+        enum Entry {
+            Tile(wasmtime::TypedFunc<(u32, u32), u32>),
+            Frame(wasmtime::TypedFunc<Params, u32>, Params),
+        }
+        let entry = match window {
+            None => Entry::Tile(instance.get_typed_func(&mut store, "craft_tile_run_v1").map_err(|_| Refusal::Layout)?),
+            Some(Window { origin: [x, y], extent: [w, h], frame: [fw, fh], phase, controls: [a, b, c, d] }) => Entry::Frame(
+                instance.get_typed_func(&mut store, "craft_tile_run_v2").map_err(|_| Refusal::Layout)?,
+                (w, h, x, y, fw, fh, phase, a, b, c, d),
+            ),
+        };
         let offset = ptr.call(&mut store, ()).map_err(|_| Refusal::Execution)? as usize;
         let end = offset.checked_add(n * 16).ok_or(Refusal::Layout)?;
         let dst = memory.data_mut(&mut store).get_mut(offset..end).ok_or(Refusal::Layout)?;
@@ -92,7 +127,12 @@ impl Kernel {
         if !current() {
             return Err(Refusal::Stale);
         }
-        if run.call(&mut store, (width as u32, height as u32)).map_err(|_| Refusal::Execution)? != 1 {
+        let result = match entry {
+            Entry::Tile(run) => run.call(&mut store, (width as u32, height as u32)),
+            Entry::Frame(run, params) => run.call(&mut store, params),
+        }
+        .map_err(|_| Refusal::Execution)?;
+        if result != 1 {
             return Err(Refusal::Declined);
         }
         let bytes = memory.data(&store).get(offset..end).ok_or(Refusal::Layout)?;
