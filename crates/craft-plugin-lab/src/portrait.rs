@@ -472,8 +472,26 @@ impl Pass {
             let input = &source[start..start + width];
             let coverage = &mask[start..start + width];
             let brush = paint.map(|m| &m.data()[start..start + width]);
-            if source_needed {
-                for (x, (dst, original)) in row.iter_mut().zip(input).enumerate() {
+            let active = match paint {
+                Some(p) => p.painted_span(y).unwrap_or(0..0),
+                None => 0..width,
+            };
+            if active.is_empty() || coverage[active.clone()].iter().all(|&m| m == 0) {
+                rgb.extend(input.iter().map(|&[r, g, b, _]| [r, g, b]));
+                if y.is_multiple_of(step) {
+                    for (p, &m) in input.iter().zip(coverage).step_by(step) {
+                        let pixel = if m == 0 || p[3] == 0 { [0; 4] } else { *p };
+                        before.extend_from_slice(&pixel);
+                        thumbnail.extend_from_slice(&pixel);
+                    }
+                }
+                spans.push([u16::MAX, 0]);
+                return Ok(());
+            }
+            if source_needed && kernel.is_some() {
+                for x in active {
+                    let dst = &mut row[x];
+                    let original = input[x];
                     *dst = std::array::from_fn(|c| {
                         let value = f32::from(original[c]);
                         let mean = if low.is_empty() { value } else { f32::from(low[x][c]) };

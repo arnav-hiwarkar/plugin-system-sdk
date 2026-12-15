@@ -211,7 +211,9 @@ impl Mend {
             if cancelled() {
                 return Err("Preview cancelled.");
             }
-            for (x, &coverage) in row.iter().enumerate() {
+            let Some(span) = paint.painted_span(y) else { continue };
+            for x in span {
+                let coverage = row[x];
                 if coverage == 0 {
                     continue;
                 }

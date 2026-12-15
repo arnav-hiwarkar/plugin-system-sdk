@@ -101,6 +101,7 @@ pub struct Mask {
     width: usize,
     height: usize,
     data: Vec<u8>,
+    rows: Vec<[u16; 2]>,
 }
 
 fn in_range(v: f32, lo: f32, hi: f32) -> bool {
@@ -276,6 +277,13 @@ impl Brush {
 
     /// Places dabs along a stroke in order, spaced by `spacing` times the current radius.
     pub fn dabs(&self, stroke: &[StrokePoint]) -> Result<Vec<Dab>, Refusal> {
+        let mut out = Vec::new();
+        self.fill_dabs(stroke, &mut out)?;
+        Ok(out)
+    }
+
+    fn fill_dabs(&self, stroke: &[StrokePoint], out: &mut Vec<Dab>) -> Result<(), Refusal> {
+        out.clear();
         if !(1..=MAX_POINTS).contains(&stroke.len()) {
             return Err(Refusal::Stroke("point count"));
         }
@@ -287,7 +295,7 @@ impl Brush {
             return Err(Refusal::Stroke("pressure"));
         }
         let first = stroke[0];
-        let mut out = vec![self.dab_at(first.x, first.y, first.pressure)];
+        out.push(self.dab_at(first.x, first.y, first.pressure));
         let mut next = self.step(&out[0]);
         for pair in stroke.windows(2) {
             let (a, b) = (pair[0], pair[1]);
@@ -306,7 +314,7 @@ impl Brush {
             }
             next -= length;
         }
-        Ok(out)
+        Ok(())
     }
 
     fn step(&self, dab: &Dab) -> f32 {
@@ -336,13 +344,15 @@ impl Brush {
         let mut mask = Mask::new(width, height)?;
         let mut remaining = 32_usize * 1024 * 1024;
         let mut local = Vec::with_capacity(MAX_POINTS);
+        let mut dabs = Vec::new();
         for stroke in strokes {
             if stroke.len() > MAX_POINTS {
                 return Err(Refusal::Stroke("point count"));
             }
             local.clear();
             local.extend(stroke.iter().map(|p| StrokePoint { x: p.x - origin[0], y: p.y - origin[1], pressure: p.pressure }));
-            for dab in self.dabs(&local)? {
+            self.fill_dabs(&local, &mut dabs)?;
+            for &dab in &dabs {
                 if cancelled() {
                     return Err(Refusal::Stroke("cancelled"));
                 }
@@ -373,7 +383,7 @@ impl Mask {
         let mut data = Vec::new();
         data.try_reserve_exact(width * height).map_err(|_| Refusal::Bounds("not enough memory for mask"))?;
         data.resize(width * height, 0);
-        Ok(Mask { width, height, data })
+        Ok(Mask { width, height, data, rows: vec![[u16::MAX, 0]; height] })
     }
 
     pub fn width(&self) -> usize {
@@ -388,14 +398,30 @@ impl Mask {
         &self.data
     }
 
+    /// First through last nonzero pixel, with an exclusive end. Gaps retain their original coverage.
+    pub fn painted_span(&self, y: usize) -> Option<std::ops::Range<usize>> {
+        let &[start, end] = self.rows.get(y)?;
+        (start < end).then(|| usize::from(start)..usize::from(end))
+    }
+
     fn stamp(&mut self, dab: &Dab, hardness: f32) {
         let x0 = (dab.x - dab.radius).floor().max(0.0) as usize;
         let y0 = (dab.y - dab.radius).floor().max(0.0) as usize;
         let x1 = ((dab.x + dab.radius).ceil().max(0.0) as usize).min(self.width);
         let y1 = ((dab.y + dab.radius).ceil().max(0.0) as usize).min(self.height);
+        if x0 >= x1 || y0 >= y1 || dab.flow == 0.0 {
+            return;
+        }
         for y in y0..y1 {
-            for x in x0..x1 {
-                let d = (x as f32 + 0.5 - dab.x).hypot(y as f32 + 0.5 - dab.y) / dab.radius;
+            let dy = y as f32 + 0.5 - dab.y;
+            let row = &mut self.data[y * self.width + x0..y * self.width + x1];
+            let bounds = &mut self.rows[y];
+            for (i, cell) in row.iter_mut().enumerate() {
+                if *cell == 255 {
+                    continue;
+                }
+                let x = x0 + i;
+                let d = (x as f32 + 0.5 - dab.x).hypot(dy) / dab.radius;
                 let cover = if d >= 1.0 {
                     0.0
                 } else if d <= hardness {
@@ -403,9 +429,14 @@ impl Mask {
                 } else {
                     (1.0 - d) / (1.0 - hardness)
                 };
-                let cell = &mut self.data[y * self.width + x];
                 let add = (f32::from(255 - *cell) * cover * dab.flow).round() as u8;
-                *cell = cell.saturating_add(add);
+                if add != 0 {
+                    if *cell == 0 {
+                        bounds[0] = bounds[0].min(x as u16);
+                        bounds[1] = bounds[1].max((x + 1) as u16);
+                    }
+                    *cell = cell.saturating_add(add);
+                }
             }
         }
     }
@@ -434,4 +465,28 @@ pub fn demo() -> String {
     let refused = Pack::load(EXAMPLE_PACK, &["mask.paint"]);
     lines.push(format!("host without pressure: {refused:?}"));
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod bounds {
+    use super::*;
+
+    #[test]
+    fn span_follows_actual_nonzero_coverage_even_at_clipped_edges() {
+        let pack = Pack::load(EXAMPLE_PACK, &KNOWN_CAPABILITIES).unwrap();
+        let points = [-2.0, 11.0, 31.9, 40.0].map(|x| vec![StrokePoint { x, y: 7.0, pressure: 0.45 }]);
+        let brush = &pack.brushes()[0];
+        let mask = brush.coverage(32, 32, &points, [0.0, 0.0]).unwrap();
+        let mut expected = Mask::new(32, 32).unwrap();
+        for stroke in &points {
+            brush.paint(&mut expected, stroke).unwrap();
+        }
+        assert_eq!(mask, expected);
+        for (y, row) in mask.data().chunks_exact(32).enumerate() {
+            let a = row.iter().position(|&v| v > 0);
+            let b = row.iter().rposition(|&v| v > 0);
+            assert_eq!(mask.painted_span(y), a.zip(b).map(|(a, b)| a..b + 1));
+        }
+        assert_eq!(mask.painted_span(32), None);
+    }
 }

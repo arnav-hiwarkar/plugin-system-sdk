@@ -80,7 +80,14 @@ impl Holdout {
         if pixels.len() != w * h {
             return Err(INVALID);
         }
-        Ok(Self(Mask { width: w, height: h, data: pixels }))
+        let rows = pixels
+            .chunks_exact(w)
+            .map(|row| match (row.iter().position(|&p| p != 0), row.iter().rposition(|&p| p != 0)) {
+                (Some(a), Some(b)) => [a as u16, (b + 1) as u16],
+                _ => [u16::MAX, 0],
+            })
+            .collect();
+        Ok(Self(Mask { width: w, height: h, data: pixels, rows }))
     }
 
     /// Sample light transmission at buffer pixel centers, including a layer offset and render scale.
