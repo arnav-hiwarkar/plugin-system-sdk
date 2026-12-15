@@ -84,6 +84,7 @@ fn shade(@builtin(global_invocation_id) id: vec3u) {
         let mut uniforms = [0; 16 * (MAX_NODES + 1)];
         uniforms[..4].copy_from_slice(&size[0].to_le_bytes());
         uniforms[4..8].copy_from_slice(&size[1].to_le_bytes());
+        uniforms[8..12].copy_from_slice(&(1.0f32 / width.min(height) as f32).to_le_bytes());
         for (index, &node) in self.nodes.iter().enumerate() {
             if info.live & (1 << index) == 0 {
                 continue;
@@ -98,7 +99,7 @@ fn shade(@builtin(global_invocation_id) id: vec3u) {
                 SecondReference => "over(original.rgb,other2)".into(),
                 SecondAlpha => "vec3f(other2.a)".into(),
                 RefAlpha => "vec3f(other.a)".into(),
-                Position => "vec3f((2.0*center-size)*vec2f(1.0,-1.0)/min(size.x,size.y),0.0)".into(),
+                Position => "vec3f((2.0*center-size)*vec2f(1.0,-1.0)*bitcast<f32>(params.dims.z),0.0)".into(),
                 Uv => "vec3f(center/size,0.0)".into(),
                 Constant(rgb) => {
                     for (c, n) in rgb.iter().enumerate() {

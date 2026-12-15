@@ -405,16 +405,12 @@ impl Pass {
                 }
             }
             if let Some(k) = &mut kernel {
-                if selected_only {
-                    k.portrait_with_layers(
-                        y,
-                        &mut row,
-                        craft_field::RasterRow { source, selection: mask, mean: low, brush },
-                        [reference, second_reference],
-                    )?;
-                } else {
-                    k.row(y, &mut row)?;
-                }
+                k.portrait_selected(
+                    y,
+                    &mut row,
+                    craft_field::RasterRow { source, selection: mask, mean: low, brush },
+                    [reference, second_reference],
+                )?;
             }
             let mut span = [u16::MAX, 0];
             for (x, (&[r, g, b, a], &m)) in input.iter().zip(coverage).enumerate() {

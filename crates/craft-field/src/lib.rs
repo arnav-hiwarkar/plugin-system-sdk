@@ -225,7 +225,7 @@ pub struct FrameSignals {
 #[derive(Clone, Copy)]
 enum Context<'a> {
     Plain,
-    Raster(RasterRow<'a>, [Option<&'a [[u8; 4]]>; 2]),
+    Raster(RasterRow<'a>, [Option<&'a [[u8; 4]]>; 2], bool),
     Measurements(&'a [FrameSignals]),
     Time(f32),
 }
@@ -442,9 +442,39 @@ impl Field {
         kernel.evaluate(0, input, extra, Context::Measurements(signals))
     }
 
+    /// Validate and charge the entire series but evaluate only the first output branch.
+    /// Useful when the artist declined separate permission for the other outputs.
+    pub fn prepare_primary(&self, width: usize) -> Result<Kernel<'_>, &'static str> {
+        let mut info = self.admitted(width, 1)?;
+        let Some(&Node::Outputs(root, _, _)) = self.nodes.last() else {
+            return Err("A series must end in outputs.");
+        };
+        if self.uses_time() || self.uses_meter() || self.uses_raster() || self.nodes.contains(&Node::Position) {
+            return Err("Use a non-spatial series.");
+        }
+        let nodes = &self.nodes[..=usize::from(root)];
+        info.live = 1u64 << root;
+        info.reads_source = false;
+        for (i, &node) in nodes.iter().enumerate().rev() {
+            if info.live & (1u64 << i) == 0 {
+                continue;
+            }
+            info.reads_source |= node == Node::Source;
+            let (args, n) = node.inputs();
+            for &a in &args[..n] {
+                info.live |= 1u64 << a;
+            }
+        }
+        self.prepared(width, 1, info, nodes)
+    }
+
     fn kernel(&self, width: usize, height: usize) -> Result<Kernel<'_>, &'static str> {
         let info = self.admitted(width, height)?;
-        let layout = layout::Layout::new(&self.nodes, info.live, 0);
+        self.prepared(width, height, info, &self.nodes)
+    }
+
+    fn prepared<'a>(&'a self, width: usize, height: usize, info: FieldInfo, nodes: &'a [Node]) -> Result<Kernel<'a>, &'static str> {
+        let layout = layout::Layout::new(nodes, info.live, 0);
         Ok(Kernel {
             needs_source: info.reads_source,
             needs_mean: info.reads_mean,
@@ -452,7 +482,7 @@ impl Field {
             reference: self.uses_reference(),
             second_reference: self.uses_second_reference(),
             active: layout.active,
-            nodes: &self.nodes,
+            nodes,
             width,
             height,
             scale: 1.0 / width.min(height) as f32,
@@ -548,6 +578,29 @@ impl Kernel<'_> {
         inputs: RasterRow<'_>,
         reference: [Option<&[[u8; 4]]>; 2],
     ) -> Result<(), &'static str> {
+        self.raster_row(y, pixels, inputs, reference, false)
+    }
+
+    /// Compute only spans with a visible destination. Ignore all uncovered outputs.
+    /// Full source, neighborhood and reference coordinates remain available for reads.
+    pub fn portrait_selected(
+        &mut self,
+        y: usize,
+        pixels: &mut [Vector],
+        inputs: RasterRow<'_>,
+        reference: [Option<&[[u8; 4]]>; 2],
+    ) -> Result<(), &'static str> {
+        self.raster_row(y, pixels, inputs, reference, true)
+    }
+
+    fn raster_row(
+        &mut self,
+        y: usize,
+        pixels: &mut [Vector],
+        inputs: RasterRow<'_>,
+        reference: [Option<&[[u8; 4]]>; 2],
+        visible_only: bool,
+    ) -> Result<(), &'static str> {
         if reference.map(|r| r.is_some()) != [self.reference, self.second_reference]
             || reference.iter().flatten().any(|p| p.len() != self.width * self.height)
         {
@@ -556,7 +609,7 @@ impl Kernel<'_> {
         if !inputs.valid(self.width, self.height, self.needs_mean) {
             return Err("Selection, mean and brush inputs must match the raster.");
         }
-        self.evaluate(y, pixels, None, Context::Raster(inputs, reference))
+        self.evaluate(y, pixels, None, Context::Raster(inputs, reference, visible_only))
     }
 
     fn evaluate(
@@ -573,6 +626,15 @@ impl Kernel<'_> {
         let fy = (self.height as f32 - (2 * y + 1) as f32) * self.scale;
         for (block, src) in pixels.chunks_mut(LANES).enumerate() {
             let left = block * LANES;
+            if let Context::Raster(raster, _, true) = context {
+                let start = y * self.width + left;
+                if !(0..src.len()).any(|i| {
+                    let m = raster.selection[start + i];
+                    m != 0 && raster.source[start + i][3] != 0 && raster.brush.is_none_or(|b| u16::from(b[left + i]) * u16::from(m) >= 128)
+                }) {
+                    continue;
+                }
+            }
             let mut active = self.active;
             self.active = layout.active & layout.varying;
             while active != 0 {
@@ -596,12 +658,12 @@ impl Kernel<'_> {
                 match node {
                     Outputs(..) => return Err("Outputs must be terminal."),
                     Original | Mean | Detail | Slope | Coverage => {
-                        let Context::Raster(raster, _) = context else { return Err("Missing Portrait raster.") };
+                        let Context::Raster(raster, _, _) = context else { return Err("Missing Portrait raster.") };
                         raster.read(node, y, left, self.width, out)?;
                     }
                     Reference | RefAlpha | SecondReference | SecondAlpha => {
                         let index = usize::from(matches!(node, SecondReference | SecondAlpha));
-                        let Context::Raster(raster, layers) = context else {
+                        let Context::Raster(raster, layers, _) = context else {
                             return Err("Missing Portrait raster.");
                         };
                         let Some(layer) = layers[index] else {
@@ -647,7 +709,7 @@ impl Kernel<'_> {
                         }
                     }
                     Offset(delta) => {
-                        let Context::Raster(raster, _) = context else { return Err("Missing Portrait raster.") };
+                        let Context::Raster(raster, _, _) = context else { return Err("Missing Portrait raster.") };
                         for (i, value) in out.iter_mut().enumerate() {
                             *value = raster.offset(self.width, self.height, left + i, y, read(delta, i));
                         }
@@ -737,7 +799,7 @@ impl Kernel<'_> {
                 }
                 if invariant {
                     let value = outputs[0][0];
-                    outputs[0][1..src.len()].fill(value);
+                    outputs[0][1..self.width.min(LANES)].fill(value);
                 }
             }
             let unit = |v: Vector| v.map(|x| x.clamp(0.0, 1.0));
@@ -755,5 +817,34 @@ impl Kernel<'_> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod sparse {
+    use super::*;
+    #[test]
+    fn partial_first_span_populates_all_lanes_for_the_next_row() {
+        let field = Field { version: 1, nodes: vec![Node::Constant([0.75; 3])] };
+        let mut kernel = field.prepare_portrait(65, 2).unwrap();
+        let source = [[255; 4]; 130];
+        let mut selection = [255; 130];
+        selection[..64].fill(0);
+        let input = RasterRow { source: &source, selection: &selection, brush: None, mean: &[] };
+        let mut row = [[0.0; 3]; 65];
+        kernel.portrait_selected(0, &mut row, input, [None, None]).unwrap();
+        assert_eq!(row[64], [0.75; 3]);
+        kernel.portrait_selected(1, &mut row, input, [None, None]).unwrap();
+        assert_eq!(row, [[0.75; 3]; 65]);
+    }
+    #[test]
+    fn primary_branch_retains_shared_inputs_and_drops_independent_outputs() {
+        let field =
+            Field { version: 4, nodes: vec![Node::Source, Node::Constant([0.5; 3]), Node::Mul(0, 1), Node::Sub(1, 2), Node::Outputs(2, 3, 0)] };
+        let mut kernel = field.prepare_primary(2).unwrap();
+        let mut row = [[1.0; 3], [0.25; 3]];
+        assert_eq!(kernel.layout.count, 3);
+        kernel.row(0, &mut row).unwrap();
+        assert_eq!(row, [[0.5; 3], [0.125; 3]]);
     }
 }

@@ -228,7 +228,11 @@ impl Tracks {
         if let Some(f) = field {
             f.admit(self.windows, 1)?;
         }
-        let mut weights = field.map(Weights::prepare).transpose()?;
+        let mut weights = match field {
+            Some(f) if !capture_volume && f.has_outputs() => Some(Weights { program: Rule::Camera(f.prepare_primary(10)?), automation: None }),
+            Some(f) => Some(Weights::prepare(f)?),
+            None => None,
+        };
         if capture_volume && let Some(Weights { program: Rule::WithVolume(_), automation }) = &mut weights {
             *automation = Some(Automation::new(self.windows));
         }
