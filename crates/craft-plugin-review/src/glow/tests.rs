@@ -10,15 +10,8 @@ fn member() -> Vec<u8> {
     reference().bytes()[38..205].to_vec()
 }
 
-fn wrap(data: &[u8]) -> Vec<u8> {
-    let (mut file, tail) = wrapper(data);
-    file.extend(data);
-    file.extend(tail);
-    file
-}
-
 fn refusal(data: &[u8]) -> String {
-    Package::read(&wrap(data), PIN).unwrap_err().to_string()
+    Package::read(&carrier::wrap(data), PIN).unwrap_err().to_string()
 }
 
 /// LD1 fixtures from START section 5, using the private test identity and revision.
@@ -164,7 +157,7 @@ fn simultaneous_failures_obey_core_precedence() {
     data[199 - 38] = 0;
     assert_eq!(refusal(&data), "Expected bright threshold 0.8.");
     data[162 - 38..166 - 38].copy_from_slice(&0.8f32.to_le_bytes());
-    assert_eq!(Package::read(&wrap(&data), PIN).unwrap().bytes(), reference().bytes());
+    assert_eq!(Package::read(&carrier::wrap(&data), PIN).unwrap().bytes(), reference().bytes());
 }
 
 #[test]

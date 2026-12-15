@@ -1,10 +1,14 @@
-//! The shared, session-local review of one private Glow import. No installer or runtime.
 #![forbid(unsafe_code)]
 
+mod carrier;
 pub mod glow;
+pub mod reference;
 
-use glow::{Package, ReceiptComparison, SCHEMA_ID};
+use craft_ext_core::glow::GlowValidationError;
+use glow::{Package, ReceiptComparison};
+use reference::Reference;
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 
 pub const SDK_PIN: &str = "963e59c9cb9e372cb74e9b81fb441e9a686d5294";
 
@@ -22,11 +26,16 @@ pub struct Status {
 
 #[derive(Debug)]
 struct Import {
-    package: Package,
+    package: ReviewedPackage,
     comparison: Option<ReceiptComparison>,
 }
 
-/// One per editor session. Holds its own bytes and never follows a source path.
+#[derive(Debug)]
+enum ReviewedPackage {
+    Glow(Package),
+    Reference { operation: Reference, digest: String },
+}
+
 #[derive(Debug, Default)]
 pub struct Review(Option<Import>);
 
@@ -34,7 +43,7 @@ impl Review {
     /// Every attempt retires the previous import and its comparison, even when the new file is invalid.
     pub fn import(&mut self, bytes: &[u8]) -> Result<Status, String> {
         self.clear();
-        let package = Package::read(bytes, SDK_PIN).map_err(|e| e.to_string())?;
+        let package = ReviewedPackage::read(bytes)?;
         let import = self.0.insert(Import { package, comparison: None });
         Ok(import.status())
     }
@@ -57,14 +66,57 @@ impl Review {
 
 impl Import {
     fn status(&self) -> Status {
-        Status {
-            id: self.package.id().into(),
-            version: self.package.version(),
-            digest: self.package.digest().into(),
-            schema: SCHEMA_ID,
-            finishes: self.package.finishes().to_vec(),
-            comparison: self.comparison,
-            enabled: false,
+        let (id, version, finishes) = match &self.package {
+            ReviewedPackage::Glow(package) => (package.id(), package.version(), package.finishes().to_vec()),
+            ReviewedPackage::Reference { operation, .. } => (operation.id(), reference::VERSION, Vec::new()),
+        };
+        let (digest, schema) = self.package.receipt_identity();
+        Status { id: id.into(), version, digest: digest.into(), schema, finishes, comparison: self.comparison, enabled: false }
+    }
+}
+
+impl ReviewedPackage {
+    fn read(bytes: &[u8]) -> Result<Self, String> {
+        let data = carrier::read(bytes, glow::MAX_DECLARATION).ok_or_else(|| GlowValidationError::Framing.to_string())?;
+        if data.starts_with(b"{") {
+            let operation = Reference::read_member(data).map_err(|e| e.to_string())?;
+            return Ok(Self::Reference { operation, digest: package_digest(bytes) });
+        }
+        Package::read_member(bytes, data, SDK_PIN).map(Self::Glow).map_err(|e| e.to_string())
+    }
+
+    fn receipt_identity(&self) -> (&str, &'static str) {
+        match self {
+            Self::Glow(package) => (package.digest(), glow::SCHEMA_ID),
+            Self::Reference { digest, .. } => (digest, reference::SCHEMA_ID),
         }
     }
+
+    fn compare_test_line(&self, line: &str) -> ReceiptComparison {
+        let (digest, schema) = self.receipt_identity();
+        compare_receipt(line, digest, schema)
+    }
+}
+
+fn package_digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn compare_receipt(line: &str, expected_digest: &str, expected_schema: &str) -> ReceiptComparison {
+    use ReceiptComparison::{Invalid, Match, Mismatch};
+
+    let pair = line.strip_suffix('\n').unwrap_or(line);
+    let Some((family, _)) = expected_schema.rsplit_once('.') else { return Invalid };
+    if pair.len() > 64 + 1 + family.len() + 1 + 10 {
+        return Invalid;
+    }
+    let Some((digest, schema)) = pair.split_once(' ') else { return Invalid };
+    if digest.len() != 64 || !digest.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return Invalid;
+    }
+    let Some(suffix) = schema.strip_prefix(family).and_then(|tail| tail.strip_prefix('.')) else { return Invalid };
+    if suffix.starts_with(['0', '+']) || suffix.parse::<u32>().is_err() {
+        return Invalid;
+    }
+    if digest == expected_digest && schema == expected_schema { Match } else { Mismatch }
 }
