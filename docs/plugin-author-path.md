@@ -418,7 +418,7 @@ collisions, emission masks or pressure simulation.
 
 ## API 1.17
 
-The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. API 1.12 adds an optional embedded 3D table to Grade. API 1.13 adds vector fields v3. API 1.14 adds separate path, tint and shape outputs. API 1.15 extends Pulse with native color tracks. API 1.16 adds selected raster inputs to Portrait. API 1.17 adds named variations. `version` is the author's release triple.
+The schema defines the carrier member. API 1.4 adds portable Grade settings and the RGB table adapter. API 1.5 adds Mend with a required mask painter. API 1.6 adds Formation. API 1.7 adds Pulse. API 1.8 adds Drift. API 1.9 adds vector fields v2. API 1.10 allows a brush pack on Beacon. API 1.11 adds named color pickers. API 1.12 adds an optional embedded 3D table to Grade. API 1.13 adds vector fields v3. API 1.14 adds separate path, tint and shape outputs. API 1.15 extends Pulse with native color tracks. API 1.16 adds selected raster inputs to Portrait. API 1.17 adds named variations. API 1.18 adds selected offset samples. API 1.19 adds Pulse frame measurements. `version` is the author's release triple.
 `api` is the required [major, minor] of the kit. The major must match and the requested
 minor must be supported. API 1.0 supports settings. 1.1 adds Portrait fields and brush
 packs. 1.2 adds motion and audio fields plus Sin and Div. 1.3 adds up to eight sliders.
@@ -528,6 +528,24 @@ Use Pulse at API 1.15 with a version 4 field. The final assignment is `result = 
 [Daybreak](../examples/recipes/Daybreak.json) uses the third component of Source, clip time, to warm a scene and restore its saturation. The transition spans the entire selected clip, even across detected cuts. [Footlights](../examples/recipes/Footlights.json) instead reads the first component, measured brightness. It protects bright areas and gives dark frames more shadow detail. Rapid changes can move these tracks abruptly. Inspect them in FilmCraft before applying.
 
 Select **Add appearance** on an existing Pulse program for neutral balance and tone, or use **Copy appearance** to transfer the six channels from another Pulse program. The destination retains its exposure weights and gate. Keep the total within eight controls. The kit reads the same brightness and time inputs as exposure-only Pulse and keeps no extra pictures.
+
+### React to a shot
+
+Choose Pulse at API 1.19. Use one or more of the following assignment lines in a named program. The kit emits field v7 and requires the FilmClipV2 adapter with `frame_signals`. The last assignment can return just exposure weights or all seven [grading channels](#animate-color-on-a-clip). The meaning of `source` stays the same across cuts.
+
+| Assignment | x | y | z |
+|---|---|---|---|
+| `average = meter` | Mean red | Mean green | Mean blue |
+| `survey = tones` | Share of dark cells | Share of bright cells | Luminance range in stops divided by 12 |
+| `scene = shot` | Time within this shot, 0 to 1 | First frame flag | Last frame flag |
+
+The meter averages linear Rec.709 channels clipped to [0, 1] and weighted by opacity. The tonal survey divides the scaled frame into 8 × 6 cells. It counts occupied cells with mean luminance at or below 0.08 and at or above 0.80. Range uses the darkest and lightest occupied cells, with luminance floored at 1/4096. Pixels below 5% opacity contribute nothing. A one-frame shot returns [0.5, 1, 1]. A shot starts at the clip start or a boundary found with this recipe's cut threshold.
+
+- [Cast](../examples/recipes/Cast.json) warms blue-heavy frames and offsets a green bias. Lower **Balance** on intentionally tinted scenes.
+- [Rangefinder](../examples/recipes/Rangefinder.json) lifts shadows, rolls off highlights and reduces contrast when the measured range exceeds six stops.
+- [Refrain](../examples/recipes/Refrain.json) restarts its color transition after each cut. Setting both exposure weights to zero at shot edges keeps the measured exposure there while allowing the color transition.
+
+Hover a graph to read the measurements behind a frame. For a Rust adapter, call `Reading::measure_signals` on each scaled premultiplied linear picture after consent. Pass the readings to `Pulse::correct`. Inspect `Curve::signals(frame)` for the normalized inputs. Programs without these nodes can keep using `Reading::measure`. The lower-level `Field::metered` takes a matching slice of `FrameSignals` and an optional appearance buffer. Neither interface gives the recipe access to a decoder or media path.
 
 ### Use the selected image in a Portrait program
 

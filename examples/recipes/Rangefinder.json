@@ -1,0 +1,59 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.rangefinder",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    19
+  ],
+  "settings": {
+    "Pulse": {
+      "radius": 4,
+      "max_stops": 0.8,
+      "cut": 0.55,
+      "strength": 1
+    }
+  },
+  "program": [
+    "survey = tones",
+    "dark = x survey",
+    "bright = y survey",
+    "span = z survey",
+    "neutral = value 0.5",
+    "lift = slider 0.28 0 0.5 Shadow lift",
+    "roll = slider 0.32 0 0.5 Highlight rolloff",
+    "shape = slider 0.16 0 0.5 Range response",
+    "low = mul dark lift",
+    "shadows = add neutral low",
+    "high = mul bright roll",
+    "highlights = sub neutral high",
+    "room = sub neutral span",
+    "delta = mul room shape",
+    "contrast = add neutral delta",
+    "tone = join contrast highlights shadows",
+    "weights = value 1",
+    "result = outputs weights neutral tone"
+  ],
+  "variations": [
+    {
+      "name": "Open shade",
+      "sliders": {
+        "Shadow lift": 0.4,
+        "Highlight rolloff": 0.12,
+        "Range response": 0.08
+      }
+    },
+    {
+      "name": "Backlit",
+      "sliders": {
+        "Shadow lift": 0.25,
+        "Highlight rolloff": 0.48,
+        "Range response": 0.36
+      }
+    }
+  ]
+}

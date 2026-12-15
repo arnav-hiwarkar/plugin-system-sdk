@@ -1,0 +1,54 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.cast",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    19
+  ],
+  "settings": {
+    "Pulse": {
+      "radius": 4,
+      "max_stops": 0.8,
+      "cut": 0.55,
+      "strength": 1
+    }
+  },
+  "program": [
+    "average = meter",
+    "red = x average",
+    "green = y average",
+    "blue = z average",
+    "neutral = value 0.5",
+    "gain = slider 0.6 0 2 Balance",
+    "swing = sub blue red",
+    "shift = mul swing gain",
+    "warmth = add neutral shift",
+    "pair = add red blue",
+    "base = mul pair neutral",
+    "bias = sub green base",
+    "correction = mul bias gain",
+    "tint = add neutral correction",
+    "balance = join warmth tint neutral",
+    "weights = value 1",
+    "result = outputs weights balance neutral"
+  ],
+  "variations": [
+    {
+      "name": "Soft",
+      "sliders": {
+        "Balance": 0.25
+      }
+    },
+    {
+      "name": "Strong",
+      "sliders": {
+        "Balance": 1.2
+      }
+    }
+  ]
+}

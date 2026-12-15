@@ -39,6 +39,8 @@ To vary every cube, try **Reuse program… → Copy appearance → Formation · 
 
 ## Animate a clip grade
 
+Try **Pulse → Cast** and hover the exposure graph. The warm and cool shots show how mean RGB controls the proposed white balance. Open **Rangefinder** to work with dark and bright regions or **Refrain** to animate from the beginning of each shot. The **meter**, **tones** and **shot** blocks are available in Pulse only. [Measurement units](../docs/plugin-author-path.md#react-to-a-shot).
+
 Open **Pulse → Daybreak**. Move **Start** and **Finish** and hover the Temperature and Saturation tracks to read native values at each frame. **Footlights** reacts to brightness changes in the two sample shots. In **Edit blocks**, choose the last row to follow the weights, color and tone inputs. **Lantern → Edit blocks → Add appearance** keeps the original shadow gate. Change a neutral value into a vector to control its channels independently. Check the result in FilmCraft on the actual clip. [Pulse channel mapping](../docs/plugin-author-path.md#animate-color-on-a-clip).
 
 ## Use image detail and lighting
