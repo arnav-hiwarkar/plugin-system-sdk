@@ -66,11 +66,10 @@ fn peak(
     let (ax, ay) = anchor;
     let mut best = None;
     for y in ay.saturating_sub(search)..=ay.saturating_add(search).min(frame.len() / width - 1) {
-        for x in ax.saturating_sub(search)..=ax.saturating_add(search).min(width - 1) {
-            let distance = x.abs_diff(ax).pow(2) + y.abs_diff(ay).pow(2);
-            if distance > search * search {
-                continue;
-            }
+        let row2 = y.abs_diff(ay).pow(2);
+        let half = (search * search - row2).isqrt();
+        for x in ax.saturating_sub(half)..=ax.saturating_add(half).min(width - 1) {
+            let distance = x.abs_diff(ax).pow(2) + row2;
             let [r, g, b, a] = decode(frame[y * width + x]);
             if a <= 0.0 || a > 1.0 {
                 continue;
@@ -154,10 +153,16 @@ impl Flare {
         let reach = (self.radius * if self.streak > 0.0 { 3.0 } else { 1.0 }).ceil() as usize;
         let (sin, cos) = self.angle_radians.sin_cos();
         let inv = 1.0 / self.radius;
-        let left = cx.saturating_sub(reach);
-        let right = cx.saturating_add(reach).min(width - 1);
+        let cutoff = if self.streak > 0.0 { 9.0 } else { 1.0 };
         for y in cy.saturating_sub(reach)..=cy.saturating_add(reach).min(frame.len() / width - 1) {
             let dy = (y as f32 - cy as f32) * inv;
+            let remaining = cutoff - dy * dy;
+            if remaining <= 0.0 {
+                continue;
+            }
+            let half = if width <= 1 << 23 { reach.min((remaining.sqrt() * self.radius).ceil() as usize + 1) } else { reach };
+            let left = cx.saturating_sub(half);
+            let right = cx.saturating_add(half).min(width - 1);
             let start = y * width + left;
             for (offset, p) in frame[start..=y * width + right].iter_mut().enumerate() {
                 if p[3] <= 0.0 || p[3] > 1.0 || !p[3].is_finite() {

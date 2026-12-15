@@ -82,8 +82,19 @@ impl Grade {
 
     /// Sample straight RGB8 by trilinear interpolation, leaving opacity to the host.
     pub fn rgb8(&self, pixel: [u8; 3]) -> [u8; 3] {
-        let coord = pixel.map(|v| f32::from(v) * (LAST / 255.0));
-        sample(EDGE, coord, |i| self.table[i]).map(|v| (v * 255.0).round() as u8)
+        const AXIS: [(usize, f32); 256] = {
+            let mut axis = [(0, 0.0); 256];
+            let mut i = 0;
+            while i < axis.len() {
+                let coord = i as f32 * (LAST / 255.0);
+                let base = if coord as usize >= EDGE - 1 { EDGE - 2 } else { coord as usize };
+                axis[i] = (base, coord - base as f32);
+                i += 1;
+            }
+            axis
+        };
+        let [(r, x), (g, y), (b, z)] = pixel.map(|v| AXIS[usize::from(v)]);
+        interpolate(EDGE, r + g * EDGE + b * PLANE, [x, y, z], |i| self.table[i]).map(|v| (v * 255.0).round() as u8)
     }
 }
 
@@ -92,6 +103,11 @@ fn sample(edge: usize, coord: [f32; 3], at: impl Fn(usize) -> [f32; 3]) -> [f32;
     let base = coord.map(|v| (v as usize).min(edge - 2));
     let [x, y, z] = std::array::from_fn(|i| coord[i] - base[i] as f32);
     let i = base[0] + base[1] * edge + base[2] * stride;
+    interpolate(edge, i, [x, y, z], at)
+}
+
+fn interpolate(edge: usize, i: usize, [x, y, z]: [f32; 3], at: impl Fn(usize) -> [f32; 3]) -> [f32; 3] {
+    let stride = edge * edge;
     let lerp = |a: [f32; 3], b: [f32; 3], t: f32| std::array::from_fn(|c| a[c] + t * (b[c] - a[c]));
     let line = |j: usize| lerp(at(j), at(j + 1), x);
     let plane = |j: usize| lerp(line(j), line(j + edge), y);
