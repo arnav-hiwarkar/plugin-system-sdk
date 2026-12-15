@@ -1,0 +1,35 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.cove",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    11
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 0.85
+    }
+  },
+  "program": [
+    "input = source",
+    "weights = vector 0.2126 0.7152 0.0722",
+    "luma = dot input weights",
+    "point0 = color 0.01 0.03 0.13 Shadows",
+    "point1 = color 0.04 0.42 0.46 Low mids",
+    "point2 = color 0.82 0.71 0.51 High mids",
+    "point3 = color 1 0.95 0.81 Highlights",
+    "mix3_0 = mix point0 point1 luma",
+    "mix3_1 = mix point1 point2 luma",
+    "mix3_2 = mix point2 point3 luma",
+    "mix2_0 = mix mix3_0 mix3_1 luma",
+    "mix2_1 = mix mix3_1 mix3_2 luma",
+    "mix1_0 = mix mix2_0 mix2_1 luma"
+  ]
+}

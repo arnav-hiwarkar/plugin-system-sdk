@@ -1,7 +1,7 @@
 use craft_ext::{bounded, publish, sync_dir};
 use craft_plugin_review::glow::{MAX_PACKAGE_BYTES, Package, SCHEMA_ID};
 use craft_plugin_review::{
-    Draft, Review, SDK_PIN as SDK, Template,
+    Cubic, Draft, Review, SDK_PIN as SDK, Template,
     recipe::{MAX_PACK_BYTES, PackFile, Recipe},
     reference::Reference,
 };
@@ -17,7 +17,7 @@ mod project;
 mod recipe;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | brushes <recipe.json> [--attach <pack.json>] | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext templates | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse> --id <owned-id> [--controls|--curve] | fork <package> --id <new-id> | pack <recipe.json> [--revision] | brushes <recipe.json> [--attach <pack.json>] | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse> | inspect <artifact>";
 
 fn main() -> ExitCode {
     match run() {
@@ -52,6 +52,13 @@ fn run() -> Result<()> {
             let bytes = bounded(Path::new(path), MAX_PACKAGE_BYTES)?;
             let copy = Recipe::fork(&bytes, id)?;
             write_recipe(id, &serde_json::to_vec_pretty(&copy)?)
+        }
+        ["new", name, "--id", id, "--curve"] => {
+            let entry = operation(name)?;
+            let base = Recipe::new(id, [1, 0, 0], entry.defaults())?;
+            let curve = Cubic::starter(entry).ok_or("Choose beacon, formation, drift, grade, portrait or mend for a cubic.")?;
+            let draft = curve.apply(&base.into())?;
+            write_recipe(id, &draft.source()?)
         }
         ["new", name, "--id", id, "--controls"] => {
             let entry = operation(name)?;

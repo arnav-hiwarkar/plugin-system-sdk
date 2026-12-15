@@ -19,6 +19,12 @@ Use **Templates…** to start with a shipped example. Choose **Grade → Copper*
 
 **Insert before** creates an input without breaking existing connections. **Earlier** and **Later** move independent blocks. Reconnect consumers before deleting an input. A fork gets generated names for its numbered nodes. Use **Edit JSON** for vector-axis sliders. The block editor supports scalar sliders and RGB pickers. Choose **Templates… → Grade → Tritone** to edit the three colors. In another program, switch a vector block to **color**, give it a label and keep the program to expose the picker.
 
+## Draw a curve
+
+Open **Templates… → Formation → Bridge**. Choose **Draw curve** and drag either endpoint or handle. Adjust **Depth** for the selected point and use **Orbit view** to inspect the path. In Beacon the third channel is brightness. In Drift, choose the time, size or intensity graph and drag a handle vertically. The motion sample marker follows the preview position.
+
+For a palette, try **Grade → Cove**. Change each stop with its color picker or edit one channel over the input brightness range. The strip shows the palette before the strength mix. Use **Reverse**, **Straighten** or **Reset curve** as needed. **Continue in blocks** opens the generated operations. **Keep program** adopts the entire edit and replaces the previous program. **Cancel** restores the original. Curve editing never grants an editor access to a target.
+
 ## Create a variation
 
 1. Choose **Grade** and **With controls**, then **New**. Change the example ID

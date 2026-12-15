@@ -3,6 +3,7 @@ use eframe::egui;
 mod app;
 mod blocks;
 mod brushes;
+mod curve;
 mod document;
 mod sample;
 mod widgets;

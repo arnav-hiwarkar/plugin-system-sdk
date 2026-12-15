@@ -6,6 +6,7 @@ mod author;
 pub use author::{
     Draft,
     blocks::{Block, Op},
+    curve::Cubic,
     templates::Template,
 };
 mod carrier;

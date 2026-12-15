@@ -1,0 +1,48 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.bridge",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    11
+  ],
+  "settings": {
+    "Formation": {
+      "shape": "Cube",
+      "count": 15,
+      "size": 0.066,
+      "spread": 0.74,
+      "depth": 0.6,
+      "twist": 75,
+      "start": [
+        0.12,
+        0.8,
+        0.85
+      ],
+      "end": [
+        0.96,
+        0.32,
+        0.08
+      ],
+      "metallic": 0.45,
+      "roughness": 0.36
+    }
+  },
+  "program": [
+    "input = source",
+    "point0 = vector 0.07 0.86 0.2",
+    "point1 = vector 0.27 0.02 0.26",
+    "point2 = vector 0.75 0.04 0.8",
+    "point3 = vector 0.95 0.78 0.9",
+    "mix3_0 = mix point0 point1 input",
+    "mix3_1 = mix point1 point2 input",
+    "mix3_2 = mix point2 point3 input",
+    "mix2_0 = mix mix3_0 mix3_1 input",
+    "mix2_1 = mix mix3_1 mix3_2 input",
+    "mix1_0 = mix mix2_0 mix2_1 input"
+  ]
+}

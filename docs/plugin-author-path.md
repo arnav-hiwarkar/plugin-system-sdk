@@ -35,6 +35,12 @@ Use `craft-ext guide` to read this page from the terminal.
 | `beacon` | [Pendulum](../examples/recipes/Pendulum.json) | Swings and swing size drive the animated path |
 | `dialogue` | [Crosstalk](../examples/recipes/Crosstalk.json) | Minimum RMS gap and starting microphone weight affect cut suggestions. Adjust before Enable |
 
+### Draw a path or palette
+
+Use **Draw curve** in Studio or `craft-ext new formation --id studio.example.arch --curve` in the CLI. The SDK offers `Cubic { points: [[f32; 3]; 4] }`. Use `curve.apply(&draft)?` for a new draft, `curve.blocks(operation)?` for editable instructions and `curve.sample(t)` for a point. Supply finite unit coordinates. The four control points define a cubic Bézier. Six ordinary Mix instructions evaluate the curve. `Cubic::from_blocks` recognizes that structure when reopening a source or a package fork.
+
+[Bridge](../examples/recipes/Bridge.json) places cubes along an xyz curve. Beacon uses the same shape as a light trajectory with brightness in the third channel. Drift independently remaps simulation time, particle size and intensity. [Cove](../examples/recipes/Cove.json) uses brightness to sample a palette with four color controls. Choose Grade, Portrait or Mend for that palette mode. Applying a curve replaces the program and its controls while retaining brushes and native settings. Keep the source for the original version.
+
 ### Build a program from blocks
 
 With the `recipes` feature, import `Block`, `Draft` and `Op` from `craft_plugin::author`. Use `draft.blocks()?` to edit a source or a fork. An empty list means the operation uses its built-in behavior. Each input index addresses an earlier block, starting at zero. The last block produces the result. This example creates a variable monochrome grade from a Grade draft.

@@ -12,6 +12,7 @@ pub struct Workspace {
     pub original: Draft,
     pub source: Vec<u8>,
     blocks: Vec<Block>,
+    pad: Option<crate::curve::Pad>,
     selected: usize,
     dirty: bool,
     error: Option<String>,
@@ -20,7 +21,21 @@ pub struct Workspace {
 impl Workspace {
     pub fn open(draft: &Draft) -> Result<Self, String> {
         let blocks = draft.blocks()?;
-        Ok(Self { original: draft.clone(), source: draft.source()?, selected: blocks.len().saturating_sub(1), blocks, dirty: false, error: None })
+        Ok(Self {
+            original: draft.clone(),
+            source: draft.source()?,
+            pad: None,
+            selected: blocks.len().saturating_sub(1),
+            blocks,
+            dirty: false,
+            error: None,
+        })
+    }
+
+    pub fn curve(draft: &Draft) -> Result<Self, String> {
+        let mut workspace = Self::open(draft)?;
+        workspace.pad = Some(crate::curve::Pad::open(draft.settings.operation(), &workspace.blocks)?);
+        Ok(workspace)
     }
 
     fn unique_name(&self) -> String {
@@ -146,7 +161,7 @@ impl Workspace {
         changed
     }
 
-    pub fn show(&mut self, ui: &mut Ui) -> Action {
+    fn edit_list(&mut self, ui: &mut Ui) -> bool {
         ui.heading("Program blocks");
         ui.weak("Keep program saves one undoable draft edit. Cancel restores the previous program.");
         self.list(ui);
@@ -157,6 +172,32 @@ impl Workspace {
             ui.separator();
             changed |= ui.push_id(("block", self.selected), |ui| properties(ui, prior, &mut tail[0], position)).inner;
         }
+        changed
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, time: f32) -> Action {
+        let changed = if let Some(pad) = &mut self.pad {
+            let changed = pad.show(ui, time);
+            let to_blocks = ui.button("Continue in blocks").clicked();
+            if changed {
+                match pad.curve.blocks(self.original.settings.operation()) {
+                    Ok(blocks) => {
+                        self.selected = blocks.len().saturating_sub(1);
+                        self.blocks = blocks;
+                    }
+                    Err(e) => {
+                        self.error = Some(e);
+                        return Action::Stay;
+                    }
+                }
+            }
+            if to_blocks {
+                self.pad = None;
+            }
+            changed
+        } else {
+            self.edit_list(ui)
+        };
         if changed {
             self.dirty = true;
             match self.original.with_blocks(&self.blocks) {

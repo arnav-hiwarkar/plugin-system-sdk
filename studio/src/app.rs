@@ -271,7 +271,7 @@ impl Studio {
     fn properties(&mut self, ui: &mut Ui) -> bool {
         if let Some(workspace) = self.blocks.as_mut() {
             use crate::blocks::Action;
-            match workspace.show(ui) {
+            match workspace.show(ui, self.view.time as f32 / 64.0) {
                 Action::Stay => {}
                 Action::Preview(draft) => {
                     self.draft = draft;
@@ -344,6 +344,17 @@ impl Studio {
         }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
+            if craft_plugin_review::Cubic::starter(self.draft.settings.operation()).is_some()
+                && ui.button("Draw curve").on_hover_text("Preview a cubic path or palette. Keep it to replace the program.").clicked()
+            {
+                match crate::blocks::Workspace::curve(&self.draft) {
+                    Ok(workspace) => {
+                        self.notice = None;
+                        self.blocks = Some(workspace);
+                    }
+                    Err(e) => self.notice = Some(Err(e)),
+                }
+            }
             if ui.button("Edit blocks").clicked() {
                 match crate::blocks::Workspace::open(&self.draft) {
                     Ok(workspace) => {

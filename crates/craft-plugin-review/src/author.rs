@@ -2,6 +2,7 @@
 //! Editors never link this module or parse source text.
 
 pub mod blocks;
+pub mod curve;
 pub mod templates;
 use crate::reference::Reference;
 use crate::{
