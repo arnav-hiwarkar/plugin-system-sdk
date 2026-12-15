@@ -278,6 +278,22 @@ fn check(stop: &impl Fn() -> bool) -> Result<(), &'static str> {
 }
 
 impl Stack {
+    /// Effective controls at scale 1, after evaluating the complete field.
+    pub fn passes(&self) -> &[Pass] {
+        &self.plan.passes
+    }
+
+    /// Isolate a private preview of the first n already bound passes. Keep
+    /// global contrast, saturation and Strength. Never reindex the field.
+    pub fn preview_through(mut self, count: usize) -> Result<Self, &'static str> {
+        self.validate()?;
+        if !(1..=self.plan.passes.len()).contains(&count) {
+            return Err("Choose a pass in the current optical stack.");
+        }
+        self.plan.passes.truncate(count);
+        Ok(self)
+    }
+
     pub fn with_strength(mut self, strength: f32) -> Result<Self, &'static str> {
         self.strength = strength;
         self.validate()?;

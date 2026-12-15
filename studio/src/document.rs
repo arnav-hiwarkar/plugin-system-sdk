@@ -4,6 +4,7 @@ use rfd::FileDialog;
 use std::path::Path;
 
 pub struct Artifact {
+    pub passes: Vec<craft_plugin_review::recipe::optics::Pass>,
     pub status: Status,
     pub destinations: Vec<craft_plugin_review::Destination>,
     pub controls: Vec<Control>,
@@ -35,6 +36,7 @@ impl Artifact {
             Vec::new()
         };
         Ok(Self {
+            passes: crate::passes::bound(&recipe)?,
             source,
             package,
             status,

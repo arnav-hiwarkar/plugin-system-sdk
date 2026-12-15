@@ -93,7 +93,7 @@ impl Graph {
         }
         let v = self.values[frame];
         let delta = self.curve.stops[frame];
-        ui.label(format!("Frame {} · {v:+.3} EV → {:+.3} EV · change {delta:+.3}", frame + 1, v + delta));
+        ui.label(format!("Frame {} · {v:+.3} EV to {:+.3} EV · change {delta:+.3}", frame + 1, v + delta));
         if let Some(meter) = self.curve.meter_summary(frame) {
             ui.label(meter);
         }

@@ -166,7 +166,7 @@ impl Workspace {
             match &self.compact {
                 Some(Ok(next)) if next.len() < self.blocks.len() => {
                     ui.weak("Remove unused blocks and link repeated expressions, including identical constants. Live sliders and colors stay independent.");
-                    accept = ui.button(format!("Preview compact program · {} → {} blocks", self.blocks.len(), next.len())).clicked();
+                    accept = ui.button(format!("Preview compact program · {} to {} blocks", self.blocks.len(), next.len())).clicked();
                 }
                 Some(Err(e)) => {
                     ui.colored_label(ui.visuals().error_fg_color, e.as_str());
@@ -227,7 +227,7 @@ impl Workspace {
                     row.push_str(&self.blocks[usize::from(r)].name);
                 }
                 if index == output {
-                    row.push_str(if self.solo { "  → sample" } else { "  → output" });
+                    row.push_str(if self.solo { "  > sample" } else { "  > output" });
                 } else if active & (1u64 << index) == 0 {
                     row.push_str(if self.solo { "  · outside branch" } else { "  · unused" });
                 }

@@ -134,6 +134,9 @@ impl Studio {
 
     fn refresh(&mut self, ctx: &egui::Context) {
         self.artifact = Artifact::prepare(&self.draft);
+        if self.view.through.is_some_and(|n| self.artifact.as_ref().map_or(true, |art| n >= art.passes.len())) {
+            self.view.through = None;
+        }
         self.notice = None;
         self.queue(ctx);
     }
@@ -216,7 +219,7 @@ impl Studio {
             match artifact.save_pair(editor) {
                 Ok(Some(message)) => {
                     self.saved_source = Some(artifact.source.clone());
-                    self.notice = Some(Ok(message));
+                    self.notice = Some(Ok(message.replace(" → ", " / ")));
                 }
                 Ok(None) => {}
                 Err(e) => self.notice = Some(Err(e)),
@@ -325,7 +328,11 @@ impl Studio {
             if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo edit")).clicked() {
                 self.restore(ui.ctx(), true);
             }
-            self.export_pair(ui);
+            if self.view.through.is_some() {
+                ui.add_enabled(false, egui::Button::new("Save for editor…")).on_disabled_hover_text("Select Full stack to export.");
+            } else {
+                self.export_pair(ui);
+            }
             if ui.add_enabled(self.artifact.is_ok(), egui::Button::new("Save source…")).clicked() {
                 self.save(true);
             }
@@ -334,7 +341,7 @@ impl Studio {
             {
                 ui.colored_label(ui.visuals().warn_fg_color, "No compatible editor. See Review for details.");
             }
-            if ui.add_enabled(self.artifact.is_ok(), egui::Button::new("Export .craftplugin…")).clicked() {
+            if ui.add_enabled(self.artifact.is_ok() && self.view.through.is_none(), egui::Button::new("Export .craftplugin…")).clicked() {
                 self.save(false);
             }
         });
@@ -614,6 +621,10 @@ impl Studio {
             &artifact.brushes,
             self.draft.simulation.is_some() || artifact.inputs.is_some_and(|info| info.reads_time),
         );
+        if crate::passes::inspect(ui, &artifact.passes, &mut self.view.through) {
+            self.queue(ui.ctx());
+            return;
+        }
         if artifact.volume {
             changed |= widgets::volume_settings(ui, &mut self.view);
         }
@@ -697,7 +708,7 @@ impl Studio {
             for target in &artifact.destinations {
                 match &target.compatible {
                     Ok(()) => {
-                        ui.label(format!("{} · {}", target.editor, target.menu));
+                        ui.label(format!("{} · {}", target.editor, target.menu.replace(" → ", " / ")));
                         ui.weak(target.selection);
                     }
                     Err(e) => {
@@ -707,8 +718,8 @@ impl Studio {
             }
             ui.small(format!("SHA-256  {}", artifact.status.digest));
         }
-        if self.draft.optics.is_some() {
-            ui.weak(crate::passes::GUIDE);
+        if self.editing() && self.draft.optics.is_some() {
+            ui.label(crate::passes::GUIDE);
         } else if self.editing() {
             ui.separator();
             widgets::guide(ui, operation);

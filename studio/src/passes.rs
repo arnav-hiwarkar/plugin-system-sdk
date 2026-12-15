@@ -9,6 +9,66 @@ use eframe::egui::{self, Ui};
 
 pub const GUIDE: &str = "Source is pass order from 0 to 1 (0 for a single pass). RGB multiplies gain, threshold and radius or softness. CRT uses scan, grille and split. Line screens use depth, phase and gain. Kernels use amount, gain and bias. Removing the final pass restores ordinary RGB grading.";
 
+/// Bind all controls before selecting a stage. Shortening a recipe before
+/// binding would move the remaining field samples to different positions.
+pub fn bound(draft: &craft_plugin_review::recipe::Recipe) -> Result<Vec<Pass>, String> {
+    let (Some(plan), Settings::Grade { contrast, saturation, strength }) = (&draft.optics, &draft.settings) else {
+        return Ok(Vec::new());
+    };
+    Ok(plan.bind(draft.field.as_ref(), *contrast, *saturation, *strength)?.passes().to_vec())
+}
+
+fn name(pass: &Pass) -> &'static str {
+    match pass {
+        Pass::Diffusion { .. } => "Diffusion",
+        Pass::SoftGlow { .. } => "Soft glow",
+        Pass::Bloom { .. } => "Bloom",
+        Pass::Outline { .. } => "Outline",
+        Pass::Raster { .. } => "Line screen",
+        Pass::Crt { .. } => "CRT",
+        Pass::Kernel { .. } => "Custom kernel",
+    }
+}
+
+fn summary(pass: Pass) -> String {
+    match pass {
+        Pass::Diffusion { radius, threshold, gain, .. }
+        | Pass::SoftGlow { radius, threshold, gain, .. }
+        | Pass::Bloom { radius, threshold, gain, .. } => format!("radius {radius} px · threshold {threshold:.3} · gain {gain:.3}"),
+        Pass::Outline { threshold, softness, gain, .. } => format!("threshold {threshold:.3} · softness {softness:.3} · gain {gain:.3}"),
+        Pass::Raster { lines, depth, phase, gain } => format!("{lines} lines · depth {depth:.3} · phase {phase:.3} · gain {gain:.3}"),
+        Pass::Crt { pitch, scan, grille, split } => format!("pitch {pitch} px · scan {scan:.3} · grille {grille:.3} · split {split} px"),
+        Pass::Kernel { amount, gain, bias, .. } => format!("amount {amount:.3} · gain {gain:.3} · bias {bias:.3}"),
+    }
+}
+
+/// Change the sample only. Never rewrite the draft or its numbered pass list.
+pub fn inspect(ui: &mut Ui, passes: &[Pass], through: &mut Option<usize>) -> bool {
+    if passes.is_empty() {
+        return false;
+    }
+    let before = *through;
+    if passes.len() > 1 {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Preview through");
+            for (i, pass) in passes[..passes.len() - 1].iter().enumerate() {
+                ui.selectable_value(through, Some(i + 1), format!("{} · {}", i + 1, name(pass)));
+            }
+            ui.selectable_value(through, None, "Full stack");
+        });
+    }
+    if through.is_some() {
+        ui.strong("Partial preview at the current Strength. Select Full stack to export.");
+    }
+    egui::CollapsingHeader::new("Effective values at full resolution").default_open(true).show(ui, |ui| {
+        for (i, pass) in passes.iter().enumerate() {
+            ui.label(format!("{} · {} · {}", i + 1, name(pass), summary(*pass)));
+        }
+        ui.weak("Values include your program and current controls. A scaled preview can use a smaller radius.");
+    });
+    *through != before
+}
+
 pub fn edit(ui: &mut Ui, draft: &mut Draft, timed: bool) -> bool {
     let changed = match &draft.settings {
         Settings::Grade { .. } if draft.lut.is_none() => optics(ui, &mut draft.optics),
@@ -27,20 +87,14 @@ fn optics(ui: &mut Ui, plan: &mut Option<Optics>) -> bool {
     let count = plan.as_ref().map_or(0, |p| p.passes.len());
     ui.separator();
     ui.strong(format!("Optical passes · {count}/4"));
-    ui.weak(GUIDE);
+    ui.collapsing("How the program scales these values", |ui| {
+        ui.label(GUIDE);
+    });
     let mut action = None;
     if let Some(stack) = plan {
         for (i, pass) in stack.passes.iter_mut().enumerate() {
             ui.push_id(("optics", i), |ui| {
-                let name = match pass {
-                    Pass::Diffusion { .. } => "Diffusion",
-                    Pass::SoftGlow { .. } => "Soft glow",
-                    Pass::Bloom { .. } => "Bloom",
-                    Pass::Outline { .. } => "Outline",
-                    Pass::Raster { .. } => "Line screen",
-                    Pass::Crt { .. } => "CRT",
-                    Pass::Kernel { .. } => "Custom kernel",
-                };
+                let name = name(pass);
                 ui.horizontal_wrapped(|ui| {
                     ui.strong(format!("{} · {name}", i + 1));
                     if i > 0 && ui.small_button("Earlier").clicked() {

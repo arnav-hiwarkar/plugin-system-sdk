@@ -23,6 +23,7 @@ pub enum Output {
 #[derive(Clone, Copy)]
 pub struct View {
     pub held: usize,
+    pub through: Option<usize>,
     pub orbit: f32,
     pub time: usize,
     pub brush: usize,
@@ -39,6 +40,7 @@ impl Default for View {
     fn default() -> Self {
         Self {
             held: 1,
+            through: None,
             orbit: 0.0,
             time: 16,
             brush: 0,
@@ -280,6 +282,10 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
         Settings::Grade { contrast, saturation, strength } => {
             if let Some(plan) = &recipe.optics {
                 let stack = plan.bind(recipe.field.as_ref(), contrast, saturation, strength)?;
+                let stack = match view.through {
+                    Some(count) => stack.preview_through(count)?,
+                    None => stack,
+                };
                 let mask = vec![255; input.len()];
                 let selected = Selection::from_rgba8(w, input, mask)?;
                 let (out, mode) = checked_picture(backend, cancelled, |device| {
@@ -289,7 +295,7 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
                     size: out.size,
                     before: out.before,
                     after: out.thumbnail,
-                    caption: format!("{} optical passes · linear sRGB · {mode}", plan.passes.len()),
+                    caption: format!("{} of {} optical passes · linear sRGB · {mode}", stack.passes().len(), plan.passes.len()),
                 });
             }
             let grade = recipe.grade()?;
@@ -546,6 +552,30 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
 mod tests {
     use super::*;
     use craft_plugin_review::Template;
+
+    #[test]
+    fn inspection_changes_only_the_private_preview() {
+        let draft = Template::named("Firelight").unwrap().create("org.example.inspect").unwrap();
+        let original = draft.source().unwrap();
+        let stop = AtomicBool::new(false);
+        let picture = |through| {
+            let view = View { through, ..View::default() };
+            let Output::Picture { after, caption, .. } = render(draft.recipe().unwrap(), view, None, &stop).unwrap() else { panic!() };
+            (after, caption)
+        };
+        let (full, _) = picture(None);
+        let (first, caption) = picture(Some(1));
+        assert!(first != full);
+        assert!(caption.contains("1 of 2"));
+        assert!(picture(Some(2)).0 == full);
+        assert_eq!(original, draft.source().unwrap());
+        let stack = draft.recipe().unwrap().optics.unwrap().bind(None, 1., 1., 0.6).unwrap();
+        assert!(stack.clone().preview_through(0).is_err());
+        assert!(stack.clone().preview_through(3).is_err());
+        let one = stack.clone().preview_through(1).unwrap();
+        assert_eq!(one.passes(), &stack.passes()[..1]);
+        assert_eq!(one.strength(), 0.6);
+    }
 
     #[test]
     fn every_template_renders_from_its_defaults() {

@@ -108,7 +108,7 @@ impl Selection {
         for d in &self.info.destinations {
             match &d.compatible {
                 Ok(()) => {
-                    ui.label(format!("{} · {}", d.editor, d.menu));
+                    ui.label(format!("{} · {}", d.editor, d.menu.replace(" → ", " / ")));
                     ui.weak(d.selection);
                 }
                 Err(e) => {
