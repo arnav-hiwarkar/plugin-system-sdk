@@ -488,7 +488,7 @@ impl Studio {
             }
         };
         let mut changed =
-            widgets::sample_settings(ui, &mut self.view, operation, &artifact.brushes, artifact.inputs.is_some_and(|info| info.version == 8));
+            widgets::sample_settings(ui, &mut self.view, operation, &artifact.brushes, artifact.inputs.is_some_and(|info| info.reads_time));
         #[cfg(feature = "gpu-preview")]
         if operation == Reference::Portrait {
             changed |= ui

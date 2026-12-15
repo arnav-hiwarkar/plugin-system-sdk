@@ -91,3 +91,22 @@ pub(super) fn noise(point: Vector) -> f32 {
     let plane = |k| mix(row(y, k), row(y + 1, k), ty);
     mix(plane(z), plane(z + 1), tz).clamp(0.0, 1.0)
 }
+
+pub(super) fn polar([x, y, z]: Vector) -> Vector {
+    let angle = if x == 0.0 && y == 0.0 { 0.0 } else { y.atan2(x) / std::f32::consts::TAU };
+    [(x * x + y * y).sqrt(), angle - angle.floor(), z]
+}
+
+pub(super) fn cartesian([radius, turns, z]: Vector) -> Vector {
+    let (sin, cos) = ((turns - turns.floor()) * std::f32::consts::TAU).sin_cos();
+    [radius * cos, radius * sin, z]
+}
+
+pub(super) fn fractal(mut p: Vector) -> f32 {
+    let mut sum = 8.0 * noise(p);
+    for gain in [4.0, 2.0, 1.0] {
+        p = [2.0 * p[1] + 19.0, 2.0 * p[2] + 31.0, 2.0 * p[0] + 47.0];
+        sum += gain * noise(p);
+    }
+    (sum / 15.0).clamp(0.0, 1.0)
+}

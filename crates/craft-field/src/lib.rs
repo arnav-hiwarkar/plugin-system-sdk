@@ -81,6 +81,12 @@ pub enum Node {
     Next,
     PreviousTones,
     NextTones,
+    Polar(u8),
+    Cartesian(u8),
+    Fold(u8),
+    Fractal(u8),
+    Median(u8, u8, u8),
+    Curve(u8, u8, u8),
 }
 
 impl Node {
@@ -107,6 +113,7 @@ impl Node {
             Time => 8,
             Reference | RefAlpha | Uv => 9,
             Previous | Next | PreviousTones | NextTones => 10,
+            Polar(_) | Cartesian(_) | Fold(_) | Fractal(_) | Median(..) | Curve(..) => 11,
             _ => 1,
         }
     }
@@ -124,6 +131,11 @@ impl Node {
             Self::Spin(..) => 6,
             Self::Noise(_) => 12,
             Self::Offset(_) => 16,
+            Self::Polar(_) | Self::Cartesian(_) => 6,
+            Self::Fold(_) => 2,
+            Self::Median(..) => 4,
+            Self::Curve(..) => 6,
+            Self::Fractal(_) => 52,
             _ => 1,
         }
     }
@@ -134,7 +146,7 @@ impl Node {
             Source | Position | Original | Mean | Detail | Slope | Coverage | Meter | Tones | Shot | Time | Reference | RefAlpha | Uv | Previous
             | Next | PreviousTones | NextTones | Constant(_) => ([0; 3], 0),
             Sqrt(a) | Abs(a) | Sin(a) | Normalize(a) | X(a) | Y(a) | Z(a) | Cos(a) | Floor(a) | Fract(a) | Length(a) | Hash(a) | Noise(a)
-            | Offset(a) => ([a, 0, 0], 1),
+            | Polar(a) | Cartesian(a) | Fold(a) | Fractal(a) | Offset(a) => ([a, 0, 0], 1),
             Add(a, b)
             | Div(a, b)
             | Sub(a, b)
@@ -149,7 +161,14 @@ impl Node {
             | BoxDistance(a, b)
             | Diffuse(a, b)
             | Reflect(a, b) => ([a, b, 0], 2),
-            Mix(a, b, c) | Join(a, b, c) | Smooth(a, b, c) | Segment(a, b, c) | Spin(a, b, c) | Outputs(a, b, c) => ([a, b, c], 3),
+            Median(a, b, c)
+            | Curve(a, b, c)
+            | Mix(a, b, c)
+            | Join(a, b, c)
+            | Smooth(a, b, c)
+            | Segment(a, b, c)
+            | Spin(a, b, c)
+            | Outputs(a, b, c) => ([a, b, c], 3),
         }
     }
 }
@@ -171,6 +190,7 @@ pub struct FieldInfo {
     pub max_samples: usize,
     pub reads_source: bool,
     pub reads_mean: bool,
+    pub reads_time: bool,
     live: u32,
 }
 
@@ -225,11 +245,20 @@ impl Field {
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
-        if !matches!(self.version, 1..=10) {
-            return Err("This host supports field versions 1 through 10.");
+        if !matches!(self.version, 1..=11) {
+            return Err("This host supports field versions 1 through 11.");
         }
         if !(1..=MAX_NODES).contains(&self.nodes.len()) {
             return Err("A field needs 1 to 32 nodes.");
+        }
+        if self.version == 11 {
+            let spatial = self.uses_raster() || self.nodes.contains(&Node::Position);
+            if !self.nodes.iter().any(|n| n.version() == 11)
+                || (spatial && (self.uses_time() || self.uses_meter() || self.has_outputs()))
+                || (self.uses_time() && self.uses_meter())
+            {
+                return Err("Field v11 needs extended math and a single compatible input family.");
+            }
         }
         if self.version == 10 && (!self.uses_neighbors() || self.uses_time() || self.uses_raster() || self.nodes.contains(&Node::Position)) {
             return Err("Field v10 needs adjacent frame signals and cannot read spatial or object inputs.");
@@ -257,6 +286,7 @@ impl Field {
         for (slot, &node) in self.nodes.iter().enumerate() {
             if node.version() > self.version {
                 return Err(match node.version() {
+                    11 => "Extended math requires field version 11.",
                     10 => "Adjacent frame signals require field version 10.",
                     9 => "Reference pixels and UV require field version 9.",
                     8 => "Object animation requires field version 8.",
@@ -304,6 +334,7 @@ impl Field {
             live,
             reads_source,
             reads_mean,
+            reads_time: self.uses_time(),
             version: self.version,
             nodes: self.nodes.len(),
             work_per_sample,
@@ -571,6 +602,22 @@ impl Kernel<'_> {
                     Length(a) => map(out, |i| {
                         let v = read(a, i);
                         [dot(v, v).sqrt(); 3]
+                    }),
+                    Polar(a) => map(out, |i| geometry::polar(read(a, i))),
+                    Cartesian(a) => map(out, |i| geometry::cartesian(read(a, i))),
+                    Fold(a) => map(out, |i| read(a, i).map(|x| 1.0 - (x.rem_euclid(2.0) - 1.0).abs())),
+                    Fractal(a) => map(out, |i| [geometry::fractal(read(a, i)); 3]),
+                    Median(a, b, c) => map(out, |i| {
+                        let (x, y, z) = (read(a, i), read(b, i), read(c, i));
+                        std::array::from_fn(|j| x[j].min(y[j]).max(z[j].min(x[j].max(y[j]))))
+                    }),
+                    Curve(a, b, c) => map(out, |i| {
+                        let (x, y, z) = (read(a, i), read(b, i), read(c, i));
+                        std::array::from_fn(|j| {
+                            let t = x[j].clamp(0.0, 1.0);
+                            let s = 1.0 - t;
+                            t * (3.0 * s * (s * y[j] + t * z[j]) + t * t)
+                        })
                     }),
                     Hash(a) => map(out, |i| [geometry::hash_cell(read(a, i).map(|x| x.floor() as i32)); 3]),
                     Noise(a) => map(out, |i| [geometry::noise(read(a, i)); 3]),

@@ -122,6 +122,12 @@ operators! {
     Diffuse "diffuse" (normal,light) "Brightness from a surface normal and a direction toward a light. Back faces return zero.",
     Reflect "reflect" (incident,normal) "Mirror an incoming vector across a plane with the given normal.",
     Spin "spin" (point,axis,angle) "Right-handed rotation about an axis through zero. The first angle channel gives radians.",
+    Polar "polar" (point) "XY to radius and counterclockwise turns from +X. Keep Z. The center has angle zero."
+    Cartesian "cartesian" (polar) "Radius and turns back to XY. Keep Z."
+    Fold "fold" (input) "Mirror each channel into 0–1. Repeat every two units."
+    Fractal "fractal" (point) "Blend four octaves of 3D noise, doubling frequency and halving gain."
+    Median "median" (first,second,third) "Take the middle of three values in each channel to suppress isolated spikes."
+    Curve "curve" (input,first,second) "Cubic from zero to one. The two inner control values set the tangent at each end."
     Noise "noise" (point) "Smooth, repeatable 3D value noise. Multiply the point by a frequency to change its scale.",
     Hash "hash" (cell) "Get a repeatable number between 0 and 1 for each integer cell.",
     Step "step" (edge,input) "One when input reaches edge, zero below.",

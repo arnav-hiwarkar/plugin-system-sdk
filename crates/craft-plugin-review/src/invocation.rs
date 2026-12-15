@@ -99,6 +99,7 @@ pub struct Capabilities {
     pub field_v1: bool,
     pub field_v2: bool,
     pub field_v3: bool,
+    pub extended_math: bool,
     pub outputs: bool,
     pub raster: bool,
     pub reference: bool,
@@ -122,6 +123,7 @@ impl Capabilities {
         field_v1: true,
         field_v2: true,
         field_v3: true,
+        extended_math: true,
         outputs: true,
         raster: true,
         reference: true,
@@ -151,6 +153,7 @@ impl Capabilities {
             field_v1: field.is_some(),
             field_v2: field.is_some_and(|f| f.version >= 2),
             field_v3: field.is_some_and(|f| f.version >= 3),
+            extended_math: field.is_some_and(|f| f.version >= 11),
             outputs: field.is_some_and(craft_field::Field::has_outputs),
             variations: recipe.is_some_and(|r| !r.variations.is_empty()),
             raster: field.is_some_and(craft_field::Field::uses_raster),
@@ -178,6 +181,9 @@ impl Capabilities {
         }
         if required.field_v2 && !self.field_v2 {
             return Err("This adapter lacks vector fields v2.".into());
+        }
+        if required.extended_math && !self.extended_math {
+            return Err("This adapter lacks field v11 math.".into());
         }
         if required.field_v3 && !self.field_v3 {
             return Err("This adapter lacks vector fields v3 for geometry, lighting and noise.".into());

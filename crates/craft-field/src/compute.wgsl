@@ -95,3 +95,26 @@ fn value_noise(p: vec3f) -> f32 {
     let t = smoothstep(vec3f(0.0),vec3f(1.0),fract(p));
     return saturate(mix(plane_noise(cell,t.xy),plane_noise(cell+vec3i(0,0,1),t.xy),t.z));
 }
+
+fn to_polar(p: vec3f) -> vec3f {
+    if (all(p.xy == vec2f(0.0))) { return vec3f(0.0,0.0,p.z); }
+    return vec3f(length(p.xy),fract(atan2(p.y,p.x)/6.28318530718),p.z);
+}
+
+fn from_polar(p: vec3f) -> vec3f {
+    let r = fract(p.y)*6.28318530718;
+    return vec3f(p.x*cos(r),p.x*sin(r),p.z);
+}
+
+fn cubic(t: vec3f, a: vec3f, b: vec3f) -> vec3f {
+    let s = vec3f(1.0)-t;
+    return t*(3.0*s*(s*a+t*b)+t*t);
+}
+
+fn octaves(point: vec3f) -> f32 {
+    let offset = vec3f(19.0,31.0,47.0);
+    let b = 2.0*point.yzx + offset;
+    let c = 2.0*b.yzx + offset;
+    let d = 2.0*c.yzx + offset;
+    return saturate((8.0*value_noise(point)+4.0*value_noise(b)+2.0*value_noise(c)+value_noise(d))/15.0);
+}
