@@ -29,7 +29,7 @@ pub fn follow(width: usize, frame: &[[f32; 4]], mask: &[u8], previous: (usize, u
     if frame.iter().any(|&[r, g, b, a]| a != 1.0 || ![r, g, b].into_iter().all(|v| (0.0..=16.0).contains(&v))) {
         return Err(Refusal::InvalidColor);
     }
-    let center = peak(width, frame, previous, 8, 0.8)?;
+    let center = peak(width, frame, previous, 8, 0.8, std::convert::identity)?;
     let mut light = Vec::with_capacity(frame.len());
     for j in 0..frame.len() {
         let d = (j % width).abs_diff(center.0).pow(2) + (j / width).abs_diff(center.1).pow(2);
@@ -49,7 +49,14 @@ pub fn follow(width: usize, frame: &[[f32; 4]], mask: &[u8], previous: (usize, u
     Ok(Composite { center, pixels })
 }
 
-fn peak(width: usize, frame: &[[f32; 4]], anchor: (usize, usize), search: usize, threshold: f32) -> Result<(usize, usize), Refusal> {
+fn peak(
+    width: usize,
+    frame: &[[f32; 4]],
+    anchor: (usize, usize),
+    search: usize,
+    threshold: f32,
+    decode: impl Fn([f32; 4]) -> [f32; 4],
+) -> Result<(usize, usize), Refusal> {
     let (ax, ay) = anchor;
     let mut best = None;
     for y in ay.saturating_sub(search)..=ay.saturating_add(search).min(frame.len() / width - 1) {
@@ -58,7 +65,7 @@ fn peak(width: usize, frame: &[[f32; 4]], anchor: (usize, usize), search: usize,
             if distance > search * search {
                 continue;
             }
-            let [r, g, b, a] = frame[y * width + x];
+            let [r, g, b, a] = decode(frame[y * width + x]);
             if a <= 0.0 || a > 1.0 {
                 continue;
             }
@@ -90,6 +97,20 @@ impl Flare {
     /// The frame is associated linear RGBA. The optional coverage plane is row-major.
     /// Alpha and pixels outside the light stay unchanged. A refusal writes nothing.
     pub fn apply(&self, width: usize, frame: &mut [[f32; 4]], mask: Option<&[u8]>, anchor: (usize, usize)) -> Result<(usize, usize), Refusal> {
+        self.apply_encoded(width, frame, mask, anchor, std::convert::identity, std::convert::identity)
+    }
+
+    /// Decode only samples needed for search and lighting. Encode only changed pixels.
+    /// Both transforms must preserve alpha and use associated color.
+    pub fn apply_encoded(
+        &self,
+        width: usize,
+        frame: &mut [[f32; 4]],
+        mask: Option<&[u8]>,
+        anchor: (usize, usize),
+        decode: impl Fn([f32; 4]) -> [f32; 4],
+        encode: impl Fn([f32; 4]) -> [f32; 4],
+    ) -> Result<(usize, usize), Refusal> {
         if width == 0
             || !frame.len().is_multiple_of(width)
             || anchor.0 >= width
@@ -109,7 +130,7 @@ impl Flare {
         {
             return Err(Refusal::InvalidControls);
         }
-        let (cx, cy) = if self.search == 0 { anchor } else { peak(width, frame, anchor, self.search, self.threshold)? };
+        let (cx, cy) = if self.search == 0 { anchor } else { peak(width, frame, anchor, self.search, self.threshold, &decode)? };
         if self.intensity == 0.0 {
             return Ok((cx, cy));
         }
@@ -139,8 +160,14 @@ impl Flare {
                 }
                 let amount = add * self.intensity * p[3] * mask.map_or(1.0, |m| f32::from(m[start + offset]) / 255.0);
                 if amount > 0.0 {
-                    for (lane, color) in p[..3].iter_mut().zip(self.color) {
+                    let linear = decode(*p);
+                    let mut lit = linear;
+                    for (lane, color) in lit[..3].iter_mut().zip(self.color) {
                         *lane += color * amount;
+                    }
+                    if lit != linear {
+                        let encoded = encode(lit);
+                        p[..3].copy_from_slice(&encoded[..3]);
                     }
                 }
             }
