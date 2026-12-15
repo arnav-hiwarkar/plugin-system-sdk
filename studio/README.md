@@ -11,6 +11,12 @@ Use **Templates…** to start with a shipped example. Choose **Grade → Copper*
 
 Check **Review · Off** for each editor's picker, selection requirements and any unsupported capabilities. A warning still allows export for reuse in another draft. For a target-specific export gate see [Check the destination](../docs/plugin-author-path.md#check-the-destination-before-export). The editor verifies the actual layer or clip when you import.
 
+## Move colors between effects
+
+Open **Grade → Sunrise → Edit gradient**. Drag the middle stop or enter its position. Choose Smooth, Linear or Nearest. Double-click to insert a color. Check **Editor color picker** to expose a labeled swatch in all three editors. **Save colors…** writes just the gradient. **Keep program** records the whole edit. Cancel restores the previous program.
+
+Try **Beacon → Lustre → Edit gradient → Load colors…** and choose the file. The light keeps its path and radius control. In **Formation → Festival**, colors follow object order. On **Portrait → Batik**, compare Detail with Radius. [Gradient inputs, limits and transfer commands](../docs/plugin-author-path.md#share-a-gradient-across-editors).
+
 ## Combine two programs
 
 Open **Templates… → Grade → Harbor**. In **Edit blocks → Reuse program… → Blend outputs** choose **Portrait · Prism**. The new **Program blend** slider chooses the balance between the two branches. Keep the program, then move the slider under defaults. The source for [Estuary](../examples/recipes/Estuary.json) shows the resulting connections.

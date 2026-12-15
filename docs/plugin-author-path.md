@@ -43,6 +43,38 @@ To require a specific editor, add `--for effectcraft`, `--for filmcraft` or `--f
 
 In the SDK, `recipe.destinations()?` returns each candidate's `editor`, `menu`, `selection` and `compatible` result. Editors select the same versioned profile through `Review::offer_for`. They still check the current target, project and media locally. Compatibility grants no access. Enable is a separate user action for each import.
 
+### Share a gradient across editors
+
+Start with **Templates… → Grade → Sunrise → Edit gradient**. Select Horizon using **Stop 2** and drag the handle to choose the brightness where the middle color appears. Click the swatch to edit it. Double-click the strip to insert a fixed color sampled at that point. **Add stop** inserts one in the largest gap. Dragging keeps each interior stop between its neighbors. Choose **Editor color picker** and give the stop a unique label to make it adjustable in an editor.
+
+**Save colors…** writes a separate gradient file. **Load colors…** reads that file or recovers the colors from a gradient recipe or package. It keeps the current coordinate and target. **Keep program** records one undoable edit. **Continue in blocks** shows the underlying expressions. A manually rewired or compacted graph can still run even if the gradient editor can no longer recognize it. Keep the gradient file for future reuse.
+
+| Example | What drives the strip | Result |
+|---|---|---|
+| [Sunrise](../examples/recipes/Sunrise.json) | RGB brightness | A smooth three-color Grade in all three editors |
+| [Lustre](../examples/recipes/Lustre.json) | Layer time | A Beacon changing from ice to ember with linear interpolation and an adjustable radius multiplier |
+| [Batik](../examples/recipes/Batik.json) | Magnitude of signed local detail | Four distinct ink bands on a PhotoCraft selection |
+| [Festival](../examples/recipes/Festival.json) | Instance order | Four bands of sphere colors on an editable 3D arch |
+
+In an empty folder after the CLI build, use the following commands. The first package supplies the three colors for a second program.
+
+```text
+craft-ext new grade --id studio.example.dawn --gradient
+craft-ext pack studio.example.dawn.json
+craft-ext gradient studio.example.dawn.craftplugin
+craft-ext new portrait --id studio.example.paper
+craft-ext gradient studio.example.paper.json --apply studio.example.dawn.gradient.json radius --id studio.example.sunspot
+craft-ext pack studio.example.sunspot.json --for photocraft
+```
+
+Use `auto` for brightness on Grade, Portrait and Mend, layer time on Beacon or instance order on Formation. Portrait also supports `across`, `down`, `radius` and `detail`. Spatial ramps use the shorter side of the selection as their width or diameter. Beyond either end the terminal colors hold. Detail uses the length of the difference between original RGB and its selected local mean.
+
+For RGB targets the gradient replaces the program. Keep a copy and use **Run after** to chain two RGB programs. For Beacon and Formation choose an existing path. The gradient replaces just the tint branch and keeps shape, motion and controls used by those branches. Tint multiplies the native colors. Use white in the native color settings for the strip colors. The standalone gradient file carries no path, target selection, grant or media.
+
+Use [Sunrise.gradient.json](../examples/gradients/Sunrise.gradient.json) as a file template. The schema is `craft.gradient.1`. Use two to six stops in ascending order from 0 to 1, spaced at least 0.001 apart. RGB channels run from 0 to 1. A missing label fixes the color in the program. Keep the file within 4 KiB, the complete field within 32 blocks and the whole program within four pickers and eight total controls. Smooth uses fewer blocks than linear or nearest. Nearest changes color at the midpoint between stops. Grade still passes through the native interpolated 17³ table, which can soften sharp changes.
+
+In Rust use `Gradient::read(bytes)?` or `Gradient::new(Interpolation::Smooth, stops)?`. Call `gradient.apply(&draft, GradientInput::Automatic)?` and pack the new draft. Use `draft.gradient()?` to recover a strip and its input, or `Gradient::extract(bytes)?` for an editable source or a canonical package. `gradient.source()?` returns standalone file bytes.
+
 ### Reuse another program
 
 In Studio open **Edit blocks → Reuse program…**. Choose a compatible template or open a source or package. The incoming program contributes its math, sliders and color pickers. The base supplies the operation, native defaults, brush pack and any embedded look. Both programs become one editable field with a single host operation, review and undo step. No additional file is needed in the editor.

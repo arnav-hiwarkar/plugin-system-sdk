@@ -1,0 +1,42 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.batik",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    17
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 5,
+      "detail_gain": 1,
+      "tone_gain": 1
+    }
+  },
+  "program": [
+    "input = detail",
+    "distance = length input",
+    "half = value 0.5",
+    "at0 = value 0",
+    "color0 = color 0.99 0.92 0.72 Cotton",
+    "at1 = value 0.08",
+    "color1 = color 0.04 0.47 0.54 Teal",
+    "mid = mix at0 at1 half",
+    "side = step mid distance",
+    "ramp = mix color0 color1 side",
+    "at2 = value 0.22",
+    "color2 = color 0.035 0.08 0.21 Indigo",
+    "mid_2 = mix at1 at2 half",
+    "side_2 = step mid_2 distance",
+    "ramp_2 = mix ramp color2 side_2",
+    "at3 = value 1",
+    "color3 = color 0.85 0.28 0.12 Rust",
+    "mid_3 = mix at2 at3 half",
+    "side_3 = step mid_3 distance",
+    "ramp_3 = mix ramp_2 color3 side_3"
+  ]
+}

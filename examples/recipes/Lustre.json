@@ -1,0 +1,53 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.lustre",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    17
+  ],
+  "settings": {
+    "Beacon": {
+      "search": 0,
+      "threshold": 0.7,
+      "radius": 84,
+      "intensity": 2.9,
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "streak": 0.64,
+      "angle_degrees": -22,
+      "ring": 0.34
+    }
+  },
+  "program": [
+    "time = source",
+    "from = vector 0.14 0.72 0.55",
+    "to = vector 0.89 0.18 1",
+    "path = mix from to time",
+    "size = slider 0.78 0.25 1 Radius multiplier",
+    "one = value 1",
+    "shape = join size one time",
+    "at0 = value 0",
+    "color0 = color 0.07 0.69 1 Ice",
+    "at1 = value 0.58",
+    "color1 = color 1 0.98 0.84 Spark",
+    "offset = sub time at0",
+    "width = sub at1 at0",
+    "fraction = div offset width",
+    "ramp = mix color0 color1 fraction",
+    "at2 = value 1",
+    "color2 = color 0.95 0.2 0.05 Ember",
+    "offset_2 = sub time at1",
+    "width_2 = sub at2 at1",
+    "fraction_2 = div offset_2 width_2",
+    "ramp_2 = mix ramp color2 fraction_2",
+    "result = outputs path ramp_2 shape"
+  ]
+}

@@ -23,6 +23,7 @@ impl Template {
     pub const ALL: &'static [Self] = templates![
         Grade "Harbor" "Cool shadows and warm highlights.",
         Grade "Tritone" "Map shadows, midtones and highlights to three editable colors.",
+        Grade "Sunrise" "Map brightness through an adjustable night, horizon and sun gradient.",
         Grade "Estuary" "Blend a color balance with a split-tone program from Portrait.",
         Grade "Dusk" "Lift deep blues and soften whites with an embedded 3D look.",
         Grade "Cove" "Shape a four-color palette over luminance with a cubic curve.",
@@ -37,10 +38,12 @@ impl Template {
         Beacon "Solstice" "Animate a warm to cool light with changing size, ring and streak.",
         Beacon "Transit" "Choose a glide, wave or straight light path with coordinated colors.",
         Beacon "Contrail" "Change a light from a warm glide to a rapid violet wave.",
+        Beacon "Lustre" "Sweep an icy light into a warm ember along a diagonal path.",
         Drift "Fireflies" "Pulse a swarm of moving lights.",
         Formation "Helix" "Arrange editable solids along a helix.",
         Formation "Ribbon" "Blend a cubic bridge with the path of a swinging light.",
         Formation "Bridge" "Place a line of cubes along an editable 3D curve.",
+        Formation "Festival" "Arrange colored bands of spheres along an arch.",
         Formation "Scatter" "Scatter spheres through a seeded volume.",
         Formation "Orrery" "Tilt a ring of brass spheres about a 3D axis.",
         Formation "Spindle" "Color, rotate and size each cube along a coil.",
@@ -62,6 +65,7 @@ impl Template {
         Portrait "Silk" "Soften flat texture and preserve larger details.",
         Portrait "Woodcut" "Map signed detail to paper and ink with adjustable brush falloff.",
         Portrait "Impression" "Trace details in cyan, charcoal or plum.",
+        Portrait "Batik" "Separate local detail into four distinct ink colors.",
         Mend "Dust" "Repair dust specks and hairlines with donor pixels.",
     ];
 

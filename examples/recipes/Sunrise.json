@@ -1,0 +1,35 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.sunrise",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    17
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "input = source",
+    "weights = vector 0.2126 0.7152 0.0722",
+    "brightness = dot input weights",
+    "at0 = value 0",
+    "color0 = color 0.05 0.04 0.24 Night",
+    "at1 = value 0.42",
+    "color1 = color 0.82 0.15 0.24 Horizon",
+    "ease = smooth at0 at1 brightness",
+    "ramp = mix color0 color1 ease",
+    "at2 = value 1",
+    "color2 = color 1 0.94 0.61 Sun",
+    "ease_2 = smooth at1 at2 brightness",
+    "ramp_2 = mix ramp color2 ease_2"
+  ]
+}

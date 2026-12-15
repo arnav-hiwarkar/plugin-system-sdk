@@ -1,0 +1,68 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.festival",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    17
+  ],
+  "settings": {
+    "Formation": {
+      "shape": "Sphere",
+      "count": 20,
+      "size": 0.061,
+      "spread": 0.92,
+      "depth": 0.53,
+      "twist": 68,
+      "start": [
+        1,
+        1,
+        1
+      ],
+      "end": [
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.38,
+      "roughness": 0.24
+    }
+  },
+  "program": [
+    "input = source",
+    "point0 = vector 0.07 0.86 0.2",
+    "point1 = vector 0.27 0.02 0.26",
+    "point2 = vector 0.75 0.04 0.8",
+    "point3 = vector 0.95 0.78 0.9",
+    "mix3_0 = mix point0 point1 input",
+    "mix3_1 = mix point1 point2 input",
+    "mix3_2 = mix point2 point3 input",
+    "mix2_0 = mix mix3_0 mix3_1 input",
+    "mix2_1 = mix mix3_1 mix3_2 input",
+    "mix1_0 = mix mix2_0 mix2_1 input",
+    "shape = vector 1 0.5 0.5",
+    "half = value 0.5",
+    "at0 = value 0",
+    "color0 = color 0.8 0.05 0.17 Cherry",
+    "at1 = value 0.32",
+    "color1 = color 1 0.63 0.03 Gold",
+    "mid = mix at0 at1 half",
+    "side = step mid input",
+    "ramp = mix color0 color1 side",
+    "at2 = value 0.68",
+    "color2 = color 0.06 0.66 0.57 Jade",
+    "mid_2 = mix at1 at2 half",
+    "side_2 = step mid_2 input",
+    "ramp_2 = mix ramp color2 side_2",
+    "at3 = value 1",
+    "color3 = color 0.07 0.14 0.84 Cobalt",
+    "mid_3 = mix at2 at3 half",
+    "side_3 = step mid_3 input",
+    "ramp_3 = mix ramp_2 color3 side_3",
+    "result = outputs mix1_0 ramp_3 shape"
+  ]
+}
