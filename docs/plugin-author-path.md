@@ -545,6 +545,23 @@ In v5, the moving average uses opacity multiplied by selection coverage. Slope u
 
 In [Relief](../examples/recipes/Relief.json), scale the first two components of the normal before using `diffuse`. In [Silk](../examples/recipes/Silk.json), increase Radius and compare the local mean with the adjusted Source. [Woodcut](../examples/recipes/Woodcut.json) mixes ink and paper by detail and responds to painted coverage. Programs that do not read Source hide Detail and Tone. Radius remains available for Source, Mean or Detail.
 
+### Sample nearby selected pixels
+
+For **Portrait** at API 1.18, use `result = offset delta` or `Node::Offset(delta_register)`. Delta is a vector in source pixels. Positive x samples to the right and positive y samples upward. The third channel is ignored. Each axis is limited to ±64 pixels. The visible content moves opposite the direction of sampling.
+
+```text
+direction = vector 1 0 0
+amount = slider 2 -16 16 Shift px
+delta = mul direction amount
+result = offset delta
+```
+
+Offset reads only the original raster. Multiple offset nodes cannot read each other's output as an image. Fractional offsets blend up to four source pixels. Each neighbor contributes according to its interpolation weight, selection coverage and opacity. Missing weight keeps the original center color. Selection holes, pixels beyond the rectangle and fully transparent neighbors contribute no color. Painting narrows the write mask separately. Opacity and pixels outside the write mask stay unchanged.
+
+Try [Ripple](../examples/recipes/Ripple.json) to displace along the radial direction with a smooth falloff. [Fringe](../examples/recipes/Fringe.json) samples red and blue on opposite sides and keeps green in place. [Frost](../examples/recipes/Frost.json) drives the two components with independently shifted noise. Use variations to compare different strengths. These programs use pixel units, so compare the result on actual editor content as well as the Studio sample.
+
+Numbered declarations require field v6 and at least one offset instruction. Each offset costs 16 work units per sample. The adapter needs both selected raster input and offset sampling. PhotoCraft opts in with `PhotoSelectionV2`. No extra image, file or network permission is available.
+
 ### Inputs and results
 
 | Adapter | Source | Result |

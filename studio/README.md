@@ -17,6 +17,10 @@ Open **Grade → Sunrise → Edit gradient**. Drag the middle stop or enter its 
 
 Try **Beacon → Lustre → Edit gradient → Load colors…** and choose the file. The light keeps its path and radius control. In **Formation → Festival**, colors follow object order. On **Portrait → Batik**, compare Detail with Radius. [Gradient inputs, limits and transfer commands](../docs/plugin-author-path.md#share-a-gradient-across-editors).
 
+## Displace selected pixels
+
+Choose **Portrait → Ripple**, change Phase and compare Pool with Lens. **Fringe** offsets red and blue in opposite directions. **Frost** uses a pair of noise values. In **Edit blocks**, connect a vector to **offset**. X and Y are signed source-pixel distances. Positive values sample to the right and up. [Sampling rules and limits](../docs/plugin-author-path.md#sample-nearby-selected-pixels).
+
 ## Combine two programs
 
 Open **Templates… → Grade → Harbor**. In **Edit blocks → Reuse program… → Blend outputs** choose **Portrait · Prism**. The new **Program blend** slider chooses the balance between the two branches. Keep the program, then move the slider under defaults. The source for [Estuary](../examples/recipes/Estuary.json) shows the resulting connections.

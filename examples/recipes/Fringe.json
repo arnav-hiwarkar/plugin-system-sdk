@@ -1,0 +1,64 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.fringe",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    18
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 3,
+      "detail_gain": 1,
+      "tone_gain": 1
+    }
+  },
+  "program": [
+    "pixel = original",
+    "amount = slider 3 -24 24 Separation px",
+    "angle = slider 0 -3.1415927 3.1415927 Direction",
+    "axis = vector 1 0 0",
+    "direction = rotate axis angle",
+    "delta = mul direction amount",
+    "minus = value -1",
+    "opposite = mul delta minus",
+    "warm = offset delta",
+    "cool = offset opposite",
+    "red = x warm",
+    "green = y pixel",
+    "blue = z cool",
+    "split = join red green blue",
+    "strength = slider 0.85 0 1 Mix",
+    "result = mix pixel split strength"
+  ],
+  "variations": [
+    {
+      "name": "Fine",
+      "sliders": {
+        "Separation px": 1.5,
+        "Direction": 0,
+        "Mix": 0.72
+      }
+    },
+    {
+      "name": "Diagonal",
+      "sliders": {
+        "Separation px": 7,
+        "Direction": 0.7854,
+        "Mix": 1
+      }
+    },
+    {
+      "name": "Vertical",
+      "sliders": {
+        "Separation px": -5,
+        "Direction": 1.5707964,
+        "Mix": 0.88
+      }
+    }
+  ]
+}

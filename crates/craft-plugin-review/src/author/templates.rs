@@ -66,6 +66,9 @@ impl Template {
         Portrait "Woodcut" "Map signed detail to paper and ink with adjustable brush falloff.",
         Portrait "Impression" "Trace details in cyan, charcoal or plum.",
         Portrait "Batik" "Separate local detail into four distinct ink colors.",
+        Portrait "Ripple" "Displace the selected colors along a radial wave with a soft edge.",
+        Portrait "Fringe" "Separate red and blue along an adjustable direction.",
+        Portrait "Frost" "Bend selected colors with a pair of smooth noise fields.",
         Mend "Dust" "Repair dust specks and hairlines with donor pixels.",
     ];
 

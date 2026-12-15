@@ -1,0 +1,69 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.ripple",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    18
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 3,
+      "detail_gain": 1,
+      "tone_gain": 1
+    }
+  },
+  "program": [
+    "p = position",
+    "r = length p",
+    "radial = normalize p",
+    "cycles = slider 4 0.5 16 Ripples",
+    "tau = value 6.2831855",
+    "speed = mul tau cycles",
+    "turn = mul r speed",
+    "phase = slider 0 0 6.2831855 Phase",
+    "angle = add turn phase",
+    "wave = sin angle",
+    "radius = slider 0.94 0.1 2 Reach",
+    "zero = value 0",
+    "fade = smooth radius zero r",
+    "depth = slider 7 0 32 Depth px",
+    "strength = mul fade depth",
+    "amount = mul wave strength",
+    "delta = mul radial amount",
+    "result = offset delta"
+  ],
+  "variations": [
+    {
+      "name": "Pool",
+      "sliders": {
+        "Ripples": 3,
+        "Phase": 0,
+        "Reach": 1.2,
+        "Depth px": 9
+      }
+    },
+    {
+      "name": "Droplet",
+      "sliders": {
+        "Ripples": 7,
+        "Phase": 1.57,
+        "Reach": 0.44,
+        "Depth px": 3
+      }
+    },
+    {
+      "name": "Lens",
+      "sliders": {
+        "Ripples": 0.5,
+        "Phase": 0,
+        "Reach": 1.1,
+        "Depth px": 25
+      }
+    }
+  ]
+}
