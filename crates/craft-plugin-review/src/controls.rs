@@ -50,7 +50,7 @@ impl ColorControl {
     }
 }
 
-fn label_ok(label: &str) -> bool {
+pub(crate) fn label_ok(label: &str) -> bool {
     (1..=32).contains(&label.chars().count()) && label.trim() == label && label.chars().all(|c| c.is_alphanumeric() || " -_./%()°".contains(c))
 }
 

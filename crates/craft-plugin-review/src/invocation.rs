@@ -97,6 +97,7 @@ pub struct Capabilities {
     pub field_v3: bool,
     pub outputs: bool,
     pub raster: bool,
+    pub variations: bool,
     pub sliders: bool,
     pub colors: bool,
     pub lut: bool,
@@ -111,6 +112,7 @@ impl Capabilities {
         field_v3: true,
         outputs: true,
         raster: true,
+        variations: true,
         sliders: true,
         colors: true,
         lut: true,
@@ -130,6 +132,7 @@ impl Capabilities {
             field_v2: field.is_some_and(|f| f.version >= 2),
             field_v3: field.is_some_and(|f| f.version >= 3),
             outputs: field.is_some_and(craft_field::Field::has_outputs),
+            variations: recipe.is_some_and(|r| !r.variations.is_empty()),
             raster: field.is_some_and(craft_field::Field::uses_raster),
             lut: recipe.is_some_and(|r| r.lut.is_some()),
             colors: recipe.is_some_and(|r| !r.colors.is_empty()),
@@ -145,6 +148,9 @@ impl Capabilities {
         }
         if required.field_v3 && !self.field_v3 {
             return Err("This adapter lacks vector fields v3 for geometry, lighting and noise.".into());
+        }
+        if required.variations && !self.variations {
+            return Err("This adapter cannot present named variations.".into());
         }
         if required.raster && !self.raster {
             return Err("This adapter cannot supply selected raster inputs.".into());
@@ -182,6 +188,7 @@ pub struct Offer {
     pub settings: Settings,
     pub controls: Vec<crate::Control>,
     pub colors: Vec<crate::ColorControl>,
+    pub variations: Vec<crate::VariationChoice>,
     import: Weak<()>,
 }
 
@@ -319,16 +326,20 @@ impl Review {
             }
             _ => wanted.permission(),
         };
-        let (controls, colors, field) = match &import.package {
+        let (controls, colors, field, variations) = match &import.package {
             crate::ReviewedPackage::Recipe { recipe, .. } => {
-                (recipe.controls()?, recipe.colors()?, recipe.field.as_ref().map(craft_field::Field::info).transpose()?)
+                let controls = recipe.controls()?;
+                let colors = recipe.colors()?;
+                let variations = recipe.resolve_variations(&controls, &colors)?;
+                (controls, colors, recipe.field.as_ref().map(craft_field::Field::info).transpose()?, variations)
             }
-            _ => (Vec::new(), Vec::new(), None),
+            _ => (Vec::new(), Vec::new(), None, Vec::new()),
         };
         let summary = field.map(|info| Offer::describe(settings, info));
         Ok(Offer {
             field,
             summary,
+            variations,
             controls,
             colors,
             required,
@@ -348,6 +359,7 @@ impl Review {
             || current.status != offer.status
             || current.settings != offer.settings
             || current.controls != offer.controls
+            || current.variations != offer.variations
             || current.colors != offer.colors
             || current.permission != offer.permission
         {

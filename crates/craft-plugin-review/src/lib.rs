@@ -13,7 +13,9 @@ pub use author::{
 };
 mod carrier;
 mod controls;
+mod variation;
 pub use controls::{ColorBinding, ColorControl, Control, Slider};
+pub use variation::{Variation, VariationChoice};
 mod invocation;
 mod preview;
 pub use invocation::{BoundProgram, Cancellation, Capabilities, Grant, Offer, PortraitResources, Settings};

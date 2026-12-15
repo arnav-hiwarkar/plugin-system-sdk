@@ -5,7 +5,7 @@ use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA_ID: &str = "craft.recipe.1";
-pub const API: [u16; 2] = [1, 16];
+pub const API: [u16; 2] = [1, 17];
 pub use craft_brush_pack::{BrushSpec, MAX_PACK_BYTES, MAX_POINTS, Pack, PackFile, StrokePoint, holdout::Holdout};
 pub use craft_field::{
     Appearance, Field, FieldInfo, Node, RasterRow,
@@ -33,6 +33,8 @@ pub struct Recipe {
     pub colors: Vec<crate::ColorBinding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lut: Option<Lut>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variations: Vec<crate::Variation>,
 }
 
 impl Recipe {
@@ -49,6 +51,7 @@ impl Recipe {
             sliders: Vec::new(),
             colors: Vec::new(),
             lut: None,
+            variations: Vec::new(),
         };
         recipe.validate()?;
         Ok(recipe)
@@ -143,8 +146,7 @@ impl Recipe {
             }
             brushes.bind(&craft_brush_pack::KNOWN_CAPABILITIES).map_err(|e| format!("Invalid brush pack. {e:?}"))?;
         }
-        self.controls()?;
-        self.colors()?;
+        self.resolve_variations(&self.controls()?, &self.colors()?)?;
         self.settings.validate()
     }
 }
