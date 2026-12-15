@@ -48,7 +48,7 @@ For another local algorithm, use `tile!(window, process)` and accept `(&mut [Pix
 
 The isolated example lowers its own hard and soft limits before compilation on Linux and macOS. It allows four CPU seconds, 32 open descriptors and zero regular-file growth or core dumps, subject to tighter inherited limits. Linux also caps virtual address space at 512 MiB. Guest reservation is 2 MiB with a 64 KiB guard and no extra growth reservation. Other platforms decline this example. The parent waits for readiness before calling the pixel provider. Transfer scratch space is one row plus a header.
 
-The native worker still lacks OS sandbox confinement, build authentication and a macOS compiler memory ceiling. The guest still has no WASI, imports, network or host calls. The time limit relies on native process termination. Inspect and verify these properties and cancellation before considering editor integration. No editor or package accepts this format.
+The native worker requires the OS launcher below. Build authentication, confinement verification and a macOS compiler memory ceiling remain open. The guest still has no WASI, imports, network or host calls. The time limit relies on native process termination. Inspect and verify these properties and cancellation before considering editor integration. No editor or package accepts this format.
 
 ## Neighborhood processing
 
@@ -59,7 +59,7 @@ With the same developer-built fixture, choose `--preview-relief 0.15 0.45 0.9 0.
 ## What an editor would still have to prove
 
 The caller supplies a freshness check. The demo always permits its own synthetic data. There is no actual
-grant issuer, package signature, live revocation service, portable compiler memory budget, OS confinement or native
+grant issuer, package signature, live revocation service, portable compiler memory budget, verified OS confinement or native
 presentation in this experiment. Fuel limits computation, not wall time or compiler memory. No editor
 accepts this executable. Keep it separate from Glow1. Before connecting any new format, establish host
 consent for the exact build, protect the compiler path, account for peak memory, and make the last check
@@ -86,4 +86,12 @@ The two original examples are [Tide](examples/bake/Tide.rgb) for iterative chann
 * Use `v3 = value 0.5` for a finite constant in −64 to 64. Unary operations are abs, neg, floor, ceil, sqrt and round to nearest even. Binary operations are add, sub, mul, div, min and max. `v4 = pick v0 v3 v1 v2` chooses green if red is below v3 and blue otherwise.
 * Up to 8192 ASCII bytes, 1–32 repetitions, 96 total assignments per color including repeats. Only finite RGB in [0,1] is accepted. The module has one 64 KiB memory and no imports. Each of 17 fresh planes gets 339,000 fuel. Only 58,956 bytes of floats plus an eight-byte marker can be returned.
 * Press Enter in an interactive terminal to revoke. A trap, malformed return, worker failure or five-second deadline discards the proposal. The child has the same process limits as Iris. A new request starts clean. Shell redirection may leave an empty file on failure.
-* Wasmtime isolates guest arithmetic. The worker process itself still lacks OS sandbox confinement and a macOS compiler memory ceiling. The source and worker have not been qualified at runtime. Leave arbitrary guest execution disabled.
+* Wasmtime isolates guest arithmetic. The worker requires the OS launcher below. Its macOS compiler still has no hard memory ceiling. The source and worker have not been qualified at runtime. Leave arbitrary guest execution disabled.
+
+## Mandatory local worker launch
+
+Both parent paths use the same fixed launcher. A missing executable, rejected profile or missing ready message ends the request. There is no direct fallback. The parent passes an empty environment, changes directory to the filesystem root, connects private pipes and passes only the selected internal operation. Never invoke the internal worker modes as standalone tools. They depend on the parent to apply the OS policy.
+
+* On the Archbox layout, the parent uses the system Bubblewrap executable. It requests private network, user, process, host and IPC namespaces, disables nested user namespaces and exposes only the executable and system library tree read-only. Other Linux layouts may decline. No editor, author directory or home directory is mounted.
+* The Mac development path uses the installed sandbox-exec utility with [a deny-by-default profile](examples/support/worker.sb). The profile names the worker by parameter, limits filesystem reads to that executable and system library trees, and omits network access. This utility is deprecated. Do not depend on it for distribution.
+* The policies and both startup handshakes are unverified. Before any live data work, exercise startup failure, read and network denial, timeout during compile and transfer, memory pressure, cancellation and process-tree teardown on each supported system. Retain the separate import-free module boundary. Host-generated arithmetic and developer-built Iris and Relief are the only proposed inputs.

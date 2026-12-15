@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 #[path = "../support/limits.rs"]
 mod limits;
+#[path = "../support/process.rs"]
+mod process;
 mod program;
 
 use craft_tile_preview::Kernel;
@@ -9,7 +11,6 @@ use program::{Program, SOURCE_LIMIT};
 use std::{
     env, fs,
     io::{self, IsTerminal, Read, Write},
-    process::{Child, Command, Stdio},
     sync::mpsc,
     thread,
     time::{Duration, Instant},
@@ -30,6 +31,9 @@ fn source(input: impl Read) -> Result<Vec<u8>> {
 
 fn worker() -> Result<()> {
     limits::limit_worker()?;
+    let mut ready = io::stdout().lock();
+    ready.write_all(b"RGBready").and_then(|()| ready.flush()).map_err(|_| "Parent left.")?;
+    drop(ready);
     let until = Instant::now() + Duration::from_secs(4);
     let program = Program::parse(&source(io::stdin().lock())?)?;
     let kernel = Kernel::compile(&program.encode()?).map_err(|_| "Could not prepare the RGB function.")?;
@@ -51,15 +55,11 @@ fn worker() -> Result<()> {
     io::stdout().lock().write_all(&reply).map_err(|_| "Parent cancelled.")
 }
 
-struct Process(Child);
-impl Drop for Process {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+fn transfer(mut input: impl Write, mut output: impl Read, source: &[u8]) -> Result<Vec<u8>> {
+    let mut header = [0; 8];
+    if output.read_exact(&mut header).is_err() || &header != b"RGBready" {
+        return Err("RGB worker did not start under its OS sandbox and resource limits.");
     }
-}
-
-fn transfer(mut input: impl Write, output: impl Read, source: &[u8]) -> Result<Vec<u8>> {
     input.write_all(source).map_err(|_| "RGB worker refused input.")?;
     drop(input);
     let mut reply = Vec::with_capacity(BYTES + TAG.len() + 1);
@@ -77,18 +77,8 @@ fn bake(source: &[u8], current: impl Fn() -> bool) -> Result<String> {
         return Err("Cancelled before starting.");
     }
     let until = Instant::now() + Duration::from_secs(5);
-    let executable = env::current_exe().map_err(|_| "Worker unavailable.")?;
     let reply = thread::scope(|scope| -> Result<_> {
-        let mut child = Process(
-            Command::new(executable)
-                .arg("--rgb-worker")
-                .env_clear()
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()
-                .map_err(|_| "Could not start RGB worker.")?,
-        );
+        let mut child = process::start("--rgb-worker")?;
         let input = child.0.stdin.take().ok_or("Missing input pipe.")?;
         let output = child.0.stdout.take().ok_or("Missing response pipe.")?;
         let (send, recv) = mpsc::sync_channel(1);

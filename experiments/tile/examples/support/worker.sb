@@ -1,0 +1,8 @@
+(version 1)
+(deny default)
+(allow process-exec (literal (param "WORKER")))
+(allow file-read* file-map-executable
+    (literal (param "WORKER"))
+    (subpath "/System/Library")
+    (subpath "/usr/lib"))
+(allow sysctl-read)

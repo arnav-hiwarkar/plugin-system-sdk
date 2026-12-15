@@ -6,7 +6,6 @@ use craft_tile_preview::{FramePlan, Kernel, Pixel, Sampling};
 use std::{
     env,
     io::{self, IsTerminal, Read, Write},
-    process::{Child, Command, Stdio},
     sync::mpsc::{self, RecvTimeoutError},
     thread,
     time::{Duration, Instant},
@@ -19,6 +18,8 @@ const READY: &[u8; 8] = b"IRISok02";
 
 #[path = "../support/limits.rs"]
 mod limits;
+#[path = "../support/process.rs"]
+mod process;
 use limits::limit_worker;
 
 #[derive(Clone, Copy)]
@@ -60,14 +61,6 @@ fn worker(demo: Demo) -> Result<()> {
     wire::reply(frame, &result)
 }
 
-struct Active(Child);
-impl Drop for Active {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
 fn isolated<'a>(demo: Demo, frame: Frame, current: impl Fn() -> bool, source: impl FnOnce() -> &'a [Pixel]) -> Result<Vec<Pixel>> {
     static SLOT: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _slot = SLOT.try_lock().map_err(|_| "Worker already in use.")?;
@@ -78,16 +71,8 @@ fn isolated<'a>(demo: Demo, frame: Frame, current: impl Fn() -> bool, source: im
         return Err("Cancelled before source access.");
     }
     let deadline = Instant::now() + Duration::from_secs(5);
-    let process = Command::new(env::current_exe().map_err(|_| "Missing preview executable.")?)
-        .arg(demo.arg())
-        .env_clear()
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| "Cannot start preview worker.")?;
     thread::scope(|scope| {
-        let mut child = Active(process);
+        let mut child = process::start(demo.arg())?;
         let stdin = child.0.stdin.take().ok_or("Missing input pipe.")?;
         let mut stdout = child.0.stdout.take().ok_or("Missing response pipe.")?;
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
@@ -117,7 +102,7 @@ fn isolated<'a>(demo: Demo, frame: Frame, current: impl Fn() -> bool, source: im
             match ready_rx.recv_timeout(tick) {
                 Ok(()) => break,
                 Err(RecvTimeoutError::Timeout) => continue,
-                Err(RecvTimeoutError::Disconnected) => return Err("Worker could not prepare the fixture under its limits."),
+                Err(RecvTimeoutError::Disconnected) => return Err("Worker refused. Check OS confinement, fixture and resource limits."),
             }
         }
         if !current() || Instant::now() >= deadline {
