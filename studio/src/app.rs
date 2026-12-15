@@ -21,6 +21,7 @@ pub struct Studio {
     selected: Reference,
     controls: bool,
     editor: Option<Editor>,
+    blocks: Option<crate::blocks::Workspace>,
     saved: bool,
     history: VecDeque<Vec<u8>>,
     pending: Option<Replace>,
@@ -43,6 +44,7 @@ impl Studio {
             selected,
             controls: true,
             editor: None,
+            blocks: None,
             saved: true,
             history: VecDeque::new(),
             pending: None,
@@ -54,6 +56,18 @@ impl Studio {
             view: View::default(),
             split: 0.42,
         })
+    }
+
+    fn editing(&self) -> bool {
+        self.editor.is_some() || self.blocks.is_some()
+    }
+
+    fn remember(&mut self, source: Vec<u8>) {
+        if self.history.len() == 32 {
+            self.history.pop_front();
+        }
+        self.history.push_back(source);
+        self.saved = false;
     }
 
     fn queue(&mut self, ctx: &egui::Context) {
@@ -95,7 +109,7 @@ impl Studio {
     }
 
     fn request(&mut self, ctx: &egui::Context, action: Replace) {
-        if !self.saved || self.editor.is_some() {
+        if !self.saved || self.editing() {
             self.pending = Some(action);
         } else {
             self.replace(ctx, action);
@@ -109,6 +123,7 @@ impl Studio {
                 self.draft = draft;
                 self.saved = saved;
                 self.editor = None;
+                self.blocks = None;
                 self.history.clear();
                 self.view = View::default();
                 self.refresh(ctx);
@@ -138,8 +153,8 @@ impl Studio {
         ui.horizontal_wrapped(|ui| {
             ui.heading("Plugin Studio");
             ui.separator();
-            if self.editor.is_some() {
-                ui.label("Apply or cancel the text edits before exporting.");
+            if self.editing() {
+                ui.label("Finish or cancel program edits before exporting.");
                 return;
             }
             egui::ComboBox::from_id_salt("operation").selected_text(self.selected.name()).show_ui(ui, |ui| {
@@ -238,6 +253,28 @@ impl Studio {
     }
 
     fn properties(&mut self, ui: &mut Ui) -> bool {
+        if let Some(workspace) = self.blocks.as_mut() {
+            use crate::blocks::Action;
+            match workspace.show(ui) {
+                Action::Stay => {}
+                Action::Preview(draft) => {
+                    self.draft = draft;
+                    self.refresh(ui.ctx());
+                }
+                Action::Accept => {
+                    if let Some(completed) = self.blocks.take() {
+                        self.remember(completed.source);
+                    }
+                }
+                Action::Cancel => {
+                    if let Some(discarded) = self.blocks.take() {
+                        self.draft = discarded.original;
+                        self.refresh(ui.ctx());
+                    }
+                }
+            }
+            return false;
+        }
         if self.editor.is_some() {
             return self.edit_source(ui);
         }
@@ -275,9 +312,18 @@ impl Studio {
         }
         ui.separator();
         ui.horizontal_wrapped(|ui| {
+            if ui.button("Edit blocks").clicked() {
+                match crate::blocks::Workspace::open(&self.draft) {
+                    Ok(workspace) => {
+                        self.notice = None;
+                        self.blocks = Some(workspace);
+                    }
+                    Err(e) => self.notice = Some(Err(e)),
+                }
+            }
             if ui
                 .add_enabled(self.draft.field.is_none(), egui::Button::new("Edit program"))
-                .on_disabled_hover_text("Edit numbered nodes in the JSON source.")
+                .on_disabled_hover_text("Open Edit blocks to name numbered nodes, or edit the JSON source.")
                 .clicked()
             {
                 self.begin_edit(TextKind::Program);
@@ -326,7 +372,7 @@ impl Studio {
         ui.strong("Review · Off");
         ui.label(artifact.permission);
         ui.small(format!("SHA-256  {}", artifact.status.digest));
-        if self.editor.is_some() {
+        if self.editing() {
             ui.separator();
             widgets::guide(ui, operation);
         } else {
@@ -340,7 +386,7 @@ impl Studio {
 
 impl eframe::App for Studio {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
-        if !self.closing && ui.input(|i| i.viewport().close_requested()) && (!self.saved || self.editor.is_some()) {
+        if !self.closing && ui.input(|i| i.viewport().close_requested()) && (!self.saved || self.editing()) {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.pending = Some(Replace::Close);
         }
@@ -365,10 +411,8 @@ impl eframe::App for Studio {
                 egui::ScrollArea::vertical().id_salt("controls").show(&mut columns[0], |ui| {
                     if self.properties(ui) {
                         if let Ok(artifact) = &mut self.artifact {
-                            if self.history.len() == 32 {
-                                self.history.pop_front();
-                            }
-                            self.history.push_back(std::mem::take(&mut artifact.source));
+                            let source = std::mem::take(&mut artifact.source);
+                            self.remember(source);
                         }
                         self.saved = false;
                         self.refresh(ui.ctx());

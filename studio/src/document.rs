@@ -90,6 +90,7 @@ impl Editor {
             TextKind::Source => Draft::read(self.text.as_bytes()),
             TextKind::Program => {
                 let mut next = current.clone();
+                next.api = craft_plugin_review::recipe::API;
                 next.program = if self.text.trim().is_empty() {
                     None
                 } else {

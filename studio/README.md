@@ -7,6 +7,16 @@ editor adapters. This is unbuilt source. Runtime checks are deferred.
 When builds are authorized, build the package in this directory using its lockfile
 and open the resulting `craft-plugin-studio` executable.
 
+## Make an adjustable grade without typing a program
+
+1. Choose **Grade**, select **With controls** and click **New**. Choose **Edit blocks**.
+2. Each row names a result. Click a row to change the operator, choose an earlier input or edit a color. Try changing the `cool` vector. The last row produces the output. The sample follows valid edits.
+3. Click **Add slider**. Set the control label to **Fade** and default to 0.8. The sample temporarily shows a gray image because the new slider is now the final block.
+4. Click **Blend with input**. Check that **from** is `rgb`, **to** is `graded` and **amount** is the new slider. Change the default on the slider row to inspect the blend. Rename the row if desired. Connections follow the rename.
+5. **Keep program** saves one undoable draft change at the current recipe API. **Cancel** restores the original. Change the package ID and release number, then save source and export the package.
+
+**Insert before** creates an input without breaking existing connections. **Earlier** and **Later** move independent blocks. Reconnect consumers before deleting an input. A fork gets generated names for its numbered nodes. Use **Edit JSON** for vector-axis sliders. The block editor supports scalar sliders.
+
 ## Create a variation
 
 1. Choose **Grade** and **With controls**, then **New**. Change the example ID
