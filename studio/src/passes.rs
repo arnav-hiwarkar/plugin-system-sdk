@@ -20,6 +20,7 @@ pub fn bound(draft: &craft_plugin_review::recipe::Recipe) -> Result<Vec<Pass>, S
 
 fn name(pass: &Pass) -> &'static str {
     match pass {
+        Pass::Aperture { .. } => "Aperture glow",
         Pass::Lens { .. } => "Lens",
         Pass::Grain { .. } => "Grain",
         Pass::Diffusion { .. } => "Diffusion",
@@ -37,7 +38,8 @@ fn summary(pass: Pass) -> String {
     match pass {
         Pass::Lens { bend, fringe, shade } => format!("bend {bend:.3} · fringe {fringe:.3} · vignette {shade:.3}"),
         Pass::Grain { amount, chroma, cell, seed } => format!("amplitude {amount:.3} · color {chroma:.3} · {cell} px · seed {seed}"),
-        Pass::Diffusion { radius, threshold, gain, .. }
+        Pass::Aperture { radius, threshold, gain, .. }
+        | Pass::Diffusion { radius, threshold, gain, .. }
         | Pass::SoftGlow { radius, threshold, gain, .. }
         | Pass::Bloom { radius, threshold, gain, .. } => format!("radius {radius} px · threshold {threshold:.3} · gain {gain:.3}"),
         Pass::Contour { threshold, softness, gain, .. } | Pass::Outline { threshold, softness, gain, .. } => {
@@ -147,6 +149,10 @@ fn optics(ui: &mut Ui, plan: &mut Option<Optics>) -> bool {
                 ),
                 ("+ Lens", Pass::Lens { bend: 0.12, fringe: 0.18, shade: 0.4 }),
                 ("+ Grain", Pass::Grain { amount: 0.02, chroma: 0.25, cell: 2, seed: 137 }),
+                (
+                    "+ Aperture glow",
+                    Pass::Aperture { radius: 16, threshold: 0.25, knee: 0.05, gain: 2., tint: [1.; 3], blades: 6, angle: 0., aspect: 1. },
+                ),
                 ("+ Diffusion", Pass::Diffusion { radius: 12, threshold: 0.5, knee: 0.0, gain: 2.0, tint: [1.0; 3], perceptual: true }),
                 ("+ Soft glow", Pass::SoftGlow { radius: 18, threshold: 0.35, knee: 0.12, gain: 0.8, tint: [1.0; 3] }),
                 ("+ Bloom", Pass::Bloom { radius: 12, threshold: 0.65, knee: 0.2, gain: 1.0, tint: [1.0; 3] }),
@@ -163,7 +169,9 @@ fn optics(ui: &mut Ui, plan: &mut Option<Optics>) -> bool {
         });
     });
     if changed && let Some(stack) = plan {
-        stack.version = if stack.passes.iter().any(|p| matches!(p, Pass::Contour { .. })) {
+        stack.version = if stack.passes.iter().any(|p| matches!(p, Pass::Aperture { .. })) {
+            7
+        } else if stack.passes.iter().any(|p| matches!(p, Pass::Contour { .. })) {
             6
         } else if stack.passes.iter().any(|p| matches!(p, Pass::Lens { .. } | Pass::Grain { .. })) {
             5
@@ -203,6 +211,21 @@ fn controls(ui: &mut Ui, pass: &mut Pass) -> bool {
                 changed |= ui.add(egui::DragValue::new(seed)).changed();
             });
             ui.weak("Static texture. The same seed and dimensions produce the same pattern on every frame.");
+        }
+        Pass::Aperture { radius, knee, blades, angle, aspect, .. } => {
+            slider!("Radius px", radius, 1..=96);
+            slider!("Knee", knee, 0.0..=4.0);
+            let mut circular = *blades == 0;
+            if ui.checkbox(&mut circular, "Round aperture").changed() {
+                *blades = if circular { 0 } else { 6 };
+                changed = true;
+            }
+            if !circular {
+                slider!("Blades", blades, 3..=12);
+                slider!("Rotation °", angle, -180.0..=180.0);
+            }
+            slider!("Height ratio", aspect, 0.125..=1.0);
+            ui.weak("Linear highlights · CPU rendering. A smaller height ratio stretches the glow horizontally.");
         }
         Pass::Diffusion { radius, knee, perceptual, .. } => {
             slider!("Decay radius px", radius, 1..=96);
@@ -273,7 +296,8 @@ fn controls(ui: &mut Ui, pass: &mut Pass) -> bool {
             slider!("Split px", split, 0..=32);
         }
     }
-    if let Pass::Diffusion { threshold, gain, tint, .. }
+    if let Pass::Aperture { threshold, gain, tint, .. }
+    | Pass::Diffusion { threshold, gain, tint, .. }
     | Pass::SoftGlow { threshold, gain, tint, .. }
     | Pass::Bloom { threshold, gain, tint, .. }
     | Pass::Outline { threshold, gain, tint, .. } = pass

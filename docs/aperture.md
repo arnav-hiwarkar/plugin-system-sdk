@@ -1,0 +1,9 @@
+# Shaped highlight spread
+
+In Studio start with LanternLight, NightGlass or PrismStop, or add **Aperture glow** to a Grade stack. Set a radius of 1–96 pixels. Choose a circle or 3–12 blades. Positive angles turn clockwise, with the first vertex pointing right at zero. Reduce Height ratio to flatten the footprint vertically after rotation. The ratio ranges from 0.125 to 1. A very small preview can collapse a narrow shape to a line. Check the full frame.
+
+These original examples use the same three sliders. The field multiplies gain, threshold and radius in that order. Each pass samples the field once. Threshold and knee use associated linear RGB and the host's luma coefficients. Light above the gate spreads uniformly across the pixel centers inside the aperture. The sum uses the entire footprint for normalization even at image edges, where some light leaves the frame. Alpha is preserved. A transparent destination receives no halo.
+
+The recipe needs API 1.37 and optics version 7. EffectCraft layer, FilmCraft clip and PhotoCraft selection adapters require revision 17. Older hosts should use Soft glow for a tent-shaped footprint. Effective gain, threshold, knee, radius and tint become native editable properties on EffectCraft layers. The aperture shape stays fixed. A stack with an aperture uses the CPU, including in GPU comparison mode. The signed filter baker in [numeric authoring](numeric-bake.md) can supply additional stages.
+
+The host admits at most four passes and 4096 × 2304 pixels, with neither side over 16384. The aperture stores a rolling window of at most 193 rows of RGB double-precision prefix sums, plus one accumulation row. At 3840 pixels wide this is under 18 MiB. Each output row checks cancellation. Each pixel uses two prefix reads per active chord, at most 193 chords per pass. This is a deterministic discrete aperture, without lens depth, diffraction or automatic exposure.

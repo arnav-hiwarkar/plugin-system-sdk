@@ -100,9 +100,24 @@ impl Diffusion {
     fn horizontal(self, src: &[Pixel], dst: &mut [Rgb]) {
         let q = self.decay;
         let mut state = ZERO;
-        for (x, &p) in dst.iter_mut().zip(src) {
-            state = scan(self.extract(p), state, q);
-            *x = state;
+        for (out, input) in dst.chunks_mut(16).zip(src.chunks(16)) {
+            let first = input[0];
+            if input[1..].iter().all(|v| v.map(f32::to_bits) == first.map(f32::to_bits)) {
+                let light = self.extract(first);
+                if light == ZERO && state == ZERO {
+                    out.fill(ZERO);
+                    continue;
+                }
+                for x in out {
+                    state = scan(light, state, q);
+                    *x = state;
+                }
+            } else {
+                for (x, &p) in out.iter_mut().zip(input) {
+                    state = scan(self.extract(p), state, q);
+                    *x = state;
+                }
+            }
         }
         // The forward tail beyond the edge is a geometric series. Its
         // contribution fixes the reverse initial state, even for width 1.

@@ -1,0 +1,59 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.prismstop",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    37
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "energy = slider 0.5 0 1 Glow",
+    "gate = slider 0.5 0 1 Threshold",
+    "spread = slider 0.5 0 1 Spread",
+    "light = join energy gate spread"
+  ],
+  "variations": [],
+  "optics": {
+    "version": 7,
+    "passes": [
+      {
+        "Aperture": {
+          "radius": 32,
+          "threshold": 0.45,
+          "knee": 0.06,
+          "gain": 5,
+          "tint": [
+            1,
+            0.48,
+            0.14
+          ],
+          "blades": 3,
+          "angle": -22,
+          "aspect": 1
+        }
+      }
+    ]
+  },
+  "layout": {
+    "Glow": {
+      "section": "Light"
+    },
+    "Threshold": {
+      "hint": "Linear light cutoff."
+    },
+    "Spread": {
+      "hint": "Half selects a sixteen pixel aperture radius."
+    }
+  }
+}

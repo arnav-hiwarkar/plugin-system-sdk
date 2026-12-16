@@ -127,6 +127,7 @@ pub struct Capabilities {
     pub tool_defaults: bool,
     pub colors: bool,
     pub lut: bool,
+    pub optics_v7: bool,
     pub optics_v6: bool,
     pub optics_v5: bool,
     pub optics_v4: bool,
@@ -168,6 +169,7 @@ impl Capabilities {
         tool_defaults: true,
         colors: true,
         lut: true,
+        optics_v7: true,
         optics_v6: true,
         optics_v5: true,
         optics_v4: true,
@@ -219,6 +221,7 @@ impl Capabilities {
             simulation: recipe.is_some_and(|r| r.simulation.is_some()),
             timing: matches!(package.settings(), Some(Settings::Timing(_))),
             motion: matches!(package.settings(), Some(Settings::Motion(_))),
+            optics_v7: recipe.is_some_and(|r| r.optics.as_ref().is_some_and(|plan| plan.version >= 7)),
             optics_v6: recipe.is_some_and(|r| r.optics.as_ref().is_some_and(|plan| plan.version >= 6)),
             optics_v5: recipe.is_some_and(|r| r.optics.as_ref().is_some_and(|plan| plan.version >= 5)),
             optics_v4: recipe.is_some_and(|r| r.optics.as_ref().is_some_and(|plan| plan.version >= 4)),
@@ -329,6 +332,9 @@ impl Capabilities {
         }
         if required.motion && !self.motion {
             return Err("Selected-layer motion needs EffectCraft layer adapter v8.".into());
+        }
+        if required.optics_v7 && !self.optics_v7 {
+            return Err("Aperture glow needs a v17 layer, clip or selection adapter. Choose Soft glow on older hosts.".into());
         }
         if required.optics_v6 && !self.optics_v6 {
             return Err("Gradient contours need a v15 layer, clip or selection adapter. Use a plain Outline on earlier hosts.".into());
@@ -654,6 +660,7 @@ impl Review {
                     Pass::Kernel { .. } => "3x3 kernel",
                     Pass::Lens { .. } => "Barrel lens",
                     Pass::Grain { .. } => "Seeded grain",
+                    Pass::Aperture { .. } => "Aperture glow",
                     Pass::Diffusion { perceptual: true, .. } => "Perceptual diffusion",
                     Pass::Diffusion { .. } => "Linear diffusion",
                     Pass::SoftGlow { .. } => "Soft glow",

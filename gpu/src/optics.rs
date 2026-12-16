@@ -106,7 +106,8 @@ fn fill_table(
 
 fn active(pass: &Pass) -> bool {
     match *pass {
-        Pass::Diffusion { gain, tint, .. }
+        Pass::Aperture { gain, tint, .. }
+        | Pass::Diffusion { gain, tint, .. }
         | Pass::Bloom { gain, tint, .. }
         | Pass::SoftGlow { gain, tint, .. }
         | Pass::Outline { gain, tint, .. } => tint.map(|c| c * gain) != [0.; 3],
@@ -151,6 +152,7 @@ pub(super) fn dispatch(
     let taps: usize = passes
         .iter()
         .map(|pass| match pass {
+            Pass::Aperture { .. } => 0,
             Pass::Diffusion { perceptual, .. } => {
                 if *perceptual {
                     32
@@ -425,6 +427,7 @@ impl Renderer {
                 };
 
                 match pass {
+                    Pass::Aperture { .. } => return None,
                     Pass::Diffusion {
                         radius,
                         threshold,

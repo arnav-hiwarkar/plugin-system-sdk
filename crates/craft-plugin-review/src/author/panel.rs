@@ -47,6 +47,7 @@ fn controls(pass: &mut Pass) -> (&'static str, [Axis; 3]) {
         Pass::Outline { gain, threshold, softness, .. } => {
             ("Outline", [slider("Gain", gain, 8.), slider("Threshold", threshold, 16.), Axis { min: 0.001, ..slider("Softness", softness, 4.) }])
         }
+        Pass::Aperture { gain, threshold, radius, .. } => light("Aperture", gain, threshold, radius),
         Pass::Bloom { gain, threshold, radius, .. } => light("Bloom", gain, threshold, radius),
         Pass::SoftGlow { gain, threshold, radius, .. } => light("Soft glow", gain, threshold, radius),
         Pass::Diffusion { gain, threshold, radius, .. } => light("Diffusion", gain, threshold, radius),

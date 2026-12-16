@@ -438,6 +438,13 @@ fn optical_panels_round_trip_the_catalog_and_isolate_the_selected_pass() {
         let mut review = Review::default();
         assert!(!review.import(&recipe.pack().unwrap()).unwrap().enabled);
         for host in [Adapter::EffectLayerV15, Adapter::FilmClipV15, Adapter::PhotoSelectionV15] {
+            if recipe.optics.as_ref().unwrap().version > 6 {
+                assert!(review.offer_for(host).is_err());
+            } else {
+                review.offer_for(host).unwrap();
+            }
+        }
+        for host in [Adapter::EffectLayerV17, Adapter::FilmClipV17, Adapter::PhotoSelectionV17] {
             review.offer_for(host).unwrap();
         }
         assert!(review.offer_for(Adapter::FilmDialogueV9).is_err());
@@ -567,6 +574,34 @@ fn panel_packages_negotiate_before_consent_and_search_across_tabs() {
             }
         }
         recipe.api = [1, 35];
+        assert!(recipe.pack().is_err());
+    }
+}
+
+#[cfg(feature = "author")]
+#[test]
+fn aperture_requires_reviewed_v17_destinations_and_valid_geometry() {
+    use craft_plugin_review::{Adapter::*, Template, recipe::optics::Pass};
+    for name in ["LanternLight", "NightGlass", "PrismStop"] {
+        let mut recipe = Template::named(name).unwrap().create("org.example.aperture").unwrap().recipe().unwrap();
+        let mut review = Review::default();
+        assert!(!review.import(&recipe.pack().unwrap()).unwrap().enabled);
+        for host in [EffectLayerV16, FilmClipV16, PhotoSelectionV16] {
+            assert!(review.offer_for(host).err().unwrap().contains("v17"));
+        }
+        for host in [EffectLayerV17, FilmClipV17, PhotoSelectionV17] {
+            assert!(review.offer_for(host).unwrap().required.optics_v7);
+        }
+        recipe.api = [1, 36];
+        assert!(recipe.pack().is_err());
+        recipe.api = [1, 37];
+        let plan = recipe.optics.as_mut().unwrap();
+        plan.version = 6;
+        assert!(plan.validate().is_err());
+        plan.version = 7;
+        if let Pass::Aperture { blades, .. } = &mut plan.passes[0] {
+            *blades = 2;
+        }
         assert!(recipe.pack().is_err());
     }
 }

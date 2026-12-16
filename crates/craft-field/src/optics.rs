@@ -1,5 +1,6 @@
 //! Ordered linear-light passes. Only typed numbers survive review and native persistence.
 use serde::{Deserialize, Serialize};
+mod aperture;
 mod diffusion;
 mod glass;
 pub use diffusion::{diffusion_decay, diffusion_response};
@@ -97,6 +98,17 @@ pub enum Pass {
         cell: u8,
         seed: u32,
     },
+    /// Circular (zero blades) or polygonal highlight footprint. Positive degrees turn clockwise.
+    Aperture {
+        radius: u8,
+        threshold: f32,
+        knee: f32,
+        gain: f32,
+        tint: [f32; 3],
+        blades: u8,
+        angle: f32,
+        aspect: f32,
+    },
     /// Two-sided exponential tails along each axis. Perceptual mode applies
     /// an sRGB-shaped response in the current primaries, then returns to linear.
     Diffusion {
@@ -181,7 +193,8 @@ impl Pass {
     /// Only spatial light-spreading passes expose these controls.
     pub fn glow(&self) -> Option<Glow> {
         match *self {
-            Self::Bloom { radius, threshold, knee, gain, tint }
+            Self::Aperture { radius, threshold, knee, gain, tint, .. }
+            | Self::Bloom { radius, threshold, knee, gain, tint }
             | Self::SoftGlow { radius, threshold, knee, gain, tint }
             | Self::Diffusion { radius, threshold, knee, gain, tint, .. } => Some(Glow { radius, threshold, knee, gain, tint }),
             _ => None,
@@ -220,8 +233,8 @@ pub struct Stack {
 
 impl Optics {
     pub fn validate(&self) -> Result<(), &'static str> {
-        if !(1..=6).contains(&self.version) || !(1..=4).contains(&self.passes.len()) {
-            return Err("Use optics v1–v6 with one to four passes.");
+        if !(1..=7).contains(&self.version) || !(1..=4).contains(&self.passes.len()) {
+            return Err("Use optics v1–v7 with one to four passes.");
         }
         for &p in &self.passes {
             let valid = match p {
@@ -229,9 +242,18 @@ impl Optics {
                 Pass::Grain { amount, chroma, cell, .. } => {
                     self.version >= 5 && (0.0..=0.5).contains(&amount) && unit(chroma) && (1..=32).contains(&cell)
                 }
+                Pass::Aperture { blades, angle, aspect, .. }
+                    if self.version < 7
+                        || !matches!(blades, 0 | 3..=12)
+                        || !(-180.0..=180.0).contains(&angle)
+                        || !(0.125..=1.0).contains(&aspect) =>
+                {
+                    false
+                }
                 Pass::Diffusion { .. } if self.version < 4 => false,
                 Pass::SoftGlow { .. } if self.version < 3 => false,
-                Pass::Diffusion { radius, threshold, knee, gain, tint, .. }
+                Pass::Aperture { radius, threshold, knee, gain, tint, .. }
+                | Pass::Diffusion { radius, threshold, knee, gain, tint, .. }
                 | Pass::SoftGlow { radius, threshold, knee, gain, tint }
                 | Pass::Bloom { radius, threshold, knee, gain, tint } => {
                     (1..=96).contains(&radius)
@@ -304,7 +326,8 @@ impl Optics {
                         *gain *= b;
                         *bias *= c;
                     }
-                    Pass::Diffusion { radius, threshold, gain, .. }
+                    Pass::Aperture { radius, threshold, gain, .. }
+                    | Pass::Diffusion { radius, threshold, gain, .. }
                     | Pass::SoftGlow { radius, threshold, gain, .. }
                     | Pass::Bloom { radius, threshold, gain, .. } => {
                         *radius = ((*radius as f32 * c).round() as u8).max(1);
@@ -368,6 +391,7 @@ impl Stack {
         };
         let Glow { radius, threshold, knee, gain, tint } = glow;
         let next = match *slot {
+            Pass::Aperture { blades, angle, aspect, .. } => Pass::Aperture { radius, threshold, knee, gain, tint, blades, angle, aspect },
             Pass::Bloom { .. } => Pass::Bloom { radius, threshold, knee, gain, tint },
             Pass::SoftGlow { .. } => Pass::SoftGlow { radius, threshold, knee, gain, tint },
             Pass::Diffusion { perceptual, .. } => Pass::Diffusion { radius, threshold, knee, gain, tint, perceptual },
@@ -536,6 +560,36 @@ impl Stack {
             return Ok(result);
         }
         self.render_source(size, scale, primaries, source, stop, comparison)
+    }
+
+    /// Blend a previously rendered full-strength result into the original
+    /// decoded surface. Both planes must share the same extent and primaries.
+    /// The host checks identity of the input, pass list and color transform.
+    pub fn mix_rendered(&self, original: &mut [Pixel], full: &[Pixel], stop: impl Fn() -> bool) -> Result<(), &'static str> {
+        self.validate()?;
+        if original.len() != full.len() || original.is_empty() || original.len() > LIMIT {
+            return Err("The cached optical result does not match the source.");
+        }
+        let mix = |(dst, src): (&mut [Pixel], &[Pixel])| {
+            for (p, &result) in dst.iter_mut().zip(src) {
+                let mut q = result;
+                if self.strength != 1.0 {
+                    self.blend(&mut q, *p);
+                }
+                *p = q;
+            }
+        };
+        for (dst, src) in original.chunks_mut(65536).zip(full.chunks(65536)) {
+            check(&stop)?;
+            #[cfg(feature = "parallel-optics")]
+            if dst.len() >= 16384 && rayon::current_num_threads() > 1 {
+                use rayon::prelude::*;
+                dst.par_chunks_mut(2048).zip(src.par_chunks(2048)).for_each(mix);
+                continue;
+            }
+            mix((dst, src));
+        }
+        check(&stop)
     }
 
     fn blend(&self, p: &mut Pixel, orig: Pixel) {
@@ -722,7 +776,7 @@ impl Stack {
             adjusted = self.plan.passes.clone();
             for pass in &mut adjusted {
                 match pass {
-                    Pass::Diffusion { radius, .. } | Pass::SoftGlow { radius, .. } | Pass::Bloom { radius, .. } => {
+                    Pass::Aperture { radius, .. } | Pass::Diffusion { radius, .. } | Pass::SoftGlow { radius, .. } | Pass::Bloom { radius, .. } => {
                         *radius = scaled(*radius, 1, 96) as u8
                     }
                     Pass::Grain { cell, amount, .. } => (*cell, *amount) = adjust_grain(*cell, *amount),
@@ -764,6 +818,15 @@ impl Stack {
                         glass::grain(&mut pixels, width, level, chroma, size as usize, seed, &stop)?;
                     }
                     Pass::Kernel { weights, amount, gain, bias } => convolve(&mut pixels, width, weights, amount, gain, bias, &stop)?,
+                    Pass::Aperture { radius, threshold, knee, gain, tint, blades, angle, aspect } => {
+                        aperture::Aperture {
+                            light: Glow { radius: scaled(radius, 1, 96) as u8, threshold, knee, gain, tint },
+                            blades,
+                            angle,
+                            aspect,
+                        }
+                        .apply(&mut pixels, width, k, &stop)?;
+                    }
                     Pass::Diffusion { radius, threshold, knee, gain, tint, perceptual } => {
                         diffusion::Diffusion {
                             decay: diffusion_decay(scaled(radius, 1, 96) as u8),
