@@ -14,30 +14,49 @@ const EDGE: usize = 17;
 pub enum Domain {
     Grid,
     Curve,
+    Kernel,
 }
 impl Domain {
-    fn side(self) -> usize {
-        if self == Self::Grid { EDGE } else { 1 }
+    fn dimensions(self) -> (usize, usize, usize) {
+        match self {
+            Self::Grid => (EDGE, EDGE, EDGE),
+            Self::Curve => (EDGE, 1, 1),
+            Self::Kernel => (3, 3, 1),
+        }
     }
     pub fn count(self) -> usize {
-        EDGE * self.side() * self.side()
+        let (width, height, depth) = self.dimensions();
+        width * height * depth
+    }
+    pub(super) fn plane(self, z: usize) -> Vec<[f32; 4]> {
+        let (width, height, _) = self.dimensions();
+        let axis = |i: usize| i as f32 / (width - 1) as f32;
+        (0..width * height)
+            .map(|i| match self {
+                Self::Grid | Self::Kernel => [axis(i % width), axis(i / width), axis(z), 1.0],
+                Self::Curve => [axis(i), axis(i), axis(i), 1.0],
+            })
+            .collect()
     }
     fn tag(self) -> &'static [u8; 8] {
         match self {
             Self::Grid => b"RGB17v01",
             Self::Curve => b"XYZ17v01",
+            Self::Kernel => b"KRN03v01",
         }
     }
     fn ready(self) -> &'static [u8; 8] {
         match self {
             Self::Grid => b"RGBready",
             Self::Curve => b"XYZready",
+            Self::Kernel => b"KRNready",
         }
     }
     fn arg(self) -> &'static str {
         match self {
             Self::Grid => "--rgb-worker",
             Self::Curve => "--curve-worker",
+            Self::Kernel => "--kernel-worker",
         }
     }
     fn len(self) -> usize {
@@ -68,15 +87,10 @@ pub fn worker<K>(
     let kernel = prepare(program)?;
     let mut reply = Vec::with_capacity(domain.len());
     reply.extend(domain.tag());
-    for z in 0..domain.side() {
-        let axis = |i: usize| i as f32 / (EDGE - 1) as f32;
-        let plane: Vec<_> = (0..EDGE * domain.side())
-            .map(|i| match domain {
-                Domain::Grid => [axis(i % EDGE), axis(i / EDGE), axis(z), 1.0],
-                Domain::Curve => [axis(i), axis(i), axis(i), 1.0],
-            })
-            .collect();
-        let pixels = run(&kernel, EDGE, domain.side(), &plane, until)?;
+    let (width, height, depth) = domain.dimensions();
+    for z in 0..depth {
+        let plane = domain.plane(z);
+        let pixels = run(&kernel, width, height, &plane, until)?;
         if pixels.len() != plane.len() || Instant::now() >= until {
             return Err("Incomplete or expired plane.");
         }
@@ -107,13 +121,13 @@ fn transfer(domain: Domain, mut input: impl Write, mut output: impl Read, source
     Ok(reply)
 }
 
-pub fn bake(domain: Domain, source: &[u8], current: impl Fn() -> bool) -> Result<String> {
+pub(super) fn request<T>(domain: Domain, source: &[u8], current: impl Fn() -> bool, decode: impl FnOnce(&[u8]) -> Result<T>) -> Result<T> {
     static SLOT: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _slot = SLOT.try_lock().map_err(|_| "A synthetic sample request is still finishing.")?;
     Program::parse(source)?;
     if !current() {
         return Err("Cancelled before starting.");
     }
+    let _slot = SLOT.try_lock().map_err(|_| "A synthetic sample request is still finishing.")?;
     let until = Instant::now() + Duration::from_secs(5);
     let reply = thread::scope(|scope| -> Result<_> {
         let mut child = process::start(domain.arg())?;
@@ -149,32 +163,47 @@ pub fn bake(domain: Domain, source: &[u8], current: impl Fn() -> bool) -> Result
             }
         }
     })?;
-    let curve = domain == Domain::Curve;
-    let mut cube = if curve { String::from(r#"{"schema":"craft.samples.1","values":["#) } else { format!("LUT_3D_SIZE {EDGE}\n") };
-    for (index, triplet) in reply[domain.tag().len()..].chunks_exact(12).enumerate() {
+    let result = decode(&reply[domain.tag().len()..])?;
+    if current() && Instant::now() < until { Ok(result) } else { Err("Cancelled or expired before adoption.") }
+}
+
+pub(super) fn sample(word: &[u8]) -> Result<f32> {
+    let v = f32::from_le_bytes(word.try_into().map_err(|_| "Incomplete sample.")?);
+    if !(0.0..=1.0).contains(&v) {
+        return Err("Worker returned an invalid sample.");
+    }
+    Ok(v)
+}
+
+pub fn bake(domain: Domain, source: &[u8], current: impl Fn() -> bool) -> Result<String> {
+    if domain == Domain::Kernel {
+        return Err("A kernel requires an optical recipe.");
+    }
+    request(domain, source, current, |reply| {
+        let curve = domain == Domain::Curve;
+        let mut cube = if curve { String::from(r#"{"schema":"craft.samples.1","values":["#) } else { format!("LUT_3D_SIZE {EDGE}\n") };
+        for (index, triplet) in reply.chunks_exact(12).enumerate() {
+            if curve {
+                if index > 0 {
+                    cube.push(',');
+                }
+                cube.push('[');
+            }
+            use std::fmt::Write as _;
+            for (i, word) in triplet.chunks_exact(4).enumerate() {
+                let v = sample(word)?;
+                let end = match (curve, i == 2) {
+                    (true, true) => ']',
+                    (true, false) => ',',
+                    (false, true) => '\n',
+                    (false, false) => ' ',
+                };
+                let _ = write!(cube, "{v:?}{end}");
+            }
+        }
         if curve {
-            if index > 0 {
-                cube.push(',');
-            }
-            cube.push('[');
+            cube.push_str("]}\n");
         }
-        use std::fmt::Write as _;
-        for (i, word) in triplet.chunks_exact(4).enumerate() {
-            let v = f32::from_le_bytes(word.try_into().map_err(|_| "Incomplete sample.")?);
-            if !(0.0..=1.0).contains(&v) {
-                return Err("Worker returned an invalid sample.");
-            }
-            let end = match (curve, i == 2) {
-                (true, true) => ']',
-                (true, false) => ',',
-                (false, true) => '\n',
-                (false, false) => ' ',
-            };
-            let _ = write!(cube, "{v:?}{end}");
-        }
-    }
-    if curve {
-        cube.push_str("]}\n");
-    }
-    if current() && Instant::now() < until { Ok(cube) } else { Err("Cancelled or expired before adoption.") }
+        Ok(cube)
+    })
 }

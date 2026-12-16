@@ -1,5 +1,6 @@
 //! Opt-in author computation over synthetic inputs only. No editor links this worker.
 mod formula;
+mod kernel;
 #[path = "bake/program.rs"]
 mod legacy;
 mod limits;
@@ -16,10 +17,11 @@ use wire::Domain;
 
 type Result<T> = std::result::Result<T, &'static str>;
 
-/// Select a three-dimensional Grade table or a sampled path for one operation.
+/// Select one synthetic input domain for this bake.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Target {
     Grid,
+    Kernel,
     Curve(Reference),
 }
 
@@ -27,6 +29,7 @@ impl Target {
     fn domain(self) -> Domain {
         match self {
             Self::Grid => Domain::Grid,
+            Self::Kernel => Domain::Kernel,
             Self::Curve(_) => Domain::Curve,
         }
     }
@@ -61,10 +64,10 @@ impl Source {
     /// Call only after an explicit choice of synthetic inputs. An unsuccessful
     /// request returns no partial table or draft. No editor permissions travel.
     pub fn bake(&self, target: Target, id: &str, current: impl Fn() -> bool) -> std::result::Result<Draft, String> {
-        let proposal = wire::bake(target.domain(), &self.bytes, &current)?;
         let draft = match target {
-            Target::Grid => Draft::from_cube(id, proposal.as_bytes())?,
-            Target::Curve(op) => SampledCurve::read(proposal.as_bytes())?.draft(id, op)?,
+            Target::Grid => Draft::from_cube(id, wire::bake(target.domain(), &self.bytes, &current)?.as_bytes())?,
+            Target::Kernel => kernel::draft(id, wire::request(Domain::Kernel, &self.bytes, &current, kernel::weights)?)?,
+            Target::Curve(op) => SampledCurve::read(wire::bake(target.domain(), &self.bytes, &current)?.as_bytes())?.draft(id, op)?,
         };
         draft.recipe()?.pack()?;
         if current() { Ok(draft) } else { Err("Cancelled before accepting the draft.".into()) }
@@ -76,6 +79,7 @@ pub fn worker_entry() -> Option<bool> {
     let mut args = std::env::args_os().skip(1);
     let domain = match args.next()?.to_str()? {
         "--rgb-worker" => Domain::Grid,
+        "--kernel-worker" => Domain::Kernel,
         "--curve-worker" => Domain::Curve,
         _ => return None,
     };
@@ -138,6 +142,19 @@ fn evaluate_legacy(program: &legacy::Program, pixel: [f32; 4]) -> Result<[f32; 4
         }
     }
     Ok([r[0], r[1], r[2], pixel[3]])
+}
+
+pub fn command(
+    args: &[&str],
+    operation: impl FnOnce(&str) -> crate::Result<Reference>,
+    run: impl FnOnce(&str, &str, Target) -> crate::Result<()>,
+) -> crate::Result<()> {
+    match args {
+        [file, "--allow-generated-grid", "--id", id] => run(file, id, Target::Grid),
+        [file, "--allow-generated-curve", op, "--id", id] => run(file, id, Target::Curve(operation(op)?)),
+        [file, "--allow-generated-kernel", "--id", id] => run(file, id, Target::Kernel),
+        _ => Err("Use bake <source.rgb> <--allow-generated-grid|--allow-generated-curve operation|--allow-generated-kernel> --id <owned-id>.".into()),
+    }
 }
 
 #[cfg(test)]

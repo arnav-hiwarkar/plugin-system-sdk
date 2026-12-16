@@ -9,6 +9,21 @@ craft-ext bake examples/bake/Spool.rgb --allow-generated-curve beacon --id studi
 
 Pigment rotates colors around the neutral axis. Change the five harmonics or either angle gain to alter the tint across brightness bands. Spool spirals inward. Halve its phase multiplier for a single turn. Both are original synthetic examples. Fine detail can disappear between samples.
 
+## Bake a custom 3×3 filter
+
+Review the formula first. In the CLI, grant one computation with `--allow-generated-kernel`. Press Enter in an interactive terminal to cancel. Each command writes an editable Grade recipe with Amount, Gain and Lift controls. Review the recipe before packing it. Baking alone installs nothing.
+
+```sh
+craft-ext bake examples/bake/Feather.rgb --allow-generated-kernel --id studio.example.feather
+craft-ext bake examples/bake/Chisel.rgb --allow-generated-kernel --id studio.example.chisel
+```
+
+The worker generates nine positions in row order. Input `r` runs from left to right and `g` from top to bottom, each taking 0, 0.5 and 1. Input `b` starts at zero. The center is (0.5, 0.5). Save the coordinates in local names before overwriting them.
+
+Each output triple encodes one signed weight as `(r - g) * (1 + 15 * b)`. Leave blue at zero for weights between −1 and 1. For example, a center output of (1, 0, 1/15) doubles the center pixel. Every channel must stay in [0, 1]. The sum of absolute weights must be positive and at most 16. There is no automatic normalization. Make the signed weights sum to one to preserve uniform colors at the default controls.
+
+[Feather](../examples/bake/Feather.rgb) softens detail with a separable tent. [Chisel](../examples/bake/Chisel.rgb) subtracts half of each horizontal neighbor from twice the center. Change the two coordinate tests in Chisel to sharpen vertically. Both formulas are original examples. Only the nine weights and ordinary Grade settings and controls enter the recipe. The editor applies the filter to RGB with repeated edge pixels and preserves alpha.
+
 ## Write a program
 
 ```text

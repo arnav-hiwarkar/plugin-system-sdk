@@ -1,0 +1,7 @@
+craft.rgb.2
+# Sharpen across horizontal neighbors while preserving flat fields.
+let center = (r == 0.5) * (g == 0.5)
+let side = (r != 0.5) * (g == 0.5)
+r = center
+g = side / 2
+b = center / 15

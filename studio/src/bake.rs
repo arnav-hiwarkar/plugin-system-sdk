@@ -82,6 +82,10 @@ impl Dialog {
                 }
             });
             ui.selectable_value(&mut self.target, Target::Grid, "Grade · 17³ SDR color table");
+            ui.selectable_value(&mut self.target, Target::Kernel, "Optics · 3×3 signed filter");
+            if self.target == Target::Kernel {
+                ui.label("Nine coordinates supply the weights. Red adds, green subtracts and blue sets the scale. Preview the filter before saving.");
+            }
             ui.horizontal_wrapped(|ui| {
                 ui.label("17-point curve");
                 for &operation in Reference::ALL {

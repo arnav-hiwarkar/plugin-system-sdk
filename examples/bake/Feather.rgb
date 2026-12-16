@@ -1,0 +1,7 @@
+craft.rgb.2
+# Normalized softening. Multiply two one-dimensional tent filters.
+let x = 1 - abs(r - 0.5)
+let y = 1 - abs(g - 0.5)
+r = x * y / 4
+g = 0
+b = 0
