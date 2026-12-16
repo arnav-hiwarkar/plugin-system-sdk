@@ -166,6 +166,29 @@ pub struct Optics {
     pub passes: Vec<Pass>,
 }
 
+/// Native animation values for one bound glow pass, at full resolution.
+/// Changes retain the reviewed kernel, light response and stack order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glow {
+    pub radius: u8,
+    pub threshold: f32,
+    pub knee: f32,
+    pub gain: f32,
+    pub tint: [f32; 3],
+}
+
+impl Pass {
+    /// Only spatial light-spreading passes expose these controls.
+    pub fn glow(&self) -> Option<Glow> {
+        match *self {
+            Self::Bloom { radius, threshold, knee, gain, tint }
+            | Self::SoftGlow { radius, threshold, knee, gain, tint }
+            | Self::Diffusion { radius, threshold, knee, gain, tint, .. } => Some(Glow { radius, threshold, knee, gain, tint }),
+            _ => None,
+        }
+    }
+}
+
 /// Linear working primaries supplied by the editor. The host owns transfer functions.
 #[derive(Clone, Copy, Debug)]
 pub enum Primaries {
@@ -335,6 +358,27 @@ impl Stack {
     /// Effective controls at scale 1, after evaluating the complete field.
     pub fn passes(&self) -> &[Pass] {
         &self.plan.passes
+    }
+
+    /// Set one existing glow by its zero-based position in the full stack.
+    /// Invalid values leave all passes unchanged, including on a failed edit.
+    pub fn set_glow(&mut self, index: usize, glow: Glow) -> Result<(), &'static str> {
+        let Some(slot) = self.plan.passes.get_mut(index) else {
+            return Err("Choose a pass in the current optical stack.");
+        };
+        let Glow { radius, threshold, knee, gain, tint } = glow;
+        let next = match *slot {
+            Pass::Bloom { .. } => Pass::Bloom { radius, threshold, knee, gain, tint },
+            Pass::SoftGlow { .. } => Pass::SoftGlow { radius, threshold, knee, gain, tint },
+            Pass::Diffusion { perceptual, .. } => Pass::Diffusion { radius, threshold, knee, gain, tint, perceptual },
+            _ => return Err("Only a reviewed glow pass has light controls."),
+        };
+        let previous = std::mem::replace(slot, next);
+        if let Err(error) = self.validate() {
+            self.plan.passes[index] = previous;
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Isolate a private preview of the first n already bound passes. Keep
@@ -1262,6 +1306,31 @@ fn crt(
 #[cfg(test)]
 mod plane_tests {
     use super::*;
+    #[test]
+    fn keyed_glow_preserves_pass_identity_and_rejects_invalid_changes_atomically() {
+        let mut stack = Optics {
+            version: 4,
+            passes: vec![
+                Pass::Crt { pitch: 4, scan: 0.2, grille: 0., split: 0 },
+                Pass::Diffusion { radius: 7, threshold: 0.4, knee: 0.2, gain: 1., tint: [1.; 3], perceptual: true },
+            ],
+        }
+        .bind(None, 1., 1., 0.7)
+        .unwrap();
+        let light = stack.passes()[1].glow().unwrap();
+        let original = stack.clone();
+        for invalid in [Glow { radius: 0, ..light }, Glow { gain: f32::NAN, ..light }, Glow { tint: [1.1; 3], ..light }] {
+            assert!(stack.set_glow(1, invalid).is_err());
+        }
+        assert!(stack.set_glow(0, light).is_err());
+        assert!(stack.set_glow(2, light).is_err());
+        assert_eq!(stack, original);
+        stack.set_glow(1, Glow { radius: 13, ..light }).unwrap();
+        assert!(matches!(stack.passes()[1], Pass::Diffusion { perceptual: true, radius: 13, .. }));
+        assert_eq!(stack.passes()[0], original.passes()[0]);
+        assert_eq!(stack.strength(), original.strength());
+    }
+
     #[cfg(feature = "parallel-optics")]
     #[test]
     fn indexed_prepare_keeps_bits_and_rejects_before_dispatch() {
