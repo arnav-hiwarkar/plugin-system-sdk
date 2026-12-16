@@ -323,6 +323,14 @@ fn check(stop: &impl Fn() -> bool) -> Result<(), &'static str> {
     if stop() { Err("Optics cancelled.") } else { Ok(()) }
 }
 
+const PIXEL_RANGE: &str = "Optics requires finite half-float range RGB and unit alpha.";
+
+enum Plane {
+    Decoded(Vec<Pixel>),
+    #[cfg(feature = "parallel-optics")]
+    Prepared(Vec<Pixel>),
+}
+
 impl Stack {
     /// Effective controls at scale 1, after evaluating the complete field.
     pub fn passes(&self) -> &[Pass] {
@@ -408,7 +416,103 @@ impl Stack {
         stop: impl Fn() -> bool,
         comparison: Option<&Comparison>,
     ) -> Result<Vec<Pixel>, &'static str> {
-        self.render_source(size, scale, primaries, (original, Some(decoded)), stop, comparison)
+        self.render_source(size, scale, primaries, (original, Some(Plane::Decoded(decoded))), stop, comparison)
+    }
+
+    fn prepare_pixel(&self, mut p: Pixel, k: [f32; 3]) -> Result<Pixel, &'static str> {
+        if !unit(p[3]) || p[..3].iter().any(|v| !(-65504.0..=65504.0).contains(v)) {
+            return Err(PIXEL_RANGE);
+        }
+        if p[3] == 0.0 {
+            p = [0.0; 4];
+        } else if self.contrast != 1.0 || self.saturation != 1.0 {
+            let grey = luma(p, k);
+            let pivot = 0.18 * p[3];
+            for v in &mut p[..3] {
+                *v = pivot + self.contrast * ((grey + self.saturation * (*v - grey)) - pivot);
+            }
+        }
+        Ok(p)
+    }
+
+    /// Read an immutable, already authorized source by index. Decoding, range
+    /// checks and color preparation share one pass into the private result.
+    /// Only pixel reads may run concurrently. Stop and GPU hooks run on the caller.
+    pub fn render_indexed_checked(
+        &self,
+        size: [usize; 2],
+        scale: f32,
+        primaries: Primaries,
+        read: impl Fn(usize) -> Pixel + Sync,
+        stop: impl Fn() -> bool,
+        comparison: Option<&Comparison>,
+    ) -> Result<Vec<Pixel>, &'static str> {
+        let plane = self.indexed_plane(size, scale, primaries, &read, &stop)?;
+        self.render_source(size, scale, primaries, (read, plane), stop, comparison)
+    }
+
+    /// Indexed input for a host that supplies its own proposal callback.
+    pub fn render_indexed_using(
+        &self,
+        size: [usize; 2],
+        scale: f32,
+        primaries: Primaries,
+        read: impl Fn(usize) -> Pixel + Sync,
+        stop: impl Fn() -> bool,
+        backend: impl FnOnce(&[Pass], [f32; 3], &[Pixel]) -> Option<Vec<Pixel>>,
+    ) -> Result<(Vec<Pixel>, bool), &'static str> {
+        let plane = self.indexed_plane(size, scale, primaries, &read, &stop)?;
+        self.render_inner(size, scale, primaries, (read, plane), stop, backend, None)
+    }
+
+    fn indexed_plane(
+        &self,
+        size: [usize; 2],
+        scale: f32,
+        primaries: Primaries,
+        read: &(impl Fn(usize) -> Pixel + Sync),
+        stop: &impl Fn() -> bool,
+    ) -> Result<Option<Plane>, &'static str> {
+        #[cfg(not(feature = "parallel-optics"))]
+        {
+            let _ = (size, scale, primaries, read, stop);
+            Ok(None)
+        }
+        #[cfg(feature = "parallel-optics")]
+        {
+            use rayon::prelude::*;
+            use std::sync::atomic::{AtomicBool, Ordering};
+            let [w, h] = size;
+            Self::admit(w, h)?;
+            let count = w * h;
+            if count < 262_144 || rayon::current_num_threads() == 1 {
+                return Ok(None);
+            }
+            self.validate()?;
+            if !scale.is_finite() || scale <= 0. {
+                return Err("Invalid optical scale.");
+            }
+            check(stop)?;
+            let k = primaries.coefficients();
+            let mut plane = Vec::new();
+            plane.try_reserve_exact(count).map_err(|_| "Insufficient optical frame memory.")?;
+            let invalid = AtomicBool::new(false);
+            const BATCH: usize = 65_536;
+            for start in (0..count).step_by(BATCH) {
+                check(stop)?;
+                let end = (start + BATCH).min(count);
+                plane.par_extend((start..end).into_par_iter().with_min_len(1024).map(|i| {
+                    self.prepare_pixel(read(i), k).unwrap_or_else(|_| {
+                        invalid.store(true, Ordering::Relaxed);
+                        [0.; 4]
+                    })
+                }));
+                if invalid.load(Ordering::Relaxed) {
+                    return Err(PIXEL_RANGE);
+                }
+            }
+            Ok(Some(Plane::Prepared(plane)))
+        }
     }
 
     fn render_source(
@@ -416,7 +520,7 @@ impl Stack {
         size: [usize; 2],
         scale: f32,
         primaries: Primaries,
-        source: (impl Fn(usize) -> Pixel, Option<Vec<Pixel>>),
+        source: (impl Fn(usize) -> Pixel, Option<Plane>),
         stop: impl Fn() -> bool,
         comparison: Option<&Comparison>,
     ) -> Result<Vec<Pixel>, &'static str> {
@@ -455,7 +559,7 @@ impl Stack {
         [width, height]: [usize; 2],
         scale: f32,
         primaries: Primaries,
-        (read, decoded): (impl Fn(usize) -> Pixel, Option<Vec<Pixel>>),
+        (read, decoded): (impl Fn(usize) -> Pixel, Option<Plane>),
         stop: impl Fn() -> bool,
         backend: impl FnOnce(&[Pass], [f32; 3], &[Pixel]) -> Option<Vec<Pixel>>,
         comparison: Option<&Comparison>,
@@ -467,42 +571,33 @@ impl Stack {
         }
         check(&stop)?;
         let k = primaries.coefficients();
-        let prepare = |mut p: Pixel| {
-            if !unit(p[3]) || p[..3].iter().any(|v| !(-65504.0..=65504.0).contains(v)) {
-                return Err("Optics requires finite half-float range RGB and unit alpha.");
-            }
-            if p[3] == 0.0 {
-                p = [0.0; 4];
-            } else if self.contrast != 1.0 || self.saturation != 1.0 {
-                let grey = luma(p, k);
-                let pivot = 0.18 * p[3];
-                for v in &mut p[..3] {
-                    *v = pivot + self.contrast * ((grey + self.saturation * (*v - grey)) - pivot);
+        let prepare = |p| self.prepare_pixel(p, k);
+        let mut pixels = match decoded {
+            #[cfg(feature = "parallel-optics")]
+            Some(Plane::Prepared(pixels)) => pixels,
+            Some(Plane::Decoded(mut plane)) => {
+                if plane.len() != width * height {
+                    return Err("Decoded plane does not match the optical frame.");
                 }
-            }
-            Ok(p)
-        };
-        let mut pixels = if let Some(mut plane) = decoded {
-            if plane.len() != width * height {
-                return Err("Decoded plane does not match the optical frame.");
-            }
-            for row in plane.chunks_exact_mut(width) {
-                check(&stop)?;
-                for p in row {
-                    *p = prepare(*p)?;
+                for row in plane.chunks_exact_mut(width) {
+                    check(&stop)?;
+                    for p in row {
+                        *p = prepare(*p)?;
+                    }
                 }
+                plane
             }
-            plane
-        } else {
-            let mut plane = Vec::new();
-            plane.try_reserve_exact(width * height).map_err(|_| "Insufficient optical frame memory.")?;
-            for y in 0..height {
-                check(&stop)?;
-                for x in 0..width {
-                    plane.push(prepare(read(y * width + x))?);
+            None => {
+                let mut plane = Vec::new();
+                plane.try_reserve_exact(width * height).map_err(|_| "Insufficient optical frame memory.")?;
+                for y in 0..height {
+                    check(&stop)?;
+                    for x in 0..width {
+                        plane.push(prepare(read(y * width + x))?);
+                    }
                 }
+                plane
             }
-            plane
         };
         let mut accelerated = false;
         let mut candidate = None;
@@ -1035,6 +1130,69 @@ fn crt(
 #[cfg(test)]
 mod plane_tests {
     use super::*;
+    #[cfg(feature = "parallel-optics")]
+    #[test]
+    fn indexed_prepare_keeps_bits_and_rejects_before_dispatch() {
+        use std::{
+            cell::Cell,
+            sync::atomic::{AtomicUsize, Ordering},
+        };
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+        pool.install(|| {
+            let plan = Optics { version: 3, passes: vec![Pass::Raster { lines: 49, depth: 0.8, phase: 0.27, gain: 1.1 }] };
+            let (w, h) = (769, 373);
+            let read = |i: usize| {
+                let a = (i % 7) as f32 / 6.;
+                [a * (i % 17) as f32, -1.25 * a, 0.375 * a, a]
+            };
+            for strength in [1., 0.45] {
+                let stack = plan.bind(None, 1.15, 0.78, strength).unwrap();
+                let serial = stack.render(w, h, 0.5, Primaries::Rec2020, read, || false).unwrap();
+                let prepared = stack.render_indexed_checked([w, h], 0.5, Primaries::Rec2020, read, || false, None).unwrap();
+                assert_eq!(serial.len(), prepared.len());
+                for (left, right) in serial.iter().zip(prepared) {
+                    assert_eq!(left.map(f32::to_bits), right.map(f32::to_bits));
+                }
+            }
+            let stack = plan.bind(None, 1., 1., 1.).unwrap();
+            let attempted = Cell::new(false);
+            for i in [0, 65_535, 65_536, w * h - 1] {
+                let result = stack.render_indexed_using(
+                    [w, h],
+                    1.,
+                    Primaries::DisplayP3,
+                    |j| if i == j { [0., f32::INFINITY, 0., 1.] } else { read(j) },
+                    || false,
+                    |_, _, _| {
+                        attempted.set(true);
+                        None
+                    },
+                );
+                assert_eq!(result.unwrap_err(), PIXEL_RANGE);
+                assert!(!attempted.get());
+            }
+            let reads = AtomicUsize::new(0);
+            let caller = std::thread::current().id();
+            let result = stack.render_indexed_checked(
+                [w, h],
+                1.,
+                Primaries::Rec709,
+                |i| {
+                    reads.fetch_add(1, Ordering::Relaxed);
+                    read(i)
+                },
+                || {
+                    assert_eq!(std::thread::current().id(), caller);
+                    reads.load(Ordering::Relaxed) > 0
+                },
+                None,
+            );
+            assert!(result.is_err());
+            assert_eq!(reads.load(Ordering::Relaxed), 65_536);
+            assert!(stack.render_indexed_checked([usize::MAX, h], 1., Primaries::Rec709, |_| unreachable!(), || false, None).is_err());
+        });
+    }
+
     #[test]
     fn gradient_contours_distinguish_a_black_cutout_from_a_brightness_step() {
         let colors = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];

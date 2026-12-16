@@ -330,9 +330,8 @@ impl Selection {
             let v = i as f32 / 255.0;
             if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
         });
-        let (frame, accelerated) = stack.render_using(
-            width,
-            self.pixels.len() / width,
+        let (frame, accelerated) = stack.render_indexed_using(
+            [width, self.pixels.len() / width],
             1.0,
             space,
             |i| {
