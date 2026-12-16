@@ -45,12 +45,15 @@ fn run() -> Result<()> {
         .collect::<std::result::Result<Vec<_>, _>>()?;
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
-        ["--help" | "-h"] => line(USAGE),
-        ["portable", rest @ ..] => portable::run(rest),
+        ["--help" | "-h"] => {
+            line(USAGE)?;
+            line("Append --for <editor> [--revision] to live, mesh, portable or spatial to verify and save both editable source and the Off package.")
+        }
+        ["portable", rest @ ..] => import_recipe(rest, portable::draft),
         ["audio", args @ ..] => audio::run(args),
-        ["live", args @ ..] => live::run(args),
-        ["mesh", args @ ..] => mesh::run(args),
-        ["spatial", rest @ ..] => spatial::run(rest),
+        ["live", args @ ..] => import_recipe(args, live::draft),
+        ["mesh", args @ ..] => import_recipe(args, mesh::draft),
+        ["spatial", rest @ ..] => import_recipe(rest, spatial::draft),
         ["bake", file, "--allow-generated-grid", "--id", id] => bake(file, id, craft_ext::bake::Target::Grid),
         ["bake", file, "--allow-generated-curve", op, "--id", id] => bake(file, id, craft_ext::bake::Target::Curve(operation(op)?)),
         ["cpp", template, "--id", id] => cpp::export(template, id),
@@ -403,6 +406,21 @@ fn templates(query: &str, editor: Option<&str>) -> Result<()> {
         return Err("No matching templates. Try fewer words or use EffectCraft, FilmCraft or PhotoCraft.".into());
     }
     Ok(())
+}
+
+// All portable inputs share one destination gate and conflict policy.
+fn import_recipe(args: &[&str], load: fn(&[&str]) -> Result<Draft>) -> Result<()> {
+    let (args, target) = match args {
+        [rest @ .., "--for", editor, "--revision"] => (rest, Some((*editor, true))),
+        [rest @ .., "--for", editor] => (rest, Some((*editor, false))),
+        rest => (rest, None),
+    };
+    let draft = load(args)?;
+    if let Some((editor, revision)) = target {
+        let (source, recipe) = draft.prepare()?;
+        return line(&craft_ext::pair::save(Path::new("."), &source, &recipe.pack()?, editor, revision)?);
+    }
+    write_recipe(&draft.id, &draft.source()?)
 }
 
 fn write_recipe(id: &str, source: &[u8]) -> Result<()> {

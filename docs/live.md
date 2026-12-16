@@ -5,10 +5,11 @@ Open [Ripples.live](../examples/live/Ripples.live) in Studio or drop it on the w
 For a standalone command line workflow, start in an empty directory. Substitute your own reverse-domain ID and a real input path.
 
 ```sh
-craft-ext live /path/to/Ripples.live --id org.example.ripples
-craft-ext pack org.example.ripples.json --for photocraft
+craft-ext live /path/to/Ripples.live --id org.example.ripples --for photocraft
 craft-ext verify org.example.ripples.json org.example.ripples.craftplugin --for photocraft
 ```
+
+With --for, the live, mesh, spatial and portable commands validate the destination before saving both files. Append --revision to name each pair by digest. Omit --for for just the editable JSON.
 
 In PhotoCraft select pixels on an unlocked RGB8 layer. Open **Filter → Plugins → Plugin Package…**, choose the file and check the request before enabling. Preview, then Cancel or Apply. Undo removes the applied edit. Import starts Off each time.
 

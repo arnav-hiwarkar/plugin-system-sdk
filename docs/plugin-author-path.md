@@ -6,6 +6,18 @@ Use the kit and editors from the same local handoff. These are development inter
 The source and package pairs in [examples/recipes](../examples/recipes/) are ready for the
 editor workflow. The desktop builds are local development builds.
 
+## Start with an algorithm or a file
+
+[Write a formula](live.md) in Studio or a text editor. A loop expands to a finite graph at author time. [Place objects from an OBJ](mesh.md), [build a path](spatial.md) or [turn a palette into a Grade](portable.md). The optional --for flag checks the chosen editor before writing source and package together. Add --revision for a new pair named by digest. Keep input paths separate from outputs.
+
+```sh
+craft-ext live Ripples.live --id org.example.ripples --for photocraft
+craft-ext mesh fan.obj --id org.example.fan --surface 28 --drop --for effectcraft
+craft-ext portable Embers.gpl --id org.example.embers --for filmcraft
+```
+
+[Process a WAV](audio.md) to a new local file with a bounded DSP chain. This export stays separate from Dialogue's camera and Volume tools. The editors never load native libraries, custom shaders or executable guests from these files.
+
 ## Make your first editable package
 
 Choose a template and an ID you own. These commands run in an empty working folder with the local binaries on your path.

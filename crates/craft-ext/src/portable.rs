@@ -1,11 +1,11 @@
-use crate::{Result, write_recipe};
+use crate::Result;
 use craft_ext::bounded;
 use craft_plugin_review::{Interpolation, Palette, PaletteFormat};
 use std::path::Path;
 
 const USAGE: &str = "Usage: craft-ext portable <palette.gpl|palette.pal> --id <owned-id> [--pick 1,3,5,6] [--mode smooth|linear|nearest]";
 
-pub(super) fn run(args: &[&str]) -> Result<()> {
+pub(super) fn draft(args: &[&str]) -> Result<super::Draft> {
     let [file, rest @ ..] = args else { return Err(USAGE.into()) };
     let path = Path::new(file);
     let format = PaletteFormat::from_extension(path.extension().and_then(|s| s.to_str()).unwrap_or_default())?;
@@ -21,7 +21,7 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
         .into());
     }
     let draft = palette.draft(id, &picks, mode)?;
-    write_recipe(id, &draft.source()?)
+    Ok(draft)
 }
 
 fn options_for(mut args: &[&str]) -> Result<(Vec<usize>, Interpolation)> {
@@ -66,7 +66,7 @@ mod tests {
     #[test]
     fn refuses_executable_names_even_without_a_file_or_id() {
         for file in ["missing.WASM", "missing.JsX", "missing.jsxbin"] {
-            assert!(run(&[file]).unwrap_err().to_string().contains("cannot be loaded"));
+            assert!(draft(&[file]).unwrap_err().to_string().contains("cannot be loaded"));
         }
     }
 

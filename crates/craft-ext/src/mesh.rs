@@ -1,9 +1,9 @@
-use super::{Path, Result, bounded, write_recipe};
+use super::{Path, Result, bounded};
 use craft_plugin_review::{MeshPlacement, ObjMesh, recipe::Simulation};
 
 const USAGE: &str = "Usage: craft-ext mesh <geometry.obj> --id <owned-id> [--vertices|--edges|--surface <1..31>] [--drop]";
 
-pub(crate) fn run(args: &[&str]) -> Result<()> {
+pub(crate) fn draft(args: &[&str]) -> Result<super::Draft> {
     let [file, "--id", id, options @ ..] = args else {
         return Err(USAGE.into());
     };
@@ -19,5 +19,5 @@ pub(crate) fn run(args: &[&str]) -> Result<()> {
     };
     let mesh = ObjMesh::read(&bounded(Path::new(file), ObjMesh::MAX_BYTES)?)?;
     let draft = mesh.draft(id, placement, simulation, || true)?;
-    write_recipe(id, &draft.source()?)
+    Ok(draft)
 }

@@ -213,3 +213,33 @@ fn create_and_verify_require_matching_source_and_an_explicit_destination() {
     run(root, &create, false);
     assert_eq!(fs::read_to_string(json).unwrap(), source);
 }
+
+#[test]
+fn imported_sources_use_the_same_off_and_destination_checks() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    for (cmd, source, editor) in [
+        ("live", "live/Ripples.live", "PhotoCraft"),
+        ("mesh", "mesh/lantern.obj", "EffectCraft"),
+        ("spatial", "spatial/swing.json", "EffectCraft"),
+        ("portable", "portable/Embers.gpl", "FilmCraft"),
+    ] {
+        let id = format!("org.example.{cmd}");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples").join(source);
+        let args = [cmd, path.to_str().unwrap(), "--id", &id, "--for", editor];
+        if cmd == "live" {
+            let mut wrong = args;
+            wrong[5] = "FilmCraft";
+            run(root, &wrong, false);
+            assert_eq!(fs::read_dir(root).unwrap().count(), 0);
+        }
+        let output = run(root, &args, true);
+        assert!(output.contains("Off"));
+        assert_eq!(run(root, &args, true), output);
+        let package = format!("{id}.craftplugin");
+        assert!(run(root, &["verify", &format!("{id}.json"), &package, "--for", editor], true).contains("Matching source"));
+        let mut revision = args.to_vec();
+        revision.push("--revision");
+        assert!(run(root, &revision, true).contains(&format!("{id}-")));
+    }
+}
