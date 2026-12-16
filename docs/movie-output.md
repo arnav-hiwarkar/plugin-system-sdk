@@ -29,8 +29,12 @@ including `finish`, then **replace the provisional sample entry** using the fina
 Unexpected sizes, discontinuities, changed sequence headers, missing pictures or a
 failed child abort export. Limits are 32 MiB per packet, 96 MiB queued payload and
 256 outstanding pictures. These are host queue limits, not a cap on codec memory.
-Dropping the session closes the pipes and reaps the child. A blocking write or
-flush can delay cancellation until the encoder responds.
+Attach the native stop flag with `set_cancel`. The shared EncoderPipe owns and
+reaps the helper even if a reader fails or an export is abandoned. It observes
+cancellation during an active write or final flush. Each picture write and the
+final flush has a 60-second deadline independent of rendering time. A job with
+an unusually expensive final drain may need a different encoder. The helper
+only handles video. No project path or plugin-supplied argument crosses the pipe.
 
 ## Rendering and hardware video
 

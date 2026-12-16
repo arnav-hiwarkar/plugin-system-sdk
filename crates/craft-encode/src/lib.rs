@@ -1,6 +1,8 @@
 //! Desktop host video encoding. Only raw planes cross the pipe. The host owns the destination and mux.
-use std::io::{self, BufReader, Read, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+mod pipe;
+pub use pipe::EncoderPipe;
+use std::io::{self, BufReader, Read};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
@@ -105,22 +107,22 @@ fn parse(mut reader: impl Read, c: Config, queue: &Mutex<Queue>) -> io::Result<V
     }
     let mut av1c = vec![];
     let mut count = 0u64;
-    let mut frame = [0; 12];
+    let mut frame = [0; 14];
     while reader.read(&mut frame[..1])? != 0 {
         reader.read_exact(&mut frame[1..])?;
         let size = u32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]) as usize;
-        if !(3..=MAX_PACKET).contains(&size) || frame[4..] != count.to_le_bytes() {
+        if !(3..=MAX_PACKET).contains(&size) || frame[4..12] != count.to_le_bytes() {
             return Err(invalid("invalid temporal unit size or timestamp"));
         }
-        let mut data = vec![0; size];
-        reader.read_exact(&mut data)?;
-        if !data.starts_with(&[0x12, 0]) {
+        if frame[12..] != [0x12, 0] {
             return Err(invalid("missing temporal delimiter"));
         }
-        let key = data[2] == 0x0a;
+        let mut data = vec![0; size - 2];
+        reader.read_exact(&mut data)?;
+        let key = data[0] == 0x0a;
         if key {
-            let len = usize::from(*data.get(3).ok_or_else(|| invalid("truncated sequence"))?);
-            let seq = data.get(4..4 + len).filter(|b| (4..128).contains(&b.len())).ok_or_else(|| invalid("invalid sequence length"))?;
+            let len = usize::from(*data.get(1).ok_or_else(|| invalid("truncated sequence"))?);
+            let seq = data.get(2..2 + len).filter(|b| (4..128).contains(&b.len())).ok_or_else(|| invalid("invalid sequence length"))?;
             if seq[0] & 0xfd != 0 || seq[1] >> 4 != 0 {
                 return Err(invalid("expected one untimed Main operating point"));
             }
@@ -128,14 +130,13 @@ fn parse(mut reader: impl Read, c: Config, queue: &Mutex<Queue>) -> io::Result<V
             let tier = if level > 7 && seq[3] & 4 != 0 { 128 } else { 0 };
             if av1c.is_empty() {
                 av1c.extend([0x81, level, tier | if c.depth == 10 { 0x4c } else { 0x0c }, 0]);
-                av1c.extend_from_slice(&data[2..4 + len]);
-            } else if av1c[4..] != data[2..4 + len] {
+                av1c.extend_from_slice(&data[..2 + len]);
+            } else if av1c[4..] != data[..2 + len] {
                 return Err(invalid("sequence changed during export"));
             }
         } else if av1c.is_empty() {
             return Err(invalid("missing initial sequence header"));
         }
-        data.drain(..2);
         let mut q = queue.lock().map_err(|_| invalid("reader interrupted"))?;
         if q.packets.len() >= MAX_DELAY as usize || q.bytes + data.len() > MAX_BATCH {
             return Err(invalid("packet backlog exceeded"));
@@ -152,8 +153,7 @@ fn parse(mut reader: impl Read, c: Config, queue: &Mutex<Queue>) -> io::Result<V
 
 /// A bounded encoder for one MP4 track. Drop cancels outstanding work and reaps the process.
 pub struct Svt {
-    child: Child,
-    input: Option<ChildStdin>,
+    pipe: EncoderPipe,
     task: Option<JoinHandle<io::Result<Vec<u8>>>>,
     queue: Arc<Mutex<Queue>>,
     config: Vec<u8>,
@@ -213,17 +213,11 @@ impl Svt {
             cmd.args(["--level", &format!("{}.{}", l / 10, l % 10)]);
         }
         let mut child = cmd.spawn()?;
-        let input = child.stdin.take();
-        let mut s = Self {
-            child,
-            input,
-            task: None,
-            queue: Arc::default(),
-            config: vec![0x81, 0, if c.depth == 10 { 0x4c } else { 0x0c }, 0],
-            bytes,
-            pending: 0,
-        };
-        let stdout = s.child.stdout.take().ok_or_else(|| invalid("missing pipe"))?;
+        let output = child.stdout.take();
+        let pipe = EncoderPipe::new(child)?;
+        let mut s =
+            Self { pipe, task: None, queue: Arc::default(), config: vec![0x81, 0, if c.depth == 10 { 0x4c } else { 0x0c }, 0], bytes, pending: 0 };
+        let stdout = output.ok_or_else(|| invalid("missing pipe"))?;
         let queue = s.queue.clone();
         s.task = Some(thread::Builder::new().name("craft-svt".into()).spawn(move || parse(BufReader::new(stdout), c, &queue))?);
         Ok(s)
@@ -248,18 +242,18 @@ impl Svt {
         if planes.iter().try_fold(0usize, |n, p| n.checked_add(p.len())) != Some(self.bytes) {
             return Err(invalid("wrong picture size"));
         }
-        let input = self.input.as_mut().ok_or_else(|| invalid("stream closed"))?;
-        for p in planes {
-            input.write_all(p)?;
-        }
+        self.pipe.write(planes)?;
         self.pending += 1;
         self.drain()
     }
+    /// Interrupt an active pipe when the editor stops this export.
+    pub fn set_cancel(&mut self, cancel: Arc<std::sync::atomic::AtomicBool>) {
+        self.pipe.set_cancel(cancel);
+    }
     pub fn finish(&mut self) -> io::Result<Vec<Packet>> {
-        drop(self.input.take());
+        let status = self.pipe.finish()?;
         let task = self.task.take().ok_or_else(|| invalid("stream closed"))?;
         let result = task.join().map_err(|_| invalid("packet reader panicked"))?;
-        let status = self.child.wait()?;
         if !status.success() {
             return Err(invalid(&format!("encoding failed ({status})")));
         }
@@ -274,9 +268,7 @@ impl Svt {
 
 impl Drop for Svt {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        drop(self.input.take());
-        let _ = self.child.wait();
+        self.pipe.stop();
         if let Some(t) = self.task.take() {
             let _ = t.join();
         }
@@ -308,6 +300,10 @@ mod tests {
             let frame = vec![0u8; c.bytes().unwrap()];
             let mut abandoned = Svt::new(c).unwrap();
             abandoned.send(frame.clone()).unwrap();
+            let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            abandoned.set_cancel(cancel.clone());
+            cancel.store(true, std::sync::atomic::Ordering::Release);
+            assert_eq!(abandoned.finish().unwrap_err().kind(), io::ErrorKind::Interrupted);
             drop(abandoned);
             let mut enc = Svt::new(c).unwrap();
             assert!(enc.send(vec![0; 1]).is_err());
