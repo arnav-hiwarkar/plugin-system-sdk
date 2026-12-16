@@ -1,6 +1,14 @@
 # Place native solids on OBJ geometry
 
-Use a local OBJ to lay out editable spheres in an EffectCraft Formation. The package contains a numeric position program, a **Mesh scale** slider and optional sphere physics. Faces guide placement only. The editor receives no OBJ, mesh renderer, textures, filenames or resource requests.
+Use a local OBJ to lay out editable spheres in an EffectCraft Formation. The package contains a numeric position program, a **Mesh scale** slider and optional sphere physics. Faces guide placement only. This authoring path sends only positions to the editor.
+
+To change the shape of the solids themselves, open a Formation such as
+[OrbitPath](../examples/recipes/OrbitPath.craftplugin) in the local EffectCraft build.
+Before enabling it, choose **Choose OBJ…** and pick [Lantern](../examples/mesh/lantern.obj).
+Review the mesh counts and the selected layer. Preview with the native camera before
+applying. EffectCraft embeds a copy of the geometry with editable native transforms.
+The original formation bodies still determine collisions. Textures, material libraries,
+normals and texture coordinates are unsupported.
 
 ## Try two shapes
 
