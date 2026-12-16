@@ -33,9 +33,9 @@ alpha, non-finite pixels, guest refusal and successful custom arithmetic. A trap
 
 ## A separate frame worker
 
-The opt-in isolated example embeds one developer-built module with Iris and Relief in the executable. Its command line accepts five numbers and no guest path. The parent sends only one generated RGBA frame and parameters over private pipes. The child receives an empty environment, compiles once, runs fresh instances for each tile, and returns one proposal. The parent checks framing, size, color and original alpha again. Cancellation, worker failure or a five-second deadline drops the entire frame and kills and reaps the worker. The I/O thread runs separately so a blocked transfer does not hold the cancellation path. A terminal user can press Enter to cancel.
+The opt-in isolated example embeds one developer-built module with Iris, Relief and Trail in the executable. Its command line accepts five numbers and no guest path. The parent sends only one generated RGBA frame and parameters over private pipes. The child receives an empty environment, compiles once, runs fresh instances for each tile, and returns one proposal. The parent checks framing, size, color and original alpha again. Cancellation, worker failure or a five-second deadline drops the entire frame and kills and reaps the worker. The I/O thread runs separately so a blocked transfer does not hold the cancellation path. A terminal user can press Enter to cancel.
 
-After authorization to build, use an isolated local checkout and the nested workspace's default target directory. Build the example guest with the iris feature immediately before embedding it. Keep the build directory under trusted developer control.
+After authorization to build, use an isolated local checkout and the nested workspace's default target directory. Build the example guest with the iris feature immediately before embedding it. Keep the build directory under trusted developer control. The isolated example also requires a separately reviewed copy at `target/reviewed-iris.wasm` before building the host. See below.
 
 ```sh
 cargo build --locked -p craft-tile-example --target wasm32-unknown-unknown --release --features iris
@@ -94,7 +94,7 @@ Both parent paths use the same fixed launcher. A missing executable, rejected pr
 
 * On the Archbox layout, the parent uses the system Bubblewrap executable. It requests private network, user, process, host and IPC namespaces, disables nested user namespaces and exposes only the executable and system library tree read-only. Other Linux layouts may decline. No editor, author directory or home directory is mounted.
 * The Mac development path uses the installed sandbox-exec utility with [a deny-by-default profile](../../crates/craft-ext/src/bake/worker.sb). The profile names the worker by parameter, imports the operating system dyld bootstrap profile for its system cache and Cryptex paths, limits additional reads to that executable and system library trees, and omits network access. This utility is deprecated. Do not depend on it for distribution.
-* The policies and both startup handshakes are unverified. Before any live data work, exercise startup failure, read and network denial, timeout during compile and transfer, memory pressure, cancellation and process-tree teardown on each supported system. Retain the separate import-free module boundary. Host-generated arithmetic and developer-built Iris and Relief are the only proposed inputs.
+* The policies and both startup handshakes are unverified. Before any live data work, exercise startup failure, read and network denial, timeout during compile and transfer, memory pressure, cancellation and process-tree teardown on each supported system. Retain the separate import-free module boundary. Host-generated arithmetic and developer-built Iris, Relief and Trail are the only proposed inputs.
 
 ## Bake a portable path
 
@@ -109,3 +109,50 @@ craft-ext pack studio.example.arc.json --for effectcraft
 ```
 
 [Arc](examples/bake/Arc.rgb) moves a light along a parabola. [Ease](examples/bake/Ease.rgb) supplies eased XY progress and a faster fade for Motion. The [author guide](../../docs/plugin-author-path.md) covers all nine mappings. Intermediate values use piecewise linear interpolation. A narrow peak or abrupt step may need a different program. Keep the numeric source separately. Only ordinary field instructions and constants reach an editor.
+
+## Two-pass neighborhood preview
+
+Trail spreads bright edges into differently colored echoes. Rows read the original image, then
+columns read the completed row result. The example generates diagonal lines and a diamond on a
+181 × 157 background. No file or editor supplies pixels. Use the explicit synthetic preview
+permission with phase, horizontal reach, vertical reach, color separation and mix, all in [0, 1].
+Each reach rounds to one, two or three pixels. Phase swaps red and blue emphasis across the
+two sides. Zero mix keeps the input. Alpha stays fixed, including at transparent edges.
+
+For **all three isolated modes**, review the local guest source and locked build inputs first.
+Retain the wasm from that trusted iris-feature build separately as `target/reviewed-iris.wasm`
+in the nested workspace before compiling the host. Rebuild the candidate from the same reviewed
+inputs. Never automatically refresh the reviewed copy from the candidate. A missing reference
+stops host compilation. Both parent and worker check exact byte equality before worker compilation
+or pixel transfer. Rebuild the host after changing either embedded file. This assumes a trusted
+developer and build directory. It provides no signing or provenance service. The low-level
+`Kernel::compile` API and standalone compare and timing tools remain trusted test harnesses only.
+
+With both files staged and authorization to test locally, use the nested workspace.
+
+```sh
+cargo test --offline --locked -p craft-tile-preview --test it
+cargo test --offline --locked -p craft-tile-preview --features embedded-iris --example isolated
+cargo run --offline --locked -p craft-tile-preview --features embedded-iris --example isolated -- --allow-synthetic-trail 0.9 1 0.5 1 0.8 > trail.ppm
+```
+
+The example test checks the reviewed guest in a test process against a whole-image calculation,
+including narrow images and partial tiles. It does not qualify the OS sandbox. The preview uses
+the existing confined neighborhood worker. One byte before readiness selects Relief (1) or
+Trail (2). Each has a distinct response tag. No new worker command or host import is available.
+Press Enter on a terminal to cancel. The parent discards the proposal and reaps the worker on
+cancellation, failed transfer or timeout. Retry with a fresh invocation. An empty redirected file
+can remain after failure.
+
+For a standalone pair use `tile!(separable, rows, columns)` with two functions of type
+`fn(&mut [Pixel], Window) -> bool` and choose `Sampling::Separable { radius: 3 }` in the trusted
+host. The combined form in [the example](example/src/lib.rs) keeps both single-pass exports too.
+Read an immutable copy while writing each tile. Sample along the active axis only, at most the
+planned radius (1–8), and clamp at the window boundary. Only the interior survives. The radius
+is an author contract for seam-free results. The guest can see its entire supplied window.
+Each axis gets up to 64 pixels across and 64 minus twice the radius along the active axis
+before adding overlap. Both passes together must fit the same 36 tiles, 81,920 samples and
+83,720,000 fuel. Trail uses 21 tiles, 61,832 samples and at most 62,882,000 fuel.
+A 200 × 200 request at radius three is refused before reading pixels. The worker retains at
+most three 1 MiB frame buffers and two 64 KiB transfer tiles. The guest scanline snapshot uses 1 KiB
+inside the existing 2 MiB guest memory. Compiler and process overhead remain separate.

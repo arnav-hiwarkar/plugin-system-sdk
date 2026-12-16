@@ -16,7 +16,7 @@ fn warm_print(tile: &mut [Pixel], _width: usize) -> bool {
 }
 
 #[cfg(feature = "iris")]
-craft_tile_author::tile!(window, iris, stencil, relief);
+craft_tile_author::tile!(window, iris, stencil, relief, separable, rows, columns);
 
 #[cfg(feature = "iris")]
 fn iris(tile: &mut [Pixel], window: craft_tile_author::Window) -> bool {
@@ -58,6 +58,48 @@ fn relief(tile: &mut [Pixel], window: craft_tile_author::Window) -> bool {
             let tint = *c - luma[i] * a;
             let shade = (light + retain * tint).clamp(0.0, a);
             *c = (*c + depth * (shade - *c)).clamp(0.0, 16.0 * a);
+        }
+    }
+    true
+}
+
+#[cfg(feature = "iris")]
+fn rows(tile: &mut [Pixel], window: craft_tile_author::Window) -> bool {
+    trail(tile, window, 0)
+}
+
+#[cfg(feature = "iris")]
+fn columns(tile: &mut [Pixel], window: craft_tile_author::Window) -> bool {
+    trail(tile, window, 1)
+}
+
+#[cfg(feature = "iris")]
+fn trail(tile: &mut [Pixel], window: craft_tile_author::Window, axis: usize) -> bool {
+    let width = window.extent[0] as usize;
+    let length = window.extent[axis] as usize;
+    let stride = if axis == 0 { 1 } else { width };
+    // One immutable scanline is enough for either separable pass. Initializing a
+    // full 64 KiB tile can exhaust the fixed fuel allowance on a 1-pixel edge.
+    let mut snapshot = [[0.0; 4]; 64];
+    let [horizontal, vertical, split, mix] = window.controls;
+    let distance = 1 + (2.0 * [horizontal, vertical][axis]).round() as usize;
+    let bias = split * (window.phase - 0.5);
+    let weights = [0.5 + bias, 0.5, 0.5 - bias];
+    for line in 0..window.extent[1 - axis] as usize {
+        let base = if axis == 0 { line * width } else { line };
+        for (pos, value) in snapshot[..length].iter_mut().enumerate() {
+            *value = tile[base + pos * stride];
+        }
+        for pos in 0..length {
+            let pixel = &mut tile[base + pos * stride];
+            let before = snapshot[pos.saturating_sub(distance)];
+            let after = snapshot[(pos + distance).min(length - 1)];
+            let alpha = pixel[3];
+            for (channel, weight) in weights.into_iter().enumerate() {
+                let light = before[channel] * weight + after[channel] * (1.0 - weight);
+                let center = pixel[channel];
+                pixel[channel] = (center + mix * (light - center).max(0.0)).min(16.0 * alpha);
+            }
         }
     }
     true

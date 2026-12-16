@@ -56,6 +56,16 @@ macro_rules! tile {
         $crate::tile!(window, $process);
         $crate::tile!(@window craft_tile_stencil_v2, $stencil);
     };
+    (separable, $rows:path, $columns:path) => {
+        $crate::tile!(@storage);
+        $crate::tile!(@window craft_tile_horizontal_v2, $rows);
+        $crate::tile!(@window craft_tile_vertical_v2, $columns);
+    };
+    (window, $process:path, stencil, $stencil:path, separable, $rows:path, $columns:path) => {
+        $crate::tile!(window, $process, stencil, $stencil);
+        $crate::tile!(@window craft_tile_horizontal_v2, $rows);
+        $crate::tile!(@window craft_tile_vertical_v2, $columns);
+    };
     (@window $entry:ident, $process:path) => {
         $crate::tile!(@entry $entry(w:u32,h:u32,x:u32,y:u32,fw:u32,fh:u32,t:f32,a:f32,b:f32,c:f32,d:f32) {
             let window=$crate::Window {origin:[x,y],extent:[w,h],frame:[fw,fh],phase:t,controls:[a,b,c,d]};

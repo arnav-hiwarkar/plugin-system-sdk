@@ -114,14 +114,14 @@ impl Kernel {
         if !window.valid() {
             return Err(Refusal::Layout);
         }
-        self.invoke(window.extent[0] as usize, window.extent[1] as usize, Some((window, Sampling::Point)), current, source)
+        self.invoke(window.extent[0] as usize, window.extent[1] as usize, Some((window, frame::Pass::Point)), current, source)
     }
 
     fn invoke<'a>(
         &self,
         width: usize,
         height: usize,
-        window: Option<(Window, Sampling)>,
+        window: Option<(Window, frame::Pass)>,
         current: impl Fn() -> bool,
         source: impl FnOnce() -> &'a [Pixel],
     ) -> Result<Vec<Pixel>, Refusal> {

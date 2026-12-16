@@ -13,6 +13,14 @@ use std::{
 use wire::{Frame, Result};
 
 const FIXTURE: &[u8] = include_bytes!("../../target/wasm32-unknown-unknown/release/craft_tile_example.wasm");
+const REVIEWED: &[u8] = include_bytes!("../../target/reviewed-iris.wasm");
+
+fn verified(bytes: &[u8]) -> Result<()> {
+    if bytes.is_empty() || bytes.len() > 256 * 1024 || bytes != REVIEWED {
+        return Err("Embedded guest differs from the reviewed build.");
+    }
+    Ok(())
+}
 
 const READY: &[u8; 8] = b"IRISok02";
 
@@ -26,31 +34,47 @@ use limits::limit_worker;
 enum Demo {
     Iris,
     Relief,
+    Trail,
 }
 impl Demo {
     fn plan(self, frame: Frame) -> Result<FramePlan> {
         let input = match self {
             Self::Iris => Sampling::Point,
             Self::Relief => Sampling::Stencil { radius: 1 },
+            Self::Trail => Sampling::Separable { radius: 3 },
         };
         FramePlan::new(frame.size, frame.phase, frame.controls, input).map_err(|_| "Frame exceeds the sample or tile budget.")
     }
     fn arg(self) -> &'static str {
         match self {
             Self::Iris => "--iris-worker",
-            Self::Relief => "--relief-worker",
+            Self::Relief | Self::Trail => "--relief-worker",
         }
     }
     fn ready(self) -> &'static [u8; 8] {
         match self {
             Self::Iris => READY,
             Self::Relief => b"EDGEok02",
+            Self::Trail => b"PAIRok03",
         }
     }
 }
 
 fn worker(demo: Demo) -> Result<()> {
     limit_worker()?;
+    verified(FIXTURE)?;
+    let demo = match demo {
+        Demo::Iris => Demo::Iris,
+        _ => {
+            let mut tag = [0; 1];
+            io::stdin().lock().read_exact(&mut tag).map_err(|_| "Missing neighborhood selection.")?;
+            match tag {
+                [1] => Demo::Relief,
+                [2] => Demo::Trail,
+                _ => return Err("Unknown neighborhood selection."),
+            }
+        }
+    };
     let until = Instant::now() + Duration::from_secs(4);
     let kernel = Kernel::compile(FIXTURE).map_err(|_| "Fixture refused.")?;
     let mut output = io::stdout().lock();
@@ -64,6 +88,7 @@ fn worker(demo: Demo) -> Result<()> {
 fn isolated<'a>(demo: Demo, frame: Frame, current: impl Fn() -> bool, source: impl FnOnce() -> &'a [Pixel]) -> Result<Vec<Pixel>> {
     static SLOT: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _slot = SLOT.try_lock().map_err(|_| "Worker already in use.")?;
+    verified(FIXTURE)?;
     let plan = demo.plan(frame)?;
     eprintln!("Frame fuel ceiling {}", plan.fuel_limit());
     let count = frame.len()?;
@@ -73,7 +98,7 @@ fn isolated<'a>(demo: Demo, frame: Frame, current: impl Fn() -> bool, source: im
     let deadline = Instant::now() + Duration::from_secs(5);
     thread::scope(|scope| {
         let mut child = process::start(demo.arg())?;
-        let stdin = child.0.stdin.take().ok_or("Missing input pipe.")?;
+        let mut stdin = child.0.stdin.take().ok_or("Missing input pipe.")?;
         let mut stdout = child.0.stdout.take().ok_or("Missing response pipe.")?;
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         let (send, receive) = mpsc::sync_channel::<&[Pixel]>(1);
@@ -84,6 +109,14 @@ fn isolated<'a>(demo: Demo, frame: Frame, current: impl Fn() -> bool, source: im
         thread::Builder::new()
             .name("iris-pipes".into())
             .spawn_scoped(scope, move || {
+                let selection: &[u8] = match demo {
+                    Demo::Iris => &[],
+                    Demo::Relief => &[1],
+                    Demo::Trail => &[2],
+                };
+                if stdin.write_all(selection).is_err() {
+                    return;
+                }
                 let mut header = [0; 8];
                 if stdout.read_exact(&mut header).is_err() || &header != demo.ready() || ready_tx.send(()).is_err() {
                     return;
@@ -153,18 +186,28 @@ fn main() -> Result<()> {
         if args.as_slice() == ["--relief-worker"] {
             return worker(Demo::Relief);
         }
-        return Err("Use --preview-iris or --preview-relief followed by phase and four unit controls.");
+        return Err("Use --preview-iris, --preview-relief or --allow-synthetic-trail followed by phase and four unit controls.");
     };
     let demo = match mode.as_str() {
         "--preview-iris" => Demo::Iris,
         "--preview-relief" => Demo::Relief,
+        "--allow-synthetic-trail" => Demo::Trail,
         _ => return Err("Choose an embedded preview explicitly."),
     };
     let unit = |s: &str| s.parse::<f32>().map_err(|_| "Use a unit number.");
-    let frame = Frame { size: [251, 159], phase: unit(phase)?, controls: [unit(x)?, unit(y)?, unit(opening)?, unit(depth)?] };
+    let size = if matches!(demo, Demo::Trail) { [181, 157] } else { [251, 159] };
+    let frame = Frame { size, phase: unit(phase)?, controls: [unit(x)?, unit(y)?, unit(opening)?, unit(depth)?] };
     let [w, h] = frame.size;
     let image: Vec<_> = (0..frame.len()?)
         .map(|i| {
+            if matches!(demo, Demo::Trail) {
+                let (x, y) = (i % w as usize, i / w as usize);
+                return if (x + 2 * y) % 29 < 2 || (x.abs_diff(58) + y.abs_diff(58)) < 7 {
+                    [1.0, 0.84, 0.71, 1.0]
+                } else {
+                    [0.015, 0.025, 0.08, 1.0]
+                };
+            }
             let x = (i % w as usize) as f32 / w as f32;
             let y = (i / w as usize) as f32 / h as f32;
             [0.12 + x * 0.8, 0.18 + y * 0.7, 0.84 - 0.55 * x, 1.0]
@@ -189,4 +232,52 @@ fn main() -> Result<()> {
         out.write_all(&[r, g, b].map(|v| (255.0 * v.clamp(0.0, 1.0).sqrt()).round() as u8)).map_err(|_| "Cannot write preview.")?;
     }
     out.flush().map_err(|_| "Cannot flush preview.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn require_exact_reviewed_build_and_live_permission() {
+        verified(FIXTURE).unwrap();
+        let mut altered = FIXTURE.to_vec();
+        altered[0] ^= 1;
+        assert!(verified(&altered).is_err());
+        let frame = Frame { size: [1, 1], phase: 0.5, controls: [1.0; 4] };
+        assert!(isolated(Demo::Trail, frame, || false, || panic!()).is_err());
+    }
+
+    #[test]
+    fn crossing_both_seams_matches_a_whole_image_reference() {
+        verified(FIXTURE).unwrap();
+        let kernel = Kernel::compile(FIXTURE).unwrap();
+        for (w, h) in [(1usize, 1usize), (1, 67), (65, 1), (181, 157)] {
+            let frame = Frame { size: [w as u32, h as u32], phase: 0.75, controls: [1.0, 0.5, 1.0, 0.5] };
+            let input: Vec<Pixel> = (0..w * h)
+                .map(|i| {
+                    let a = (i % 5) as f32 / 4.0;
+                    [a * (i % 13) as f32, a * (i % 7) as f32, a * (i % 11) as f32, a]
+                })
+                .collect();
+            let mut expected = input.clone();
+            for (dx, dy) in [(3usize, 0usize), (0, 2)] {
+                let prior = expected.clone();
+                for (i, p) in expected.iter_mut().enumerate() {
+                    let (x, y) = (i % w, i / w);
+                    let left = prior[y.saturating_sub(dy) * w + x.saturating_sub(dx)];
+                    let right = prior[(y + dy).min(h - 1) * w + (x + dx).min(w - 1)];
+                    for (c, weight) in [0.75, 0.5, 0.25].into_iter().enumerate() {
+                        let sample = left[c] * weight + right[c] * (1.0 - weight);
+                        p[c] = ((p[c] + sample.max(p[c])) * 0.5).min(p[3] * 16.0);
+                    }
+                }
+            }
+            let actual = Demo::Trail.plan(frame).unwrap().render(&kernel, || true, || &input).unwrap();
+            assert_eq!(actual, expected);
+            if w * h > 1 {
+                assert_ne!(actual, input);
+            }
+        }
+    }
 }

@@ -7,3 +7,8 @@ The [notice](NOTICE) includes the license and exception. The guest and synthetic
 fixtures are original to the kit. All versions are pinned in the local Cargo.lock.
 The experiment is unpublished. Collect all transitive notices for the exact shipping
 target before considering distribution.
+
+Trail v1, the diamond and stripe generator and the two-pass test fixtures are original kit
+contributor work under MIT OR Apache-2.0. See `example/src/lib.rs`, `examples/isolated/main.rs`
+and `tests/it/main.rs`. The examples and tests generate all pixels and test modules from
+arithmetic, literal colors and inline WAT. No external media or guest binaries are distributed.
