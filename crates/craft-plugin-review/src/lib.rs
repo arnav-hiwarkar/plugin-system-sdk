@@ -38,6 +38,7 @@ pub use budget::{PortraitBudget, SelectionFit};
 pub use invocation::{BoundProgram, Cancellation, Capabilities, Grant, Offer, PortraitResources, Settings};
 pub use preview::PreviewTask;
 use std::{fs, io::Read, path::Path, sync::Arc};
+pub mod geometry;
 pub mod glow;
 pub mod recipe;
 pub mod reference;

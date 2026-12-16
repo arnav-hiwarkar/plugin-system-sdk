@@ -17,116 +17,11 @@ pub enum MeshPlacement {
     Surface(u8),
 }
 
-/// Local geometry only. No source names, paths or original OBJ records are retained.
-#[derive(Clone, Debug)]
-pub struct ObjMesh {
-    vertices: Vec<Point>,
-    faces: Vec<Vec<usize>>,
-}
-
-fn sub(a: Point, b: Point) -> Point {
-    std::array::from_fn(|i| a[i] - b[i])
-}
-
-fn dot(a: Point, b: Point) -> f64 {
-    a.into_iter().zip(b).map(|(x, y)| x * y).sum()
-}
-
-fn normal(a: Point, b: Point, c: Point) -> Point {
-    let [x, y, z] = sub(b, a);
-    let [u, v, w] = sub(c, a);
-    [y * w - z * v, z * u - x * w, x * v - y * u]
-}
-
-fn face_valid(points: &[Point], indices: &[usize]) -> bool {
-    let [a, b, c] = [indices[0], indices[1], indices[2]].map(|i| points[i]);
-    let n = normal(a, b, c);
-    let length = dot(n, n).sqrt();
-    if length == 0.0 {
-        return false;
-    }
-    if indices.len() == 3 {
-        return true;
-    }
-    let d = points[indices[3]];
-    let diagonal = sub(c, a);
-    dot(n, sub(d, a)).abs() <= 1e-6 * length * dot(diagonal, diagonal).sqrt()
-        && [normal(b, c, d), normal(c, d, a), normal(d, a, b)].into_iter().all(|m| dot(n, m) > 0.0)
-}
-
+pub use crate::geometry::ObjMesh;
+use crate::geometry::{dot, normal, sub};
 impl ObjMesh {
-    pub const MAX_BYTES: usize = 256 * 1024;
-    pub const MAX_VERTICES: usize = 4096;
-    pub const MAX_FACES: usize = 4096;
     /// Two initial blocks, four per additional point and three for scale.
     pub const MAX_SOLIDS: u8 = 31;
-
-    /// Parse finite XYZ vertices and triangles or convex planar quads using bare indices.
-    pub fn read(bytes: &[u8]) -> Result<Self, String> {
-        if bytes.len() > Self::MAX_BYTES || !bytes.is_ascii() || bytes.iter().any(|b| b.is_ascii_control() && !matches!(*b, b'\t' | b'\r' | b'\n')) {
-            return Err("Use an ASCII OBJ up to 256 KiB without binary data.".into());
-        }
-        let text = std::str::from_utf8(bytes).map_err(|_| "Use ASCII OBJ text.")?;
-        let mut mesh = Self { vertices: Vec::new(), faces: Vec::new() };
-        for (row, line) in text.lines().enumerate() {
-            mesh.record(line).map_err(|e| format!("OBJ line {}. {e}", row + 1))?;
-        }
-        if mesh.faces.is_empty() {
-            return Err("Include at least one triangle or convex quad.".into());
-        }
-        Ok(mesh)
-    }
-
-    fn record(&mut self, line: &str) -> Result<(), &'static str> {
-        if line.len() > 1024 || line.contains('\r') {
-            return Err("Use lines up to 1024 bytes with LF or CRLF endings.");
-        }
-        let mut words = line.split_once('#').map_or(line, |(body, _)| body).split_ascii_whitespace();
-        match words.next() {
-            None | Some("o" | "g" | "s") => {}
-            Some("v") => {
-                if self.vertices.len() >= Self::MAX_VERTICES {
-                    return Err("Use at most 4096 vertices.");
-                }
-                let mut point = [0.0; 3];
-                for value in &mut point {
-                    *value = words
-                        .next()
-                        .and_then(|s| s.parse::<f64>().ok())
-                        .filter(|x| x.abs() <= 1e6)
-                        .ok_or("Supply three finite coordinates within ±1000000.")?;
-                }
-                if words.next().is_some() {
-                    return Err("Use XYZ only. Remove vertex weights and colors.");
-                }
-                self.vertices.push(point);
-            }
-            Some("f") => {
-                if self.faces.len() >= Self::MAX_FACES {
-                    return Err("Use at most 4096 faces.");
-                }
-                let mut face = Vec::with_capacity(4);
-                let count = self.vertices.len() as i64;
-                for token in words {
-                    if face.len() == 4 {
-                        return Err("Triangulate polygons with more than four corners.");
-                    }
-                    let raw = token.parse::<i64>().map_err(|_| "Use bare vertex indices without texture or normal references.")?;
-                    let index = if raw < 0 { count + raw } else { raw - 1 };
-                    if !(0..count).contains(&index) {
-                        return Err("Reference a previously declared vertex with a nonzero index.");
-                    }
-                    face.push(index as usize);
-                }
-                if face.len() < 3 || !face_valid(&self.vertices, &face) {
-                    return Err("Use a nondegenerate triangle or a convex planar quad with corners in perimeter order.");
-                }
-                self.faces.push(face);
-            }
-            Some(_) => return Err("Export geometry only. Use v and f records without materials, resources, UVs or normals."),
-        }
-        Ok(())
-    }
 
     fn surface(&self, count: u8) -> Result<Vec<Point>, String> {
         if !(1..=Self::MAX_SOLIDS).contains(&count) {
