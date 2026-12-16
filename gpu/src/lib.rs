@@ -514,6 +514,12 @@ impl PixelAccelerator for Gpu {
         linear: &[[f32; 4]],
         stop: &dyn Fn() -> bool,
     ) -> Option<Vec<[f32; 4]>> {
+        if passes
+            .iter()
+            .any(|pass| matches!(pass, craft_field::optics::Pass::Aperture { .. }))
+        {
+            return None;
+        }
         optics::dispatch(passes, luma, width, 1.0, linear, stop)
     }
 

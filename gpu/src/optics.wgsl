@@ -277,6 +277,66 @@ fn finish_pixel(x:u32,y:u32,p:vec4f) {
     else {dst[i]=result;}
 }
 
+fn aperture_factor(p:vec4f)->f32 {
+    if p.a<=0.0 {return 0.0;}
+    let terms=rounded3(p.rgb*cfg.luma.rgb);
+    let level=rounded(rounded(terms.r+terms.g)+terms.b);
+    if level<=0.0 {return 0.0;}
+    let delta=rounded(level-rounded(cfg.args.x*p.a));
+    let span=rounded(cfg.args.y*p.a);
+    var excess=max(delta,0.0);
+    if span>0.0 && abs(delta)<span {
+        let t=rounded(delta+span);
+        excess=positive_ratio(rounded(t*t),rounded(4.0*span));
+    }
+    return unit_ratio(excess,level);
+}
+
+fn product_error(a:vec3f,b:f32,product:vec3f)->vec3f {
+    let ah=bitcast<vec3f>(bitcast<vec3u>(a)&vec3u(0xfffff000u));
+    let bh=bitcast<f32>(bitcast<u32>(b)&0xfffff000u);
+    let al=rounded3(a-ah);
+    let bl=rounded(b-bh);
+    let e=rounded3(rounded3(ah*bh)-product);
+    let f=rounded3(e+rounded3(al*bh));
+    return rounded3(rounded3(f+rounded3(ah*bl))+rounded3(al*bl));
+}
+
+fn aperture(x:u32,y:u32,p:vec4f)->vec4f {
+    if p.a==0.0 {return p;}
+    let w=i32(cfg.dims.x);
+    let h=i32(cfg.dims.y);
+    var sum=vec3f(0.0);
+    var tail=vec3f(0.0);
+    let end=min(arrayLength(&pattern),1u+3u*(2u*cfg.dims.w+1u));
+    for(var j=1u;j+2u<end;j+=3u){
+        let sy=i32(y)-i32(pattern[j]);
+        if sy<0 || sy>=h {continue;}
+        let first=max(0,i32(x)+i32(pattern[j+1u]));
+        let last=min(w,i32(x)+i32(pattern[j+2u]));
+        for(var sx=first;sx<last;sx++){
+            let sample_pixel=src[u32(sy*w+sx)];
+            let factor=aperture_factor(sample_pixel);
+            if factor==0.0 {continue;}
+            let color=max(sample_pixel.rgb,vec3f(0.0));
+            let term=rounded3(color*factor);
+            let next=rounded3(sum+term);
+            let big=max(sum,term);
+            let small=min(sum,term);
+            let residual=rounded3(rounded3(big-next)+small);
+            tail=rounded3(tail+rounded3(residual+product_error(color,factor,term)));
+            sum=next;
+        }
+    }
+    let area=pattern[0];
+    let q=rounded3(sum/area);
+    let product=rounded3(q*area);
+    let remainder=rounded3(rounded3(sum-product)+rounded3(tail-product_error(q,area,product)));
+    let mean=rounded3(q+rounded3(remainder/area));
+    let added=rounded3(rounded3(p.a*cfg.tint.rgb)*mean);
+    return vec4f(rounded3(p.rgb+added),p.a);
+}
+
 @compute @workgroup_size(8,8)
 fn shade(@builtin(global_invocation_id) id:vec3u){
     let w=cfg.dims.x;
@@ -297,6 +357,10 @@ fn shade(@builtin(global_invocation_id) id:vec3u){
     let r=min(w-1u,x+1u);
     let t=max(y,1u)-1u;
     let b=min(h-1u,y+1u);
+    if op==13u {
+        finish_pixel(x,y,aperture(x,y,src[i]));
+        return;
+    }
     if op==0u || op==6u{
         let lo=max(radius,x)-radius;
         let hi=min(w,x+radius+1u);

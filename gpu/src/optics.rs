@@ -104,6 +104,52 @@ fn fill_table(
     values.next().is_none().then_some(())
 }
 
+const MAX_APERTURE_RADIUS: u8 = 12;
+
+fn aperture_table(pass: Pass) -> Option<Vec<f32>> {
+    let Pass::Aperture {
+        radius,
+        blades,
+        angle,
+        aspect,
+        ..
+    } = pass
+    else {
+        return None;
+    };
+    if !(1..=MAX_APERTURE_RADIUS).contains(&radius) {
+        return None;
+    }
+    let r = i32::from(radius);
+    let half = std::f64::consts::PI / f64::from(blades.max(1));
+    let normals: Vec<_> = (0..blades)
+        .map(|i| {
+            let a = f64::from(angle).to_radians() + (2. * f64::from(i) + 1.) * half;
+            (a.cos(), a.sin())
+        })
+        .collect();
+    let edge = half.cos() + 1e-10;
+    let mut table = Vec::with_capacity(1 + 3 * (2 * usize::from(radius) + 1));
+    table.push(0.);
+    for dy in -r..=r {
+        let y = f64::from(dy) / (f64::from(r) * f64::from(aspect));
+        let inside = |dx: &i32| {
+            let x = f64::from(*dx) / f64::from(r);
+            if normals.is_empty() {
+                x * x + y * y <= 1. + 1e-10
+            } else {
+                normals.iter().all(|(u, v)| x * u + y * v <= edge)
+            }
+        };
+        if let Some(lo) = (-r..=r).find(inside) {
+            let hi = (lo..=r).rev().find(inside)?;
+            table[0] += (hi - lo + 1) as f32;
+            table.extend([dy as f32, -hi as f32, (1 - lo) as f32]);
+        }
+    }
+    (table[0] > 0.).then_some(table)
+}
+
 fn active(pass: &Pass) -> bool {
     match *pass {
         Pass::Aperture { gain, tint, .. }
@@ -140,7 +186,7 @@ pub(super) fn dispatch(
     let height = linear.len() / width;
     Stack::admit(width, height).ok()?;
     let mut plan = Optics {
-        version: 6,
+        version: 7,
         passes: passes.to_vec(),
     };
     plan.validate().ok()?;
@@ -149,10 +195,16 @@ pub(super) fn dispatch(
     if passes.is_empty() {
         return None;
     }
+    if passes
+        .iter()
+        .any(|p| matches!(p, Pass::Aperture { radius, .. } if *radius > MAX_APERTURE_RADIUS))
+    {
+        return None;
+    }
     let taps: usize = passes
         .iter()
         .map(|pass| match pass {
-            Pass::Aperture { .. } => 0,
+            Pass::Aperture { radius, .. } => 8 * (2 * usize::from(*radius) + 1).pow(2),
             Pass::Diffusion { perceptual, .. } => {
                 if *perceptual {
                     32
@@ -178,7 +230,7 @@ pub(super) fn dispatch(
     {
         return None;
     }
-    if taps * linear.len() > 128 * 1024 * 1024 {
+    if taps > (128 * 1024 * 1024) / linear.len() {
         return None;
     }
     let mut state = RENDERER.try_lock().ok()?;
@@ -333,9 +385,14 @@ impl Renderer {
                             self.diffusion_response.set(buffer).ok()?;
                         }
                         self.diffusion_response.get()?
-                    } else if matches!(op, 3 | 5 | 12) {
+                    } else if matches!(op, 3 | 5 | 12 | 13) {
                         use craft_field::optics::ScanPattern;
-                        let table = if op == 12 {
+                        let table = if op == 13 {
+                            let chords = aperture_table(pass)?;
+                            let buffer = create(chords.len() * 4, Usage::STORAGE, true);
+                            fill_table(&buffer, chords.into_iter(), stop)?;
+                            buffer
+                        } else if op == 12 {
                             let n = if radius & 1 == 0 { width } else { height };
                             let buffer = create(n * 12, Usage::STORAGE, true);
                             fill_table(&buffer, (0..n).flat_map(|i| ramp(weights, i, n)), stop)?;
@@ -427,7 +484,20 @@ impl Renderer {
                 };
 
                 match pass {
-                    Pass::Aperture { .. } => return None,
+                    Pass::Aperture {
+                        radius,
+                        threshold,
+                        knee,
+                        gain,
+                        tint,
+                        ..
+                    } => record(
+                        13,
+                        radius.into(),
+                        [threshold, knee, 0.],
+                        tint.map(|v| v * gain),
+                        [0.; 9],
+                    )?,
                     Pass::Diffusion {
                         radius,
                         threshold,
@@ -614,6 +684,165 @@ fn decode_plane(data: &[u8], pixels: usize, stop: &dyn Fn() -> bool) -> Option<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn iris(radius: u8, blades: u8) -> Pass {
+        Pass::Aperture {
+            radius,
+            threshold: 0.32,
+            knee: 0.115,
+            gain: 1.7,
+            tint: [1., 0.75, 0.41],
+            blades,
+            angle: 33.,
+            aspect: 0.7,
+        }
+    }
+
+    #[test]
+    fn aperture_chords_include_full_area_and_reverse_offsets() {
+        let circle = Pass::Aperture {
+            radius: 2,
+            threshold: 0.,
+            knee: 0.,
+            gain: 1.,
+            tint: [1.; 3],
+            blades: 0,
+            angle: 0.,
+            aspect: 1.,
+        };
+        assert_eq!(
+            aperture_table(circle).unwrap(),
+            [
+                13., -2., 0., 1., -1., -1., 2., 0., -2., 3., 1., -1., 2., 2., 0., 1.
+            ]
+        );
+        let triangle = aperture_table(iris(12, 3)).unwrap();
+        assert!(
+            triangle[1..]
+                .chunks_exact(3)
+                .any(|line| line[1] + line[2] != 1.)
+        );
+        assert!(aperture_table(iris(13, 3)).is_none());
+    }
+
+    #[cfg(feature = "raster")]
+    #[test]
+    fn aperture_requires_verified_path() {
+        use craft_plugin_lab::portrait::PixelAccelerator;
+        assert!(
+            crate::Gpu
+                .optics(&[iris(3, 5)], [1., 0., 0.], 2, &[[1.; 4]; 4], &|| false)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn aperture_excess_work_keeps_cpu_pixels() {
+        use craft_field::optics::Primaries;
+        for (side, radius) in [(9, 13), (164, 12)] {
+            let stack = Optics {
+                version: 7,
+                passes: vec![iris(radius, 5)],
+            }
+            .bind(None, 1., 1., 1.)
+            .unwrap();
+            let read = |i| {
+                if i == 0usize {
+                    [1.; 4]
+                } else {
+                    [0., 0., 0., 1.]
+                }
+            };
+            let expected = stack
+                .render(side, side, 1., Primaries::Rec709, read, || false)
+                .unwrap();
+            let report = crate::Gpu::comparison();
+            let actual = stack
+                .render_checked(
+                    [side, side],
+                    1.,
+                    Primaries::Rec709,
+                    read,
+                    || false,
+                    Some(&report),
+                )
+                .unwrap();
+            assert!(
+                report.report().starts_with("CPU fallback on 1 frame"),
+                "{}",
+                report.report()
+            );
+            assert!(actual[1][0] > 0.);
+            assert!(
+                actual
+                    .iter()
+                    .zip(expected)
+                    .all(|(a, b)| a.map(f32::to_bits) == b.map(f32::to_bits))
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a Metal or Vulkan adapter"]
+    fn aperture_device_matches_before_strength() {
+        use craft_field::optics::Primaries;
+        for (w, h, radius, blades, scale, sparse) in [
+            (53, 37, 12, 0, 1., true),
+            (43, 29, 6, 3, 1., false),
+            (1, 51, 8, 12, 1., false),
+            (67, 1, 7, 5, 1., true),
+            (49, 35, 24, 7, 0.25, false),
+        ] {
+            let mut passes = vec![iris(radius, blades)];
+            if blades == 7 {
+                passes.push(grain(19));
+            }
+            let stack = Optics { version: 7, passes }
+                .bind(None, 1., 1., 0.625)
+                .unwrap();
+            let read = |i: usize| {
+                if sparse {
+                    let v = if i == 0 || i == w * h / 2 {
+                        2.
+                    } else {
+                        (i % 71) as f32 / 400.
+                    };
+                    return [v, v, v, 1.];
+                }
+                let a = (i % 18) as f32 / 17.;
+                let channel = |step: usize| a * ((i * step + i / w) % 997) as f32 / 997.;
+                [channel(137), channel(43), channel(271), a]
+            };
+            let expected = stack
+                .render(w, h, scale, Primaries::DisplayP3, read, || false)
+                .unwrap();
+            assert!(expected.iter().enumerate().any(|(i, p)| p[0] > read(i)[0]));
+            let report = crate::Gpu::comparison();
+            let actual = stack
+                .render_checked(
+                    [w, h],
+                    scale,
+                    Primaries::DisplayP3,
+                    read,
+                    || false,
+                    Some(&report),
+                )
+                .unwrap();
+            assert!(
+                report
+                    .report()
+                    .starts_with("GPU · 1 frame samples matched CPU exactly"),
+                "{w}x{h}, blades {blades}: {}",
+                report.report()
+            );
+            assert!(
+                actual
+                    .iter()
+                    .zip(expected)
+                    .all(|(a, b)| a.map(f32::to_bits) == b.map(f32::to_bits))
+            );
+        }
+    }
 
     fn grain(seed: u32) -> Pass {
         Pass::Grain {
