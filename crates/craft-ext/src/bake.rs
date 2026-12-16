@@ -1,11 +1,16 @@
 //! Opt-in author computation over synthetic inputs only. No editor links this worker.
+mod formula;
+#[path = "bake/program.rs"]
+mod legacy;
 mod limits;
 mod process;
+#[path = "bake/numeric.rs"]
 mod program;
 mod wire;
 
 use craft_plugin_review::{Draft, SampledCurve, reference::Reference};
-use program::{Op, Program, REGISTERS};
+use legacy::{Op, REGISTERS};
+use program::Program;
 use std::{path::Path, time::Instant};
 use wire::Domain;
 
@@ -85,7 +90,7 @@ pub fn worker_entry() -> Option<bool> {
                     if Instant::now() >= until {
                         return Err("Worker expired.");
                     }
-                    evaluate(program, pixel)
+                    program.evaluate(pixel)
                 })
                 .collect()
         })
@@ -93,7 +98,7 @@ pub fn worker_entry() -> Option<bool> {
     )
 }
 
-fn evaluate(program: &Program, pixel: [f32; 4]) -> Result<[f32; 4]> {
+fn evaluate_legacy(program: &legacy::Program, pixel: [f32; 4]) -> Result<[f32; 4]> {
     let mut r = [0.0; REGISTERS];
     r[..3].copy_from_slice(&pixel[..3]);
     for _ in 0..program.steps {
@@ -134,3 +139,6 @@ fn evaluate(program: &Program, pixel: [f32; 4]) -> Result<[f32; 4]> {
     }
     Ok([r[0], r[1], r[2], pixel[3]])
 }
+
+#[cfg(test)]
+mod tests;

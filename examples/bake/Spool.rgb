@@ -1,0 +1,13 @@
+craft.rgb.2
+# Curve. Two turns toward the center with a pulsing third channel.
+let t = r
+let phase = t*12.5663706
+let radius = 0.46*(1-t)
+let wave = 0
+repeat 3 harmonic
+    let f = harmonic+1
+    wave = wave + cos(phase*f)/(f*f)
+end
+r = 0.5 + radius*cos(phase)
+g = 0.5 + radius*sin(phase)
+b = 0.5 + wave*0.3

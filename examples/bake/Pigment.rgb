@@ -1,0 +1,20 @@
+craft.rgb.2
+# Grid. Shift hue in the plane perpendicular to the neutral axis.
+let mean = (r+g+b)/3
+let x = r-mean
+let y = (g-b)/sqrt(3)
+let angle = 0
+repeat 5 band
+    let phase = (band+1)*mean*6.2831853
+    angle = angle + sin(phase)/(band+1)
+end
+if mean < 0.5
+    angle = angle*0.32
+else
+    angle = angle*0.16
+end
+let u = x*cos(angle) - y*sin(angle)
+let v = x*sin(angle) + y*cos(angle)
+r = sat(mean+u)
+g = sat(mean-0.5*u+sqrt(3)*0.5*v)
+b = sat(mean-0.5*u-sqrt(3)*0.5*v)
