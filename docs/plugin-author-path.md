@@ -223,6 +223,10 @@ Use `craft-ext cpp Trio --id studio.example.two-lights` in an empty directory. T
 
 The generated source includes a local `Program`, wire values, the template settings and the current palette of `op_*` methods. Edit the calls in `main`. For example, use `const auto w = p.slider("Mix", 0.6f, 0.0f, 1.0f);` followed by `const auto result = p.op_mix(a, b, w);` where a and b are earlier wires. Emit the last wire with `p.emit(std::cout, result);`. Preserve labels used in variations and layout metadata. Loops in your author code may build a finite graph. They do not execute in the editor.
 
+Choose `craft-ext cpp Chromapath --id studio.example.my-panel` to start from a panel. Each `p.panel` line binds an existing scalar label to a display, optional tab, optional group and compact flag. For example, `p.panel("Exposure", Program::View::Dial, "Finish", "Output", false);` puts the Exposure dial on Finish. A later call for the same label replaces those four presentation choices. It preserves the original hints, stops and conditional rules in `Program::details`. The supported views are Auto, Dial, Meter, Pad, Curve, Button and Segments. The packer checks compatibility, including companion sliders for pads and curves.
+
+In Rust, [Halo](../crates/craft-plugin/examples/halo.rs) uses `Program::point` with `ControlView::Pad` on the X label. `Draft::with_style` checks each binding before returning the next draft. Add a current kit dependency with the `recipes` feature for this API.
+
 A local C++17 compiler can turn that file into an author tool. Redirect its standard output to `studio.example.two-lights.json`. Run `craft-ext pack studio.example.two-lights.json --for photocraft`. Only the validated package goes to the editor. The CLI does not invoke a compiler or run an author binary. No native library, source code or executable is accepted by the editor.
 
 ## Fit a local color key

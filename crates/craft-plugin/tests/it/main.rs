@@ -31,6 +31,7 @@ fn check(case: Case) {
         "crates/craft-plugin-derive/Cargo.toml",
         "crates/craft-plugin-derive/src/lib.rs",
         "crates/craft-plugin/Cargo.toml",
+        "crates/craft-plugin/examples/halo.rs",
         "crates/craft-plugin/src/lib.rs",
         "crates/craft-plugin/src/recipe.rs",
         "crates/craft-plugin/tests/fixtures/dependent/Cargo.toml",

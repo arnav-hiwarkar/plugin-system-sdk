@@ -1,4 +1,4 @@
-use craft_plugin::author::{ControlStyle, Draft, Op, Program, Settings, Wire};
+use craft_plugin::author::{ControlStyle, ControlView, Draft, Op, Program, Settings, Wire};
 use std::io::{self, Write};
 
 fn ring<'id>(p: &mut Program<'id>, center: Wire<'id>) -> Result<Wire<'id>, String> {
@@ -24,9 +24,16 @@ fn main() -> Result<(), String> {
     let draft = draft
         .with_style(
             "Center X",
-            ControlStyle { section: "Placement".into(), hint: "Drag the center point on the preview.".into(), ..Default::default() },
+            ControlStyle {
+                view: ControlView::Pad,
+                tab: "Position".into(),
+                hint: "Drag the center point on the preview.".into(),
+                ..Default::default()
+            },
         )?
-        .with_style("Soft width", ControlStyle { section: "Edge falloff".into(), logarithmic: true, ..Default::default() })?;
+        .with_style("Center Y", ControlStyle { tab: "Position".into(), ..Default::default() })?
+        .with_style("Radius", ControlStyle { tab: "Ring".into(), view: ControlView::Dial, ..Default::default() })?
+        .with_style("Soft width", ControlStyle { tab: "Ring".into(), section: "Edge falloff".into(), logarithmic: true, ..Default::default() })?;
     let (source, recipe) = draft.prepare()?;
     let data = match std::env::args().nth(1).as_deref() {
         None | Some("--source") => source,
