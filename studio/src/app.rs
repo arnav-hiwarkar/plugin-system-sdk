@@ -19,7 +19,7 @@ pub struct Studio {
     selected: Reference,
     controls: bool,
     variation_name: String,
-    presentation: crate::presentation::Editor,
+    presentation: Option<crate::presentation::Editor>,
     editor: Option<Editor>,
     blocks: Option<crate::blocks::Workspace>,
     saved_source: Option<Vec<u8>>,
@@ -79,7 +79,7 @@ impl Studio {
     }
 
     fn editing(&self) -> bool {
-        self.editor.is_some() || self.blocks.is_some()
+        self.editor.is_some() || self.blocks.is_some() || self.presentation.is_some()
     }
 
     fn saved(&self) -> bool {
@@ -253,7 +253,7 @@ impl Studio {
             ui.heading("Plugin Studio");
             ui.separator();
             if self.editing() {
-                ui.label("Finish or cancel program edits before exporting.");
+                ui.label("Finish or cancel edits before exporting.");
                 return;
             }
             egui::ComboBox::from_id_salt("operation").selected_text(self.selected.name()).show_ui(ui, |ui| {
@@ -408,6 +408,31 @@ impl Studio {
     }
 
     fn properties(&mut self, ui: &mut Ui) -> bool {
+        if let Some(editor) = &mut self.presentation {
+            use crate::presentation::Action;
+            match editor.edit(ui, &self.draft) {
+                Ok(Action::Stay) => {}
+                Ok(Action::Preview(next)) => {
+                    self.draft = next;
+                    self.refresh(ui.ctx());
+                }
+                Ok(Action::Save(next)) => {
+                    if let Some(completed) = self.presentation.take() {
+                        self.remember(completed.source, None);
+                    }
+                    self.draft = next;
+                    self.refresh(ui.ctx());
+                }
+                Ok(Action::Cancel) => {
+                    if let Some(discarded) = self.presentation.take() {
+                        self.draft = discarded.original;
+                        self.refresh(ui.ctx());
+                    }
+                }
+                Err(e) => self.notice = Some(Err(e)),
+            }
+            return false;
+        }
         if let Some(workspace) = self.blocks.as_mut() {
             use crate::blocks::Action;
             match workspace.show(ui, self.view.time as f32 / 64.0, self.artifact.is_ok()) {
@@ -539,19 +564,22 @@ impl Studio {
                     }
                 }
             }
-            for (index, control) in artifact.controls.iter().enumerate() {
-                if !craft_plugin_review::Control::visible(&artifact.controls, index, &[]) {
-                    continue;
+            if !artifact.controls.is_empty() {
+                if ui.button("Control layout").clicked() {
+                    self.presentation = Some(crate::presentation::Editor::new(&self.draft, artifact));
+                    self.notice = None;
+                    ui.ctx().request_repaint();
+                    return changed;
                 }
-                let mut value = control.default;
-                if craft_plugin_review::control_widget!(ui, control, &mut value) {
-                    match self.draft.set_default(index, value) {
-                        Ok(()) => changed = true,
-                        Err(e) => self.notice = Some(Err(e)),
+                match crate::presentation::defaults(ui, &self.draft, &artifact.controls) {
+                    Ok(Some(next)) => {
+                        self.draft = next;
+                        changed = true;
                     }
+                    Ok(None) => {}
+                    Err(e) => self.notice = Some(Err(e)),
                 }
             }
-            changed |= self.presentation.edit(ui, &mut self.draft, &artifact.controls, &mut self.notice);
             changed |= crate::variations::edit(ui, &mut self.draft, &mut self.variation_name, &mut self.notice);
         }
         ui.separator();
@@ -687,7 +715,9 @@ impl Studio {
         if let Some(field) = &artifact.field {
             ui.label(field.as_str());
         }
-        if let Some(name) = self.blocks.as_ref().and_then(crate::blocks::Workspace::inspecting) {
+        if self.presentation.is_some() {
+            ui.weak("The sample follows preview defaults. Save layout to refresh the package review.");
+        } else if let Some(name) = self.blocks.as_ref().and_then(crate::blocks::Workspace::inspecting) {
             ui.strong(format!("Selected output · {name}"));
             ui.weak("This sample follows a branch. Return to the full program before keeping changes or exporting.");
         } else {
@@ -838,7 +868,7 @@ impl eframe::App for Studio {
             self.toolbar(ui);
             ui.separator();
             ui.columns(2, |columns| {
-                egui::ScrollArea::vertical().id_salt("controls").show(&mut columns[0], |ui| {
+                egui::ScrollArea::vertical().id_salt(("controls", self.presentation.is_some())).show(&mut columns[0], |ui| {
                     if self.properties(ui) {
                         if let Ok(artifact) = &mut self.artifact {
                             let source = std::mem::take(&mut artifact.source);

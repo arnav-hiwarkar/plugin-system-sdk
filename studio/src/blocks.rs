@@ -218,7 +218,7 @@ impl Workspace {
             return;
         }
         let output = self.inspected().unwrap_or(self.blocks.len() - 1);
-        let active = Block::dependencies(&self.blocks, output).unwrap_or(u64::MAX);
+        let active = Block::dependencies(&self.blocks, output).unwrap_or(u128::MAX);
         egui::ScrollArea::vertical().id_salt("block-list").max_height(225.0).show(ui, |ui| {
             for (index, b) in self.blocks.iter().enumerate() {
                 let mut row = format!("{:02}   {}   ·   {}", index + 1, b.name, b.op.name());
@@ -228,7 +228,7 @@ impl Workspace {
                 }
                 if index == output {
                     row.push_str(if self.solo { "  > sample" } else { "  > output" });
-                } else if active & (1u64 << index) == 0 {
+                } else if active & (1u128 << index) == 0 {
                     row.push_str(if self.solo { "  · outside branch" } else { "  · unused" });
                 }
                 if ui.selectable_label(self.selected == index, row).clicked() {

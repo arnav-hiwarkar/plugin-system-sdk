@@ -184,7 +184,7 @@ pub fn guide(ui: &mut Ui, operation: Reference) {
         Reference::Mend => "Source is donor RGB. Return the repair color. Brush and selection set opacity.",
     });
     ui.monospace("input = source\ngain = slider 0.8 0 1 Gain\nresult = mul input gain");
-    ui.weak("Use a name once. The last assignment is the result. Up to 64 lines and 16 controls.");
+    ui.weak("Use a name once. The last assignment is the result. Up to 128 lines and 32 controls on v16 visual hosts. Dialogue supports 64 lines and 16 controls.");
     ui.label(
         "value · vector · color · slider · source · abs · sqrt · normalize · sin · add · sub · mul · div · min · max · step · dot · cross · mix",
     );
