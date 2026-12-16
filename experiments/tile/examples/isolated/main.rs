@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod wire;
-use craft_tile_preview::{FramePlan, Kernel, Pixel, Sampling};
+use craft_tile_preview::Pixel;
 use std::{
     env,
     io::{self, IsTerminal, Read, Write},
@@ -12,17 +12,8 @@ use std::{
 };
 use wire::{Frame, Result};
 
-const FIXTURE: &[u8] = include_bytes!("../../target/wasm32-unknown-unknown/release/craft_tile_example.wasm");
-const REVIEWED: &[u8] = include_bytes!("../../target/reviewed-iris.wasm");
-
-fn verified(bytes: &[u8]) -> Result<()> {
-    if bytes.is_empty() || bytes.len() > 256 * 1024 || bytes != REVIEWED {
-        return Err("Embedded guest differs from the reviewed build.");
-    }
-    Ok(())
-}
-
-const READY: &[u8; 8] = b"IRISok02";
+mod reviewed;
+use reviewed::Recipe;
 
 #[path = "../../../../crates/craft-ext/src/bake/limits.rs"]
 mod limits;
@@ -30,53 +21,19 @@ mod limits;
 mod process;
 use limits::limit_worker;
 
-#[derive(Clone, Copy)]
-enum Demo {
-    Iris,
-    Relief,
-    Trail,
-}
-impl Demo {
-    fn plan(self, frame: Frame) -> Result<FramePlan> {
-        let input = match self {
-            Self::Iris => Sampling::Point,
-            Self::Relief => Sampling::Stencil { radius: 1 },
-            Self::Trail => Sampling::Separable { radius: 3 },
-        };
-        FramePlan::new(frame.size, frame.phase, frame.controls, input).map_err(|_| "Frame exceeds the sample or tile budget.")
-    }
-    fn arg(self) -> &'static str {
-        match self {
-            Self::Iris => "--iris-worker",
-            Self::Relief | Self::Trail => "--relief-worker",
-        }
-    }
-    fn ready(self) -> &'static [u8; 8] {
-        match self {
-            Self::Iris => READY,
-            Self::Relief => b"EDGEok02",
-            Self::Trail => b"PAIRok03",
-        }
-    }
-}
-
-fn worker(demo: Demo) -> Result<()> {
+fn worker(demo: Recipe) -> Result<()> {
     limit_worker()?;
-    verified(FIXTURE)?;
     let demo = match demo {
-        Demo::Iris => Demo::Iris,
+        Recipe::Iris => Recipe::Iris,
         _ => {
             let mut tag = [0; 1];
             io::stdin().lock().read_exact(&mut tag).map_err(|_| "Missing neighborhood selection.")?;
-            match tag {
-                [1] => Demo::Relief,
-                [2] => Demo::Trail,
-                _ => return Err("Unknown neighborhood selection."),
-            }
+            Recipe::neighborhood(tag[0])?
         }
-    };
+    }
+    .review()?;
     let until = Instant::now() + Duration::from_secs(4);
-    let kernel = Kernel::compile(FIXTURE).map_err(|_| "Fixture refused.")?;
+    let kernel = demo.compile()?;
     let mut output = io::stdout().lock();
     output.write_all(demo.ready()).and_then(|()| output.flush()).map_err(|_| "Parent left.")?;
     drop(output);
@@ -85,10 +42,10 @@ fn worker(demo: Demo) -> Result<()> {
     wire::reply(frame, &result)
 }
 
-fn isolated<'a>(demo: Demo, frame: Frame, current: impl Fn() -> bool, source: impl FnOnce() -> &'a [Pixel]) -> Result<Vec<Pixel>> {
+fn isolated<'a>(demo: Recipe, frame: Frame, current: impl Fn() -> bool, source: impl FnOnce() -> &'a [Pixel]) -> Result<Vec<Pixel>> {
     static SLOT: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _slot = SLOT.try_lock().map_err(|_| "Worker already in use.")?;
-    verified(FIXTURE)?;
+    let demo = demo.review()?;
     let plan = demo.plan(frame)?;
     eprintln!("Frame fuel ceiling {}", plan.fuel_limit());
     let count = frame.len()?;
@@ -109,12 +66,7 @@ fn isolated<'a>(demo: Demo, frame: Frame, current: impl Fn() -> bool, source: im
         thread::Builder::new()
             .name("iris-pipes".into())
             .spawn_scoped(scope, move || {
-                let selection: &[u8] = match demo {
-                    Demo::Iris => &[],
-                    Demo::Relief => &[1],
-                    Demo::Trail => &[2],
-                };
-                if stdin.write_all(selection).is_err() {
+                if stdin.write_all(demo.selection()).is_err() {
                     return;
                 }
                 let mut header = [0; 8];
@@ -177,30 +129,63 @@ fn isolated<'a>(demo: Demo, frame: Frame, current: impl Fn() -> bool, source: im
     })
 }
 
+fn check_recovery() -> Result<()> {
+    let frame = Frame { size: [65, 67], phase: 0.125, controls: [0.25, 1.0, 0.75, 0.8] };
+    let image = vec![[0.8, 0.5, 0.2, 1.0]; frame.len()?];
+    let revoked = std::cell::Cell::new(false);
+    let recipe = Recipe::IrisRelief;
+    let cancelled = isolated(
+        recipe,
+        frame,
+        || !revoked.get(),
+        || {
+            revoked.set(true);
+            &image
+        },
+    );
+    if !revoked.get() || cancelled != Err("Source no longer available.") {
+        return Err("Expected cancellation after worker readiness.");
+    }
+    let recovered = isolated(recipe, frame, || true, || &image)?;
+    if recovered == image {
+        return Err("Recovery produced no effect.");
+    }
+    eprintln!("Revoked after readiness and rendered a fresh synthetic frame.");
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let [mode, phase, x, y, opening, depth] = args.as_slice() else {
         if args.as_slice() == ["--iris-worker"] {
-            return worker(Demo::Iris);
+            return worker(Recipe::Iris);
         }
         if args.as_slice() == ["--relief-worker"] {
-            return worker(Demo::Relief);
+            return worker(Recipe::Relief);
         }
-        return Err("Use --preview-iris, --preview-relief or --allow-synthetic-trail followed by phase and four unit controls.");
+        if args.as_slice() == ["--check-synthetic-recovery"] {
+            return check_recovery();
+        }
+        return Err("Select a synthetic preview followed by phase and four unit controls.");
     };
     let demo = match mode.as_str() {
-        "--preview-iris" => Demo::Iris,
-        "--preview-relief" => Demo::Relief,
-        "--allow-synthetic-trail" => Demo::Trail,
+        "--preview-iris" => Recipe::Iris,
+        "--preview-relief" => Recipe::Relief,
+        "--allow-synthetic-trail" => Recipe::Trail,
+        "--allow-synthetic-iris-relief" => Recipe::IrisRelief,
+        "--allow-synthetic-relief-iris" => Recipe::ReliefIris,
         _ => return Err("Choose an embedded preview explicitly."),
     };
     let unit = |s: &str| s.parse::<f32>().map_err(|_| "Use a unit number.");
-    let size = if matches!(demo, Demo::Trail) { [181, 157] } else { [251, 159] };
+    let size = match demo {
+        Recipe::Iris | Recipe::Relief => [251, 159],
+        _ => [181, 157],
+    };
     let frame = Frame { size, phase: unit(phase)?, controls: [unit(x)?, unit(y)?, unit(opening)?, unit(depth)?] };
     let [w, h] = frame.size;
     let image: Vec<_> = (0..frame.len()?)
         .map(|i| {
-            if matches!(demo, Demo::Trail) {
+            if matches!(demo, Recipe::Trail | Recipe::IrisRelief | Recipe::ReliefIris) {
                 let (x, y) = (i % w as usize, i / w as usize);
                 return if (x + 2 * y) % 29 < 2 || (x.abs_diff(58) + y.abs_diff(58)) < 7 {
                     [1.0, 0.84, 0.71, 1.0]
@@ -237,21 +222,23 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use craft_tile_preview::{FramePlan, Refusal, Sampling};
+    use reviewed::{fixture, verified};
 
     #[test]
     fn require_exact_reviewed_build_and_live_permission() {
-        verified(FIXTURE).unwrap();
-        let mut altered = FIXTURE.to_vec();
+        verified(fixture()).unwrap();
+        let mut altered = fixture().to_vec();
         altered[0] ^= 1;
         assert!(verified(&altered).is_err());
         let frame = Frame { size: [1, 1], phase: 0.5, controls: [1.0; 4] };
-        assert!(isolated(Demo::Trail, frame, || false, || panic!()).is_err());
+        assert!(isolated(Recipe::Trail, frame, || false, || panic!()).is_err());
     }
 
     #[test]
     fn crossing_both_seams_matches_a_whole_image_reference() {
-        verified(FIXTURE).unwrap();
-        let kernel = Kernel::compile(FIXTURE).unwrap();
+        verified(fixture()).unwrap();
+        let kernel = Recipe::Trail.review().unwrap().compile().unwrap();
         for (w, h) in [(1usize, 1usize), (1, 67), (65, 1), (181, 157)] {
             let frame = Frame { size: [w as u32, h as u32], phase: 0.75, controls: [1.0, 0.5, 1.0, 0.5] };
             let input: Vec<Pixel> = (0..w * h)
@@ -273,11 +260,80 @@ mod tests {
                     }
                 }
             }
-            let actual = Demo::Trail.plan(frame).unwrap().render(&kernel, || true, || &input).unwrap();
+            let actual = Recipe::Trail.review().unwrap().plan(frame).unwrap().render(&kernel, || true, || &input).unwrap();
             assert_eq!(actual, expected);
             if w * h > 1 {
                 assert_ne!(actual, input);
             }
         }
+    }
+
+    #[test]
+    fn recipes_have_distinct_handshakes_and_share_one_budget() {
+        let frame = Frame { size: [210, 210], phase: 0.5, controls: [0.5; 4] };
+        let mut replies = std::collections::HashSet::new();
+        for recipe in [Recipe::Iris, Recipe::Relief, Recipe::Trail, Recipe::IrisRelief, Recipe::ReliefIris] {
+            let guest = recipe.review().unwrap();
+            assert!(replies.insert(guest.ready()));
+            if let [tag] = guest.selection() {
+                assert_eq!(Recipe::neighborhood(*tag), Ok(recipe));
+            } else {
+                assert_eq!(recipe, Recipe::Iris);
+            }
+            assert_eq!(guest.plan(frame).is_ok(), matches!(recipe, Recipe::Iris | Recipe::Relief));
+        }
+        assert!(Recipe::neighborhood(0).is_err());
+        assert!(Recipe::neighborhood(5).is_err());
+        let point = |size| FramePlan::new(size, 0.5, [0.5; 4], Sampling::Point).unwrap();
+        assert!(point([3, 4]).then(point([4, 3])).is_err());
+        assert!(point([1, 1]).then(point([1, 1])).unwrap().then(point([1, 1])).is_err());
+    }
+
+    #[test]
+    fn cancel_at_second_pass_then_retry_in_both_orders() {
+        use std::cell::Cell;
+        let frame = Frame { size: [67, 65], phase: 0.125, controls: [0.28, 1.0, 0.7, 0.8] };
+        let input: Vec<Pixel> = (0..frame.len().unwrap())
+            .map(|i| {
+                let a = (i % 5) as f32 / 4.0;
+                [a * 0.8, a * 0.5, a * 0.2, a]
+            })
+            .collect();
+        let kernel = Recipe::IrisRelief.review().unwrap().compile().unwrap();
+        let iris = FramePlan::new(frame.size, 1.0, [0.5, 0.5, 0.28, 1.0], Sampling::Point).unwrap();
+        let relief = FramePlan::new(frame.size, 0.125, [0.0, 0.7, 0.8, 0.65], Sampling::Stencil { radius: 1 }).unwrap();
+        let mut results = Vec::new();
+        for (recipe, first, second) in [(Recipe::IrisRelief, &iris, &relief), (Recipe::ReliefIris, &relief, &iris)] {
+            let plan = recipe.review().unwrap().plan(frame).unwrap();
+            assert_eq!(plan.fuel_limit(), first.fuel_limit() + second.fuel_limit());
+            let polls = Cell::new(0_usize);
+            let mid = first
+                .render(
+                    &kernel,
+                    || {
+                        polls.set(polls.get() + 1);
+                        true
+                    },
+                    || &input,
+                )
+                .unwrap();
+            let expected = second.render(&kernel, || true, || &mid).unwrap();
+            let remaining = Cell::new(polls.get());
+            let cancelled = plan.render(
+                &kernel,
+                || {
+                    let n = remaining.get();
+                    remaining.set(n.saturating_sub(1));
+                    n > 1
+                },
+                || &input,
+            );
+            assert_eq!(cancelled, Err(Refusal::Stale));
+            let retry = plan.render(&kernel, || true, || &input).unwrap();
+            assert_eq!(retry, expected);
+            assert_ne!(retry, mid);
+            results.push(retry);
+        }
+        assert_ne!(results[0], results[1]);
     }
 }

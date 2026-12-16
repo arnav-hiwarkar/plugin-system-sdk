@@ -89,6 +89,22 @@ impl FramePlan {
         Ok(plan)
     }
 
+    /// Compose two single passes on the same frame under one shared work budget.
+    pub fn then(mut self, next: Self) -> Result<Self, Refusal> {
+        if self.size != next.size
+            || self.passes.len() != 1
+            || next.passes.len() != 1
+            || self.samples + next.samples > Self::MAX_SAMPLES
+            || self.tiles + next.tiles > Self::MAX_TILES
+        {
+            return Err(Refusal::Layout);
+        }
+        self.samples += next.samples;
+        self.tiles += next.tiles;
+        self.passes.extend(next.passes);
+        Ok(self)
+    }
+
     pub fn fuel_limit(&self) -> u64 {
         self.samples as u64 * 1000 + self.tiles as u64 * 50_000
     }

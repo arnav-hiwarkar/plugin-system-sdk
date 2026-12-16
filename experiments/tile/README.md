@@ -33,7 +33,7 @@ alpha, non-finite pixels, guest refusal and successful custom arithmetic. A trap
 
 ## A separate frame worker
 
-The opt-in isolated example embeds one developer-built module with Iris, Relief and Trail in the executable. Its command line accepts five numbers and no guest path. The parent sends only one generated RGBA frame and parameters over private pipes. The child receives an empty environment, compiles once, runs fresh instances for each tile, and returns one proposal. The parent checks framing, size, color and original alpha again. Cancellation, worker failure or a five-second deadline drops the entire frame and kills and reaps the worker. The I/O thread runs separately so a blocked transfer does not hold the cancellation path. A terminal user can press Enter to cancel.
+The opt-in isolated example embeds one developer-built module with Iris, Relief and Trail in the executable. Each render accepts five numbers and no guest path. The parent sends only one generated RGBA frame and parameters over private pipes. The child receives an empty environment, compiles once, runs fresh instances for each tile, and returns one proposal. The parent checks framing, size, color and original alpha again. Cancellation, worker failure or a five-second deadline drops the entire frame and kills and reaps the worker. The I/O thread runs separately so a blocked transfer does not hold the cancellation path. A terminal user can press Enter to cancel.
 
 After authorization to build, use an isolated local checkout and the nested workspace's default target directory. Build the example guest with the iris feature immediately before embedding it. Keep the build directory under trusted developer control. The isolated example also requires a separately reviewed copy at `target/reviewed-iris.wasm` before building the host. See below.
 
@@ -119,7 +119,7 @@ permission with phase, horizontal reach, vertical reach, color separation and mi
 Each reach rounds to one, two or three pixels. Phase swaps red and blue emphasis across the
 two sides. Zero mix keeps the input. Alpha stays fixed, including at transparent edges.
 
-For **all three isolated modes**, review the local guest source and locked build inputs first.
+For **all isolated modes**, review the local guest source and locked build inputs first.
 Retain the wasm from that trusted iris-feature build separately as `target/reviewed-iris.wasm`
 in the nested workspace before compiling the host. Rebuild the candidate from the same reviewed
 inputs. Never automatically refresh the reviewed copy from the candidate. A missing reference
@@ -138,8 +138,8 @@ cargo run --offline --locked -p craft-tile-preview --features embedded-iris --ex
 
 The example test checks the reviewed guest in a test process against a whole-image calculation,
 including narrow images and partial tiles. It does not qualify the OS sandbox. The preview uses
-the existing confined neighborhood worker. One byte before readiness selects Relief (1) or
-Trail (2). Each has a distinct response tag. No new worker command or host import is available.
+the existing confined neighborhood worker. One byte before readiness selects Relief (1),
+Trail (2), Iris then Relief (3), or Relief then Iris (4). Each has a distinct response tag. No new worker command or host import is available.
 Press Enter on a terminal to cancel. The parent discards the proposal and reaps the worker on
 cancellation, failed transfer or timeout. Retry with a fresh invocation. An empty redirected file
 can remain after failure.
@@ -156,3 +156,46 @@ before adding overlap. Both passes together must fit the same 36 tiles, 81,920 s
 A 200 × 200 request at radius three is refused before reading pixels. The worker retains at
 most three 1 MiB frame buffers and two 64 KiB transfer tiles. The guest scanline snapshot uses 1 KiB
 inside the existing 2 MiB guest memory. Compiler and process overhead remain separate.
+
+## Compose a synthetic light study
+
+Use the same reviewed iris-feature build and reference described above. These two recipes reuse
+the original built-in functions on the same generated 181 × 157 diagonal chart as Trail.
+Try both orders with identical settings in a fresh output directory.
+
+```sh
+cargo run --offline --locked -p craft-tile-preview --features embedded-iris --example isolated -- --allow-synthetic-iris-relief 0.125 0.28 1 0.7 0.8 > rim.ppm
+cargo run --offline --locked -p craft-tile-preview --features embedded-iris --example isolated -- --allow-synthetic-relief-iris 0.125 0.28 1 0.7 0.8 > pool.ppm
+```
+
+The five numbers in order are light direction in turns, opening, shadow depth, edge contrast
+and relief depth. Keep each in [0, 1]. Iris is centered with phase one. Relief retains 65% of
+the tint. With Iris first, Relief can pick up the boundary of the light. With Iris last, the
+shadow darkens the finished relief. Set shadow depth to zero to compare against Relief alone
+on this chart. Set both depths to zero to recover the chart. Change direction to 0.625 to
+reverse the light. Keep the command and its numbers to reproduce a study.
+
+The [recipe module](examples/isolated/reviewed.rs) binds each selection to its handshake,
+built-in guest and frame plan. The parent and confined worker independently check the embedded
+bytes against the reviewed copy. Neither accepts a recipe file, code, export name or media path.
+To design a different mapping in this experiment, change the unit-control mapping in the
+trusted Rust host, update its independent two-step reference test and rebuild the host. Leave
+the guest and reviewed copy alone.
+
+`FramePlan::then` accepts two single passes of identical dimensions. The second reads the
+complete first result, including across tile seams. The combined plan counts both passes and
+all border samples before source access. Each example uses 18 tiles, 58,202 samples and at most
+59,102,000 fuel in one worker with one deadline. No intermediate image leaves the worker.
+
+The isolated example tests revoke at the start of the second pass and compare a clean retry
+with separate renders in each order. To exercise the actual OS launcher after staging the
+reviewed build, run this additional check.
+
+```sh
+cargo run --offline --locked -p craft-tile-preview --features embedded-iris --example isolated -- --check-synthetic-recovery
+```
+
+It cancels after readiness during synthetic source acquisition, then requests a fresh worker
+in the same parent and requires a changed, validated frame. It emits no image. A failed startup
+does not count as cancellation. This check does not exercise a blocked pipe or prove sandbox
+coverage. The example remains separate from editors and packages.
