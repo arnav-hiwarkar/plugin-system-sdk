@@ -11,6 +11,8 @@ and open the resulting `craft-plugin-studio` executable.
 
 From the kit folder, open a recipe with `studio/target/debug/craft-plugin-studio --panel examples/recipes/Chromapath.json`. **Try panel** places the interactive panel beside the sample. **Design controls** switches to its layout without losing the values. **Separate preview window** detaches just the panel where the desktop supports it. **Reset visible** in this preview restores listed values to their state on entry. **Cancel** discards the whole edit. Use `--open` for packages with no scalar controls. Dialogue opens the form designer.
 
+In a Formation preview, use **View zoom** to magnify the current image up to 4×. Drag or focus the image and press the arrow keys to pan. Double-click or choose **Fit** to see the full image. This reuses the existing preview texture, so it leaves the simulation, output resolution and exported layout unchanged.
+
 For a PNG showing the first visible page with the generated sample and destinations, run `studio/target/debug/craft-plugin-studio --snapshot examples/recipes/Chromapath.json first-look.png` from the kit directory. This opens a temporary Studio viewport, waits for the sample and saves only its own window. Use a new filename. The desktop must support window creation. The image shows what fits in the viewport. Native application controls and media stay outside the capture.
 
 ## From source to editor

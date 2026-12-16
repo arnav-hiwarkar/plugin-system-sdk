@@ -1,4 +1,5 @@
 mod exposure;
+mod scene;
 
 use crate::sample::{Output, View};
 use craft_plugin_lab::dialogue::{Angle, Cut, Region, RegionKind, WINDOW};
@@ -238,8 +239,7 @@ impl Display {
         match self {
             Self::Exposure(graph) => graph.show(ui, held),
             Self::Scene(texture) => {
-                let side = ui.available_width().min(384.0);
-                ui.add(egui::Image::from_texture(texture).fit_to_exact_size(vec2(side, side)));
+                scene::inspect(ui, texture);
                 ui.small("Faceted layout preview. Check materials, lighting and the active camera in EffectCraft.");
             }
             Self::Images { before, after, caption } => {
