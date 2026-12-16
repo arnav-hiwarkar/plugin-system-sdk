@@ -10,14 +10,18 @@ struct Config {
 @group(0) @binding(2) var<uniform> cfg: Config;
 @group(0) @binding(3) var<storage,read> pattern: array<f32>;
 
+fn luminance(rgb:vec3f)->f32{
+    return rgb.r*cfg.luma.r+rgb.g*cfg.luma.g+rgb.b*cfg.luma.b;
+}
+
 fn intensity(x:u32,y:u32)->f32{
     let pixel=src[y*cfg.dims.x+x];
     if cfg.dims.z==12u && (cfg.dims.w & 2u)!=0u { return pixel.a; }
-    return dot(pixel.rgb,cfg.luma.rgb);
+    return luminance(pixel.rgb);
 }
 
 fn light(p:vec4f)->vec3f{
-    let level=dot(p.rgb,cfg.luma.rgb);
+    let level=luminance(p.rgb);
     let delta=level-cfg.args.x*p.a;
     let knee=cfg.args.y*p.a;
     if cfg.dims.z==6u {
@@ -97,11 +101,14 @@ fn diffuse(index:u32, horizontal:bool){
             let base=dst[i];
             if base.a>0.0 {
                 var extra=state*cfg.tint.rgb;
-                if perceptual{
-                    let x=clamp(base.rgb/base.a,vec3f(0.0),vec3f(65504.0));
-                    extra=select(vec3f(0.0),max(untone(tone(x)+extra)-x,vec3f(0.0)),extra>vec3f(0.0));
+                let lit=extra>vec3f(0.0);
+                if any(lit){
+                    if perceptual{
+                        let x=min(max(base.rgb,vec3f(0.0))/base.a,vec3f(65504.0));
+                        extra=max(untone(tone(x)+extra)-x,vec3f(0.0));
+                    }
+                    dst[i]=vec4f(select(base.rgb,base.rgb+base.a*extra,lit),base.a);
                 }
-                dst[i]=vec4f(base.rgb+base.a*extra,base.a);
             }
         }
     }
@@ -121,15 +128,19 @@ fn barrel(x:u32,y:u32,p:vec4f)->vec4f {
     let r2=(norm.x*norm.x+norm.y*norm.y+4096)>>13u;
     let gain=1.0-cfg.args.z*(f32(r2)*(1.0/4096.0));
     var color=p.rgb;
+    var previous=0;
+    var tap=p;
     for(var c=0u;c<3u;c++){
         let k=((i32(cfg.args.x)+i32(c)*i32(cfg.args.y))*r2+2048)>>12u;
-        if k==0{continue;}
-        let pos=xy*8192+delta*k;
-        let base=pos>>vec2u(13u);
-        let uv=vec2f(pos&vec2i(8191))*(1.0/8192.0);
-        let top=read_lens(base)*(1.0-uv.x)+read_lens(base+vec2i(1,0))*uv.x;
-        let bottom=read_lens(base+vec2i(0,1))*(1.0-uv.x)+read_lens(base+vec2i(1,1))*uv.x;
-        let tap=top*(1.0-uv.y)+bottom*uv.y;
+        if k!=previous {
+            previous=k;
+            let pos=xy*8192+delta*k;
+            let base=pos>>vec2u(13u);
+            let uv=vec2f(pos&vec2i(8191))*(1.0/8192.0);
+            let top=read_lens(base)*(1.0-uv.x)+read_lens(base+vec2i(1,0))*uv.x;
+            let bottom=read_lens(base+vec2i(0,1))*(1.0-uv.x)+read_lens(base+vec2i(1,1))*uv.x;
+            tap=top*(1.0-uv.y)+bottom*uv.y;
+        }
         color[c]=tap[c];
         if tap.a>p.a {color[c]*=p.a/tap.a;}
     }
@@ -146,6 +157,7 @@ fn speckle(x:u32,y:u32,p:vec4f)->vec4f {
     let cell=u32(cfg.args.z);
     let key=cfg.dims.w^((x/cell)*0x9e3779b9u)^((y/cell)*0x85ebca6bu);
     let mono=grain_noise(key);
+    if cfg.args.y==0.0 {return vec4f(p.rgb+vec3f(p.a*(mono*cfg.args.x)),p.a);}
     var color=p.rgb;
     for(var c=0u;c<3u;c++){
         let separate=grain_noise(key^((c+1u)*0xc2b2ae35u));
@@ -171,7 +183,6 @@ fn shade(@builtin(global_invocation_id) id:vec3u){
     let i=y*w+x;
     let op=cfg.dims.z;
     let radius=cfg.dims.w;
-    let p=src[i];
     let l=max(x,1u)-1u;
     let r=min(w-1u,x+1u);
     let t=max(y,1u)-1u;
@@ -186,8 +197,10 @@ fn shade(@builtin(global_invocation_id) id:vec3u){
             sum+=weight*light(src[y*w+j]);
             norm+=weight;
         }
-        dst[i]=vec4f(sum/norm,p.a);
+        dst[i]=vec4f(sum/norm,0.0);
+        return;
     }else if op==1u || op==7u{
+        let base=dst[i];
         let lo=max(radius,y)-radius;
         let hi=min(h,y+radius+1u);
         var sum=vec3f(0.0);
@@ -197,12 +210,18 @@ fn shade(@builtin(global_invocation_id) id:vec3u){
             sum+=weight*src[j*w+x].rgb;
             norm+=weight;
         }
-        let base=dst[i];
         dst[i]=vec4f(base.rgb+sum*(base.a/norm)*cfg.tint.rgb,base.a);
-    }else if op==2u || op==12u{
-        let dx=(intensity(r,t)-intensity(l,t))+2.0*(intensity(r,y)-intensity(l,y))+(intensity(r,b)-intensity(l,b));
-        let dy=(intensity(l,b)-intensity(l,t))+2.0*(intensity(x,b)-intensity(x,t))+(intensity(r,b)-intensity(r,t));
-        let edge=saturate((length(vec2f(dx,dy))*0.25-cfg.args.x)/cfg.args.y);
+        return;
+    }
+    let p=src[i];
+    if op==2u || op==12u{
+        let tl=intensity(l,t);
+        let tr=intensity(r,t);
+        let bl=intensity(l,b);
+        let br=intensity(r,b);
+        let dx=(tr-tl)+2.0*(intensity(r,y)-intensity(l,y))+(br-bl);
+        let dy=(bl-tl)+2.0*(intensity(x,b)-intensity(x,t))+(br-tr);
+        let edge=saturate((sqrt(dx*dx+dy*dy)*0.25-cfg.args.x)/cfg.args.y);
         var tint=cfg.tint.rgb;
         var background=1.0;
         if op==12u {

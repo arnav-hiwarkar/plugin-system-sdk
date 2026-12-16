@@ -5,7 +5,6 @@ use craft_field::ComputePlan;
 #[cfg(feature = "raster")]
 use craft_plugin_lab::portrait::{PixelAccelerator, PixelInputs, PixelWorkspace};
 use pollster::block_on;
-#[cfg(feature = "raster")]
 use std::sync::atomic::AtomicUsize;
 use std::{
     sync::{
@@ -22,27 +21,24 @@ struct Renderer {
     queue: Queue,
     pipelines: std::collections::VecDeque<(String, wgpu::ComputePipeline)>,
     busy: Arc<AtomicBool>,
+    lost: Arc<AtomicBool>,
+    optical_scratch: Option<(wgpu::Buffer, Reservation)>,
     diffusion_response: std::sync::OnceLock<wgpu::Buffer>,
     #[cfg(feature = "raster")]
     identity: Arc<()>,
 }
 
-#[cfg(feature = "raster")]
 const MAX_RETAINED: usize = 48 * 1024 * 1024;
-#[cfg(feature = "raster")]
 static RETAINED: AtomicUsize = AtomicUsize::new(0);
 
-#[cfg(feature = "raster")]
 struct Reservation(usize);
 
-#[cfg(feature = "raster")]
 impl Reservation {
     fn claim(bytes: usize) -> Option<Self> {
         RETAINED.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| used.checked_add(bytes).filter(|&next| next <= MAX_RETAINED)).ok()?;
         Some(Self(bytes))
     }
 }
-#[cfg(feature = "raster")]
 impl Drop for Reservation {
     fn drop(&mut self) {
         RETAINED.fetch_sub(self.0, Ordering::Relaxed);
@@ -52,12 +48,7 @@ impl Drop for Reservation {
 #[cfg(feature = "raster")]
 struct Buffers {
     device: Arc<()>,
-    source: wgpu::Buffer,
-    layer: Option<wgpu::Buffer>,
-    layer2: Option<wgpu::Buffer>,
-    plain_weights: Option<wgpu::Buffer>,
     output: wgpu::Buffer,
-    readback: wgpu::Buffer,
     params: wgpu::Buffer,
     lut: Option<(Vec<u8>, wgpu::Buffer)>,
     reservation: Option<Reservation>,
@@ -82,7 +73,12 @@ impl Renderer {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = block_on(instance.request_adapter(&Default::default())).ok()?;
         let (device, queue) = block_on(adapter.request_device(&Default::default())).ok()?;
+        let lost = Arc::new(AtomicBool::new(false));
+        let signal = lost.clone();
+        device.set_device_lost_callback(move |_, _| signal.store(true, Ordering::Release));
         Some(Self {
+            lost,
+            optical_scratch: None,
             device,
             queue,
             pipelines: Default::default(),
@@ -91,6 +87,21 @@ impl Renderer {
             #[cfg(feature = "raster")]
             identity: Arc::new(()),
         })
+    }
+
+    fn acquire(state: &mut Option<Self>) -> Option<&mut Self> {
+        if let Some(gpu) = state.as_ref() {
+            let busy = gpu.busy.load(Ordering::Acquire);
+            if (busy && gpu.device.poll(wgpu::PollType::Poll).is_err()) || gpu.lost.load(Ordering::Acquire) {
+                *state = None;
+            } else if gpu.busy.load(Ordering::Acquire) {
+                return None;
+            }
+        }
+        if state.is_none() {
+            *state = Self::open();
+        }
+        state.as_mut()
     }
 
     fn prepare(&mut self, shader: &str) -> Option<()> {
@@ -149,38 +160,6 @@ impl Renderer {
         Some(b)
     }
 
-    #[cfg(feature = "raster")]
-    fn allocate(&self, plan: &ComputePlan, input: &PixelInputs<'_>, stop: &dyn Fn() -> bool) -> Option<Buffers> {
-        let device = &self.device;
-        let bytes = plan.byte_len();
-        let n = bytes as u64;
-        let buffer = |size, usage| device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage, mapped_at_creation: false });
-        let selected = |i: usize| input.selection[i] != 0 && input.source[i][3] != 0;
-        let src = self.upload(bytes, stop, |i| if selected(i) { input.source[i] } else { [0; 4] })?;
-        let layer = if let Some(other) = input.reference {
-            Some(self.upload(bytes, stop, |i| if selected(i) && other[i][3] != 0 { other[i] } else { [0; 4] })?)
-        } else {
-            None
-        };
-        let layer2 = if let Some(other) = input.second_reference {
-            Some(self.upload(bytes, stop, |i| if selected(i) && other[i][3] != 0 { other[i] } else { [0; 4] })?)
-        } else {
-            None
-        };
-        Some(Buffers {
-            device: self.identity.clone(),
-            source: src,
-            layer,
-            layer2,
-            plain_weights: None,
-            output: buffer(n, Usage::STORAGE | Usage::COPY_SRC),
-            params: buffer(plan.uniforms().len() as u64, Usage::UNIFORM | Usage::COPY_DST),
-            readback: buffer(n, Usage::MAP_READ | Usage::COPY_DST),
-            lut: None,
-            reservation: None,
-        })
-    }
-
     fn submit_read<T>(
         &self,
         encoder: wgpu::CommandEncoder,
@@ -190,37 +169,41 @@ impl Renderer {
         consume: impl FnOnce(&[u8]) -> Option<T>,
     ) -> Option<T> {
         let (device, queue) = (&self.device, &self.queue);
-        self.busy.store(true, Ordering::Release);
-        let submission = queue.submit([encoder.finish()]);
-        let busy = self.busy.clone();
-        queue.on_submitted_work_done(move || busy.store(false, Ordering::Release));
-        let slice = readback.slice(..);
         let (tx, rx) = mpsc::sync_channel(1);
-        slice.map_async(wgpu::MapMode::Read, move |result| {
+        encoder.map_buffer_on_submit(readback, wgpu::MapMode::Read, .., move |result| {
             let _ = tx.send(result);
         });
+        let busy = self.busy.clone();
+        encoder.on_submitted_work_done(move || busy.store(false, Ordering::Release));
+        self.busy.store(true, Ordering::Release);
+        let submission = queue.submit([encoder.finish()]);
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
-            if stop() || Instant::now() >= deadline {
+            if stop() || self.lost.load(Ordering::Acquire) {
+                return None;
+            }
+            if Instant::now() >= deadline {
+                self.lost.store(true, Ordering::Release);
                 return None;
             }
             match device.poll(wgpu::PollType::Wait { submission_index: Some(submission.clone()), timeout: Some(Duration::from_millis(20)) }) {
                 Ok(_) => break,
                 Err(wgpu::PollError::Timeout) => continue,
-                Err(_) => return None,
+                Err(_) => {
+                    self.lost.store(true, Ordering::Release);
+                    return None;
+                }
             }
         }
-        rx.try_recv().ok()?.ok()?;
-        if stop() {
+        if !matches!(rx.try_recv(), Ok(Ok(()))) {
+            self.lost.store(true, Ordering::Release);
             return None;
         }
-        let values = slice.get_mapped_range().ok()?;
-        if values.len() != bytes {
-            return None;
-        }
-
-        let output = consume(&values);
-        drop(values);
+        let output = readback
+            .get_mapped_range(..)
+            .ok()
+            .filter(|values| values.len() == bytes && !stop() && !self.lost.load(Ordering::Acquire))
+            .and_then(|values| consume(&values));
         readback.unmap();
         output
     }
@@ -231,33 +214,38 @@ impl Renderer {
         let bytes = plan.byte_len();
         let n = bytes as u64;
         let selected = |i: usize| input.selection[i] != 0 && input.source[i][3] != 0;
-        let mut buffers = match cache.take() {
-            Some(b)
-                if Arc::ptr_eq(&b.device, &self.identity)
-                    && b.source.size() == n
-                    && b.layer.is_some() == plan.reference()
-                    && b.layer2.is_some() == plan.second_reference() =>
-            {
-                b
+        let src = self.upload(bytes, stop, |i| if selected(i) { input.source[i] } else { [0; 4] })?;
+        let donor = |other: &[[u8; 4]]| {
+            if std::ptr::eq(input.source, other) {
+                return Some(src.clone());
             }
-            _ => self.allocate(plan, &input, stop)?,
+            self.upload(bytes, stop, |i| if selected(i) && other[i][3] != 0 { other[i] } else { [0; 4] })
         };
-        let src = &buffers.source;
-        let layer = &buffers.layer;
-        let layer2 = &buffers.layer2;
+        let layer = if let Some(other) = input.reference { Some(donor(other)?) } else { None };
+        let layer2 = match input.second_reference {
+            Some(other) if input.reference.is_some_and(|first| std::ptr::eq(first, other)) => layer.clone(),
+            Some(other) => Some(donor(other)?),
+            None => None,
+        };
+        let weights = self.upload(bytes, stop, |i| [input.selection[i], input.brush.map_or(255, |brush| brush[i]), 0, 0])?;
+        let buffer = |size, usage| device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage, mapped_at_creation: false });
+        let params_size = plan.uniforms().len() as u64;
+        let mut buffers = cache
+            .take()
+            .filter(|b| Arc::ptr_eq(&b.device, &self.identity) && b.output.size() == n && b.params.size() == params_size)
+            .unwrap_or_else(|| Buffers {
+                device: self.identity.clone(),
+                output: buffer(n, Usage::STORAGE | Usage::COPY_SRC | Usage::COPY_DST),
+                params: buffer(params_size, Usage::UNIFORM | Usage::COPY_DST),
+                lut: None,
+                reservation: None,
+            });
+        if retain && buffers.reservation.is_none() {
+            buffers.reservation = Reservation::claim(bytes + plan.uniforms().len() + 2 * 17 * 17 * 17 * 16);
+        }
         let dst = &buffers.output;
         let params = &buffers.params;
-        let readback = &buffers.readback;
-        let painted;
-        let weights = if let Some(brush) = input.brush {
-            painted = self.upload(bytes, stop, |i| [input.selection[i], brush[i], 0, 0])?;
-            &painted
-        } else {
-            if buffers.plain_weights.is_none() {
-                buffers.plain_weights = Some(self.upload(bytes, stop, |i| [input.selection[i], 255, 0, 0])?);
-            }
-            buffers.plain_weights.as_ref()?
-        };
+        let readback = buffer(n, Usage::MAP_READ | Usage::COPY_DST);
         let mut update_lut = false;
         let lattice = if let Some(values) = plan.lattice() {
             if buffers.lut.as_ref().is_none_or(|(v, _)| v.as_slice() != values) {
@@ -283,10 +271,10 @@ impl Renderer {
             wgpu::BindGroupEntry { binding: 1, resource: dst.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 2, resource: params.as_entire_binding() },
         ];
-        if let Some(b) = layer {
+        if let Some(b) = &layer {
             entries.push(wgpu::BindGroupEntry { binding: 3, resource: b.as_entire_binding() });
         }
-        if let Some(b) = layer2 {
+        if let Some(b) = &layer2 {
             entries.push(wgpu::BindGroupEntry { binding: 5, resource: b.as_entire_binding() });
         }
         if let Some(b) = lattice {
@@ -302,7 +290,10 @@ impl Renderer {
             let [x, y] = plan.workgroups();
             pass.dispatch_workgroups(x, y, 1);
         }
-        encoder.copy_buffer_to_buffer(dst, 0, readback, 0, n);
+        encoder.copy_buffer_to_buffer(dst, 0, &readback, 0, n);
+        if buffers.reservation.is_some() {
+            encoder.clear_buffer(dst, 0, None);
+        }
         if stop() {
             return None;
         }
@@ -311,7 +302,7 @@ impl Renderer {
             let (values, buffer) = buffers.lut.as_ref()?;
             queue.write_buffer(buffer, 0, values);
         }
-        let output = self.submit_read(encoder, readback, bytes, stop, |values| {
+        let output = self.submit_read(encoder, &readback, bytes, stop, |values| {
             let mut output = Vec::new();
             output.try_reserve_exact(bytes).ok()?;
             for (block, chunk) in values.chunks(16384).enumerate() {
@@ -329,15 +320,8 @@ impl Renderer {
 
             Some(output)
         })?;
-        if retain && !stop() {
-            let total =
-                bytes * (4 + usize::from(plan.reference()) + usize::from(plan.second_reference())) + plan.uniforms().len() + 2 * 17 * 17 * 17 * 16;
-            if buffers.reservation.is_none() {
-                buffers.reservation = Reservation::claim(total);
-            }
-            if buffers.reservation.is_some() {
-                *cache = Some(buffers);
-            }
+        if buffers.reservation.is_some() && !stop() {
+            *cache = Some(buffers);
         }
         Some(output)
     }
@@ -389,27 +373,19 @@ impl Gpu {
             return None;
         }
         let mut state = RENDERER.try_lock().ok()?;
-        if state.is_none() {
-            *state = Some(Renderer::open()?);
-        }
-        let gpu = state.as_mut()?;
+        let gpu = Renderer::acquire(&mut state)?;
         if stop() {
             return None;
-        }
-        if gpu.busy.load(Ordering::Acquire) {
-            gpu.device.poll(wgpu::PollType::Poll).ok()?;
-            if gpu.busy.load(Ordering::Acquire) {
-                return None;
-            }
         }
         gpu.prepare(plan.wgsl())?;
         if stop() {
             return None;
         }
         let result = checked(&gpu.device, || gpu.run(plan, input, cache, retain, stop));
-        if result.is_none() {
+        if result.is_none() || gpu.lost.load(Ordering::Acquire) {
             *cache = None;
             *state = None;
+            return None;
         }
         result.flatten().filter(|_| !stop())
     }
