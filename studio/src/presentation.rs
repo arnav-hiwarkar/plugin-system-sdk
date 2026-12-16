@@ -1,3 +1,4 @@
+mod reuse;
 use crate::document::Artifact;
 use craft_plugin_review::{Control, ControlKind, ControlStyle, ControlView, Draft, Settings};
 use eframe::egui::{self, Ui};
@@ -5,7 +6,11 @@ use eframe::egui::{self, Ui};
 pub struct Editor {
     pub original: Draft,
     pub source: Vec<u8>,
-    controls: Vec<Control>,
+    pub(crate) controls: Vec<Control>,
+    proposal: Option<reuse::Proposal>,
+    review_error: Option<String>,
+    undo: std::collections::VecDeque<Vec<ControlStyle>>,
+    redo: Vec<Vec<ControlStyle>>,
     selected: usize,
     detached: bool,
     designing: bool,
@@ -65,6 +70,10 @@ impl Editor {
             source: artifact.source.clone(),
             controls: artifact.controls.clone(),
             selected: 0,
+            proposal: None,
+            review_error: None,
+            undo: Default::default(),
+            redo: Vec::new(),
             detached: false,
             designing: true,
             reset_values: artifact.controls.iter().map(|c| c.default).collect(),
@@ -80,42 +89,204 @@ impl Editor {
         Ok(editor)
     }
 
-    pub fn edit(&mut self, ui: &mut Ui, draft: &Draft) -> Result<Action, String> {
-        let visual = !matches!(draft.settings, Settings::Dialogue { .. });
-        if visual {
-            ui.horizontal_wrapped(|ui| {
-                ui.selectable_value(&mut self.designing, false, "Try panel");
-                ui.selectable_value(&mut self.designing, true, "Design controls");
-            });
+    pub fn changed_styles(&self) -> usize {
+        self.controls
+            .iter()
+            .filter(|c| self.original.layout.get(&c.label).map_or_else(|| c.style != ControlStyle::default(), |old| old != &c.style))
+            .count()
+    }
+
+    pub fn reviewing(&self) -> bool {
+        self.proposal.is_some()
+    }
+
+    pub fn position(&self) -> (bool, bool, usize) {
+        (self.designing, self.detached, self.selected)
+    }
+
+    pub fn resume(draft: &Draft, artifact: &Artifact, (designing, detached, selected): (bool, bool, usize)) -> Result<Self, String> {
+        let mut editor = Self::for_preview(draft, artifact)?;
+        if selected >= editor.controls.len() || (editor.designing && (detached || !designing)) {
+            return Err("Invalid panel selection for this recipe.".into());
+        }
+        editor.designing = designing;
+        editor.detached = detached;
+        editor.selected = selected;
+        Ok(editor)
+    }
+
+    pub fn candidate(&self, draft: &Draft, controls: &[Control]) -> Result<Draft, String> {
+        let mut next = draft.clone();
+        next.layout = controls.iter().filter(|c| c.style != ControlStyle::default()).map(|c| (c.label.clone(), c.style.clone())).collect();
+        if next.layout != self.original.layout {
+            next.api = if matches!(draft.settings, Settings::Dialogue { .. }) { next.api.max([1, 28]) } else { craft_plugin_review::recipe::API };
+        }
+        next.recipe()?;
+        Ok(next)
+    }
+
+    fn styles(&self) -> Vec<ControlStyle> {
+        self.controls.iter().map(|c| c.style.clone()).collect()
+    }
+
+    fn record(&mut self, previous: Vec<ControlStyle>) {
+        if previous.iter().eq(self.controls.iter().map(|c| &c.style)) {
+            return;
+        }
+        if self.undo.len() == 32 {
+            self.undo.pop_front();
+        }
+        self.undo.push_back(previous);
+        self.redo.clear();
+    }
+
+    fn restore(&mut self, forward: bool) {
+        let Some(styles) = (if forward { self.redo.pop() } else { self.undo.pop_back() }) else {
+            return;
+        };
+        let current = self.styles();
+        if forward {
+            self.undo.push_back(current);
         } else {
-            ui.heading("Control layout");
+            self.redo.push(current);
+        }
+        for (c, style) in self.controls.iter_mut().zip(styles) {
+            c.style = style;
+        }
+    }
+
+    pub fn toolbar(&mut self, ui: &mut Ui, draft: &Draft) -> Result<Action, String> {
+        let visual = !matches!(draft.settings, Settings::Dialogue { .. });
+        if ui.ctx().embed_viewports() {
+            self.detached = false;
+        }
+        let mut switched = false;
+        if visual && self.proposal.is_none() && !ui.ctx().text_edit_focused() {
+            ui.ctx().input_mut(|input| {
+                if input.consume_key(egui::Modifiers::COMMAND, egui::Key::Num1) {
+                    self.designing = true;
+                    switched = true;
+                }
+                if input.consume_key(egui::Modifiers::COMMAND, egui::Key::Num2) {
+                    self.designing = false;
+                    switched = true;
+                }
+            });
         }
         let mut save = false;
         let mut cancel = false;
+        let mut reuse = false;
         ui.horizontal_wrapped(|ui| {
-            save = ui.button("Save layout").clicked();
-            cancel = ui.button("Cancel").clicked();
-            if visual && !ui.ctx().embed_viewports() {
-                ui.toggle_value(&mut self.detached, "Separate preview window");
+            if visual {
+                ui.add_enabled_ui(self.proposal.is_none(), |ui| {
+                    let design = ui.selectable_value(&mut self.designing, true, "Design controls").on_hover_text("Design controls · Cmd/Ctrl+1");
+                    let preview = ui.selectable_value(&mut self.designing, false, "Try panel").on_hover_text("Try panel · Cmd/Ctrl+2");
+                    if switched {
+                        if self.designing {
+                            design.request_focus();
+                        } else {
+                            preview.request_focus();
+                        }
+                    }
+                });
+                if !ui.ctx().embed_viewports() {
+                    if ui.button(if self.detached { "Dock preview" } else { "Separate preview window" }).clicked() {
+                        self.detached = !self.detached;
+                    }
+                    if self.detached && ui.button("Show window").clicked() {
+                        ui.ctx().send_viewport_cmd_to(preview_id(), egui::ViewportCommand::Focus);
+                    }
+                }
+            } else {
+                ui.strong("Dialogue form");
             }
+            ui.separator();
+            reuse = ui
+                .add_enabled(self.proposal.is_none(), egui::Button::new("Reuse layout…"))
+                .on_hover_text("Review styles from a JSON recipe or .craftplugin")
+                .clicked();
+            if ui.add_enabled(self.proposal.is_none() && !self.undo.is_empty(), egui::Button::new("Undo style")).clicked() {
+                self.restore(false);
+            }
+            if ui.add_enabled(self.proposal.is_none() && !self.redo.is_empty(), egui::Button::new("Redo style")).clicked() {
+                self.restore(true);
+            }
+            save = ui
+                .add_enabled(self.proposal.is_none(), egui::Button::new("Save layout"))
+                .on_hover_text("Keep styles and defaults in the draft as one undo step")
+                .clicked();
+            cancel = ui.button("Cancel").on_hover_text("Discard all changes since opening the panel").clicked();
         });
         if cancel {
             return Ok(Action::Cancel);
         }
-        if save {
-            let mut next = draft.clone();
-            next.layout = self.controls.iter().filter(|c| c.style != ControlStyle::default()).map(|c| (c.label.clone(), c.style.clone())).collect();
-            if next.layout != self.original.layout {
-                next.api = if visual { craft_plugin_review::recipe::API } else { next.api.max([1, 28]) };
+        if reuse {
+            self.review_error = None;
+            self.proposal = reuse::Proposal::open(&self.controls)?;
+            if self.proposal.is_some() {
+                self.designing = true;
             }
+        }
+        if save {
+            let next = self.candidate(draft, &self.controls)?;
             if Artifact::prepare(&next)?.source == self.source {
                 return Ok(Action::Cancel);
             }
             return Ok(Action::Save(next));
         }
-        if self.designing {
+        Ok(Action::Stay)
+    }
+
+    fn review(&mut self, ui: &mut Ui, draft: &Draft) {
+        let Some(plan) = &mut self.proposal else {
+            return;
+        };
+        if plan.review(ui, &self.controls) {
+            self.review_error = None;
+        }
+        let proposed = plan.proposed(&self.controls);
+        let mut apply = false;
+        let mut back = false;
+        ui.horizontal_wrapped(|ui| {
+            apply = ui.add_enabled(proposed.is_ok(), egui::Button::new("Apply selected styles")).clicked();
+            back = ui.button("Discard proposal").clicked();
+        });
+        if back {
+            self.proposal = None;
+            return;
+        }
+        match proposed {
+            Err(e) => {
+                ui.label(e);
+            }
+            Ok(controls) if apply => match self.candidate(draft, &controls).and_then(|d| Artifact::prepare(&d)) {
+                Err(e) => {
+                    self.review_error = Some(e);
+                }
+                Ok(_) => {
+                    let previous = self.styles();
+                    self.review_error = None;
+                    self.controls = controls;
+                    self.record(previous);
+                    self.proposal = None;
+                    ui.ctx().request_repaint();
+                }
+            },
+            _ => {}
+        }
+        if let Some(e) = &self.review_error {
+            ui.colored_label(ui.visuals().error_fg_color, e);
+        }
+    }
+
+    pub fn edit(&mut self, ui: &mut Ui, draft: &Draft) -> Result<Action, String> {
+        let visual = !matches!(draft.settings, Settings::Dialogue { .. });
+        if self.proposal.is_some() {
+            self.review(ui, draft);
+        } else if self.designing {
             if visual {
-                ui.weak("API 1.36 · V16 visual editors. Save layout keeps all styles and preview defaults in one undo step.");
+                ui.strong("Control layout");
+                ui.weak("Choose a control to edit. Save layout keeps all styles and preview defaults in one undo step.");
             } else {
                 ui.weak("Dialogue uses its native form. Edit headings, guidance and visibility here.");
             }
@@ -124,17 +295,28 @@ impl Editor {
                     ui.selectable_value(&mut self.selected, i, c.label.as_str());
                 }
             });
+            let previous = self.styles();
             ui.group(|ui| {
                 ui.push_id(self.selected, |ui| fields(ui, &mut self.controls, self.selected, visual));
             });
+            self.record(previous);
         }
         if !visual {
             return Ok(Action::Stay);
         }
         let reset = ui.button("Restore original defaults").on_hover_text("Keep your layout and reset the preview values").clicked();
+        if self.detached && !self.designing {
+            ui.heading("Preview in separate window");
+            ui.label("Use Show window to bring it forward or Dock preview to return it here.");
+            for (c, initial) in self.controls.iter().zip(&self.reset_values) {
+                if c.default != *initial {
+                    ui.label(format!("{}   {} → {}", c.label, initial, c.default));
+                }
+            }
+        }
         let next = if self.detached {
             ui.ctx().show_viewport_immediate(
-                egui::ViewportId::from_hash_of("studio-panel-preview"),
+                preview_id(),
                 egui::ViewportBuilder::default()
                     .with_title(format!("Panel preview · {}", draft.id))
                     .with_inner_size([440.0, 540.0])
@@ -142,16 +324,25 @@ impl Editor {
                 |ui, _| {
                     egui::CentralPanel::default()
                         .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing = egui::vec2(10., 8.);
+                            ui.heading(&draft.id);
                             if ui.input(|i| i.viewport().close_requested()) || ui.button("Dock preview").clicked() {
                                 self.detached = false;
                                 ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
                                 return Ok(None);
+                            }
+                            if ui.button("Design in Studio").clicked() {
+                                self.designing = true;
+                                ui.ctx().send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
+                                ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
                             }
                             egui::ScrollArea::vertical().show(ui, |ui| self.preview(ui, draft)).inner
                         })
                         .inner
                 },
             )?
+        } else if self.proposal.is_some() {
+            None
         } else {
             self.preview(ui, draft)?
         };
@@ -175,11 +366,16 @@ impl Editor {
     }
 }
 
+fn preview_id() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("studio-panel-preview")
+}
+
 fn fields(ui: &mut Ui, controls: &mut [Control], index: usize, visual: bool) {
     let Some(c) = controls.get(index).cloned() else { return };
     let mut style = c.style.clone();
     ui.horizontal_wrapped(|ui| {
-        ui.strong(c.label.as_str());
+        ui.heading(c.label.as_str());
+        ui.label(format!("{} – {}   ·   Default {}", c.min, c.max, c.default));
         if !Control::visible(controls, index, &[]) {
             ui.label("Hidden by the current defaults");
         }
@@ -190,8 +386,9 @@ fn fields(ui: &mut Ui, controls: &mut [Control], index: usize, visual: bool) {
     if visual {
         design(ui, controls, index, &c, &mut style);
     }
-    ui.add(egui::TextEdit::singleline(&mut style.section).hint_text("Section heading").char_limit(32));
-    ui.add(egui::TextEdit::singleline(&mut style.hint).hint_text("Artist guidance").char_limit(120));
+    ui.separator();
+    text_field(ui, "Heading", "Optional section name", &mut style.section, 32);
+    text_field(ui, "Guidance", "Help for artists", &mut style.hint, 120);
     if c.kind.is_continuous() && c.min > 0.0 {
         ui.checkbox(&mut style.logarithmic, "Logarithmic slider");
     }
@@ -283,6 +480,14 @@ fn name<'a>(ui: &mut Ui, label: &str, text: &mut String, names: impl Iterator<It
     });
 }
 
+fn text_field(ui: &mut Ui, label: &str, hint: &str, value: &mut String, limit: usize) {
+    ui.horizontal_wrapped(|ui| {
+        let id = ui.label(label).id;
+        let width = ui.available_width().clamp(120., 320.);
+        ui.add(egui::TextEdit::singleline(value).desired_width(width).hint_text(hint).char_limit(limit)).labelled_by(id);
+    });
+}
+
 fn panel_tools(ui: &mut Ui, c: &Control, style: &mut ControlStyle) {
     use craft_plugin_review::PanelStop;
     match &c.kind {
@@ -297,7 +502,7 @@ fn panel_tools(ui: &mut Ui, c: &Control, style: &mut ControlStyle) {
     }
     let integer = matches!(c.kind, ControlKind::Integer);
     let step = if integer { 1.0 } else { (c.max - c.min) / 100.0 };
-    ui.add(egui::TextEdit::singleline(&mut style.unit).hint_text("Display unit").char_limit(10));
+    text_field(ui, "Unit", "Optional display unit", &mut style.unit, 10);
     let mut nudges = style.nudge.is_some();
     if ui.checkbox(&mut nudges, "Show decrease and increase buttons").changed() {
         style.nudge = nudges.then_some(step);
@@ -337,6 +542,49 @@ mod tests {
     use super::*;
     use craft_plugin_review::{Adapter, Review};
     #[test]
+    fn shortcuts_preserve_draft_selection_and_trial_values() {
+        let draft = Draft::read(include_bytes!("../../examples/recipes/Chromapath.json")).unwrap();
+        let mut editor = Editor::new(&draft, &Artifact::prepare(&draft).unwrap());
+        editor.selected = 3;
+        editor.controls[3].style.group = "Curve controls".into();
+        editor.controls[0].default = 0.42;
+        let before = editor.controls.clone();
+        let ctx = egui::Context::default();
+        for (key, designing) in [(egui::Key::Num2, false), (egui::Key::Num1, true)] {
+            let event = egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND };
+            let mut output = ctx.run_ui(egui::RawInput { events: vec![event], ..Default::default() }, |ui| {
+                assert!(matches!(editor.toolbar(ui, &draft), Ok(Action::Stay)));
+            });
+            output.textures_delta.clear();
+            assert_eq!(editor.position(), (designing, false, 3));
+            assert_eq!(editor.controls, before);
+            assert_eq!(editor.changed_styles(), 1);
+        }
+    }
+
+    #[test]
+    fn style_undo_keeps_trial_values_and_new_edits_clear_redo() {
+        let draft = Draft::read(include_bytes!("../../examples/recipes/Chromapath.json")).unwrap();
+        let mut editor = Editor::new(&draft, &Artifact::prepare(&draft).unwrap());
+        let before = editor.styles();
+        editor.controls[0].style.group = "Highlights".into();
+        editor.controls[1].style.compact = false;
+        editor.record(before.clone());
+        let after = editor.styles();
+        editor.controls[0].default = 0.42;
+        editor.restore(false);
+        assert_eq!(editor.styles(), before);
+        assert_eq!(editor.controls[0].default, 0.42);
+        editor.restore(true);
+        assert_eq!(editor.styles(), after);
+        editor.restore(false);
+        editor.controls[0].style.group = "Shadows".into();
+        editor.record(before);
+        editor.restore(true);
+        assert_eq!(editor.controls[0].style.group, "Shadows");
+    }
+
+    #[test]
     fn host_panel_preserves_trailing_color_bindings() {
         for data in [
             include_bytes!("../../examples/recipes/Chromapath.craftplugin").as_slice(),
@@ -357,6 +605,32 @@ mod tests {
             output.textures_delta.clear();
             assert_eq!(values, before);
         }
+    }
+
+    #[test]
+    fn justified_columns_keep_the_dial_inside_its_row() {
+        let mut review = Review::default();
+        review.import(include_bytes!("../../examples/recipes/Indigo.craftplugin")).unwrap();
+        let offer = review.offer_for(Adapter::EffectLayerV16).unwrap();
+        let mut values = offer.defaults();
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            ui.set_width(1000.);
+            ui.columns(2, |cols| {
+                craft_plugin_review::control_canvas!(&mut cols[0], ControlView::Dial, &offer.controls, &mut values, 0, None);
+            });
+        });
+        let circles = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Circle(c) => Some(c.radius),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(circles.iter().any(|r| *r > 20.));
+        assert!(circles.iter().all(|r| *r <= 38.));
+        output.textures_delta.clear();
     }
 
     #[test]

@@ -50,7 +50,15 @@ macro_rules! control_canvas {
             }
 
             let meter = matches!(view, Meter);
-            let (_, rect) = ui.allocate_space(size);
+            let (_, allocated) = ui.allocate_space(size);
+            // Justified panel columns can grant a whole row. The dial and its hit target
+            // must stay square even when the available row is several times wider.
+            let rect = if matches!(view, Dial) {
+                let side = allocated.width().min(allocated.height()).min(size.x);
+                Rect::from_center_size(allocated.center(), egui::Vec2::splat(side))
+            } else {
+                allocated
+            };
             let id = ui.make_persistent_id(("control_canvas", index, &control.label));
             let mut response = ui.interact(rect, id, if meter { Sense::hover() } else { Sense::click_and_drag() });
             if !ui.is_rect_visible(rect) {

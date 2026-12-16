@@ -17,8 +17,8 @@ pub fn run(options: eframe::NativeOptions) -> Result<(), String> {
     let (Some(source), Some(dest), None) = (args.next(), args.next(), args.next()) else {
         return Err("Use --snapshot recipe.json new-file.png".into());
     };
-    if !source.extension().is_some_and(|s| s.eq_ignore_ascii_case("json")) || !dest.extension().is_some_and(|s| s.eq_ignore_ascii_case("png")) {
-        return Err("Choose an editable JSON recipe and a new PNG file.".into());
+    if !dest.extension().is_some_and(|s| s.eq_ignore_ascii_case("png")) {
+        return Err("Choose a new PNG file.".into());
     }
     if dest.try_exists().map_err(|e| e.to_string())? {
         return Err("Choose a new output filename.".into());

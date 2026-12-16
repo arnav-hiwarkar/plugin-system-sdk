@@ -78,18 +78,44 @@ fn extension(path: &Path, suffix: &str) -> bool {
 }
 
 pub fn open() -> Result<Option<(Draft, bool)>, String> {
-    let Some(path) = FileDialog::new().add_filter("Recipe, package or 3D look", &["json", "craftplugin", "cube"]).pick_file() else {
+    let Some(path) = FileDialog::new()
+        .add_filter("Recipe, formula, package, mesh, palette or look", &["json", "live", "craftplugin", "obj", "gpl", "pal", "cube"])
+        .pick_file()
+    else {
         return Ok(None);
     };
     read(&path).map(Some)
 }
 
 pub fn read(path: &Path) -> Result<(Draft, bool), String> {
+    if extension(path, "obj") {
+        use craft_plugin_review::{MeshPlacement, ObjMesh};
+        let mesh = ObjMesh::read(&craft_ext::bounded(path, ObjMesh::MAX_BYTES).map_err(|e| e.to_string())?)?;
+        return mesh
+            .draft("studio.example.vertices", MeshPlacement::Vertices, None, || true)
+            .map(|draft| (draft, false))
+            .map_err(|e| format!("{e} For sampled placement use craft-ext mesh with --surface 24."));
+    }
+    if extension(path, "gpl") || extension(path, "pal") {
+        use craft_plugin_review::{Interpolation, Palette, PaletteFormat};
+        let format = PaletteFormat::from_extension(path.extension().and_then(|s| s.to_str()).unwrap_or_default())?;
+        let palette = Palette::read(format, &craft_ext::bounded(path, Palette::MAX_BYTES).map_err(|e| e.to_string())?)?;
+        let n = palette.count();
+        let samples = [1, 1 + (n - 1) / 3, 1 + 2 * (n - 1) / 3, n];
+        let picks = if n > 4 { samples.as_slice() } else { &[] };
+        return palette
+            .draft(if n > 4 { "studio.example.four-samples" } else { "studio.example.palette" }, picks, Interpolation::Smooth)
+            .map(|draft| (draft, false));
+    }
+    if extension(path, "live") {
+        let bytes = craft_ext::bounded(path, Draft::MAX_LIVE_BYTES).map_err(|e| e.to_string())?;
+        return Draft::from_live("studio.example.formula", &bytes).map(|draft| (draft, false));
+    }
     if extension(path, "cube") {
         return Draft::from_cube("studio.example.my-look", &cube_bytes(path)?).map(|draft| (draft, false));
     }
     if !extension(path, "json") && !extension(path, "craftplugin") {
-        return Err("Choose JSON, a Craft package or a .cube look.".into());
+        return Err("Choose JSON, .live, .obj, .gpl, .pal, .craftplugin or .cube.".into());
     }
     let bytes = craft_ext::bounded(path, MAX_PACKAGE_BYTES).map_err(|e| e.to_string())?;
     if extension(path, "json") {
@@ -153,12 +179,14 @@ pub fn starter(reference: Reference, controls: bool) -> Result<Draft, String> {
 }
 
 pub enum TextKind {
+    Formula,
     Program,
     Source,
 }
 
 pub struct Editor {
     pub kind: TextKind,
+    pub formula_dirty: bool,
     pub text: String,
     pub error: Option<String>,
 }
@@ -166,6 +194,13 @@ pub struct Editor {
 impl Editor {
     pub fn new(draft: &Draft, kind: TextKind) -> Result<Self, String> {
         let text = match kind {
+            TextKind::Formula => match draft.settings.operation() {
+                Reference::Portrait => include_str!("../../examples/live/Ripples.live"),
+                Reference::Formation => include_str!("../../examples/live/Coil.live"),
+                Reference::Pulse => include_str!("../../examples/live/Stabilize.live"),
+                _ => include_str!("../../examples/live/Indigo.live"),
+            }
+            .into(),
             TextKind::Program => draft.program.as_ref().map(|lines| lines.join("\n")).unwrap_or_default(),
             TextKind::Source => {
                 let mut editable = draft.clone();
@@ -173,11 +208,35 @@ impl Editor {
                 serde_json::to_string_pretty(&editable).map_err(|e| e.to_string())?
             }
         };
-        Ok(Self { kind, text, error: None })
+        Ok(Self { kind, text, formula_dirty: false, error: None })
+    }
+
+    pub fn open_formula(&mut self) -> Result<(), String> {
+        let Some(path) = FileDialog::new().add_filter("Live formula", &["live"]).pick_file() else { return Ok(()) };
+        if !extension(&path, "live") {
+            return Err("Choose a .live file.".into());
+        }
+        let bytes = craft_ext::bounded(&path, Draft::MAX_LIVE_BYTES).map_err(|e| e.to_string())?;
+        self.text = String::from_utf8(bytes).map_err(|_| "Use UTF-8 source.")?;
+        Ok(())
+    }
+
+    pub fn save_formula(&mut self) -> Result<(), String> {
+        if self.text.len() > Draft::MAX_LIVE_BYTES {
+            return Err("Use up to 16 KiB of formula source.".into());
+        }
+        let Some(path) = FileDialog::new().add_filter("Live formula", &["live"]).set_file_name("Effect.live").save_file() else { return Ok(()) };
+        if !extension(&path, "live") {
+            return Err("Choose a new .live filename.".into());
+        }
+        craft_ext::publish(&path, self.text.as_bytes(), false).map_err(|e| e.to_string())?;
+        self.formula_dirty = false;
+        Ok(())
     }
 
     pub fn read(&self, current: &Draft) -> Result<Draft, String> {
         match self.kind {
+            TextKind::Formula => Draft::from_live("studio.example.formula", self.text.as_bytes()),
             TextKind::Source => {
                 let mut next = Draft::read(self.text.as_bytes())?;
                 if let Some(lut) = &current.lut {
@@ -208,6 +267,38 @@ impl Editor {
 mod tests {
     use super::*;
 
+    #[test]
+    fn formula_edits_compile_to_a_separate_draft_and_preserve_the_original_on_error() {
+        for op in [Reference::Grade, Reference::Portrait, Reference::Formation, Reference::Pulse] {
+            let source = starter(op, true).unwrap();
+            let bytes = source.source().unwrap();
+            let mut edit = Editor::new(&source, TextKind::Formula).unwrap();
+            let next = edit.read(&source).unwrap();
+            assert_eq!(next.settings.operation(), op);
+            assert_ne!(next.id, source.id);
+            assert!(!next.layout.is_empty());
+            edit.text.push_str("\nreturn unknown_call()");
+            assert!(edit.read(&source).is_err());
+            assert_eq!(source.source().unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn direct_author_inputs_open_as_unsaved_portable_drafts() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples");
+        for (path, op) in
+            [("live/Ripples.live", "Portrait"), ("mesh/lantern.obj", "Formation"), ("portable/Tide.pal", "Grade"), ("portable/Embers.gpl", "Grade")]
+        {
+            let (draft, saved) = super::read(&root.join(path)).unwrap();
+            assert!(!saved);
+            assert_eq!(draft.settings.operation().name(), op);
+            let artifact = super::Artifact::prepare(&draft).unwrap();
+            assert!(!artifact.status.enabled);
+            if op == "Grade" {
+                assert_eq!(artifact.colors.len(), 4);
+            }
+        }
+    }
     #[test]
     fn open_preserves_editable_source_but_forks_a_package_with_a_fresh_id() {
         let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/recipes");

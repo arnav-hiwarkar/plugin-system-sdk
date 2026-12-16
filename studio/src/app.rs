@@ -1,3 +1,4 @@
+mod workspace;
 use crate::{
     document::{self, Artifact, Editor, TextKind},
     preview::Preview,
@@ -7,9 +8,11 @@ use crate::{
 use craft_plugin_review::{Draft, Template, reference::Reference};
 use eframe::egui::{self, Ui};
 use std::collections::VecDeque;
+use workspace::Workspace;
 
 enum Replace {
     Switch(Draft, bool),
+    Resume(Box<Workspace>),
     Close,
 }
 
@@ -43,18 +46,30 @@ impl Studio {
         let mut args = std::env::args_os().skip(1);
         let mode = args.next();
         let panel = mode.as_deref() == Some(std::ffi::OsStr::new("--panel"));
+        let mut bounds = [1920, 1080];
+        let mut presentation = None;
         let (draft, saved) = if panel || mode.as_deref() == Some(std::ffi::OsStr::new("--open")) {
-            let path = args.next().ok_or("Supply one local JSON, .craftplugin or .cube path after --open or --panel.")?;
+            let path = args.next().ok_or("Supply a local recipe, formula, mesh, palette, look or package after --open or --panel.")?;
             if args.next().is_some() {
                 return Err("Open one file at a time.".into());
             }
-            document::read(std::path::Path::new(&path))?
+            let path = std::path::Path::new(&path);
+            if !panel && path.extension().is_some_and(|s| s.eq_ignore_ascii_case("craftstudio")) {
+                let workspace = Workspace::read(path)?;
+                bounds = workspace.bounds;
+                presentation = workspace.panel;
+                (workspace.draft, true)
+            } else {
+                document::read(path)?
+            }
         } else {
             (document::starter(Reference::Grade, true)?, true)
         };
         let selected = draft.settings.operation();
         let artifact = Artifact::prepare(&draft)?;
-        let presentation = if panel { Some(crate::presentation::Editor::for_preview(&draft, &artifact)?) } else { None };
+        if panel {
+            presentation = Some(crate::presentation::Editor::for_preview(&draft, &artifact)?);
+        }
         Ok(Self {
             saved_source: saved.then(|| artifact.source.clone()),
             artifact: Ok(artifact),
@@ -77,12 +92,19 @@ impl Studio {
             baker: None,
             view: View::default(),
             media: Default::default(),
-            bounds: [1920, 1080],
+            bounds,
         })
     }
 
     fn editing(&self) -> bool {
         self.editor.is_some() || self.blocks.is_some() || self.presentation.is_some()
+    }
+
+    fn should_confirm_discard(&self) -> bool {
+        !self.saved()
+            || self.editor.is_some()
+            || self.blocks.is_some()
+            || self.presentation.as_ref().is_some_and(|panel| panel.changed_styles() != 0 || panel.reviewing())
     }
 
     fn saved(&self) -> bool {
@@ -153,7 +175,7 @@ impl Studio {
     }
 
     fn request(&mut self, ctx: &egui::Context, action: Replace) {
-        if !self.saved() || self.editing() {
+        if self.should_confirm_discard() {
             self.pending = Some(action);
         } else {
             self.replace(ctx, action);
@@ -176,6 +198,12 @@ impl Studio {
                 self.view = View::default();
                 self.refresh(ctx);
                 self.saved_source = self.artifact.as_ref().ok().filter(|_| saved).map(|art| art.source.clone());
+            }
+            Replace::Resume(workspace) => {
+                let Workspace { draft, panel, bounds } = *workspace;
+                self.replace(ctx, Replace::Switch(draft, true));
+                self.presentation = panel;
+                self.bounds = bounds;
             }
             Replace::Close => {
                 self.closing = true;
@@ -242,9 +270,16 @@ impl Studio {
             return;
         }
         let Some(path) = incoming else {
-            self.notice = Some(Err("Drop one local recipe, package or cube at a time.".into()));
+            self.notice = Some(Err("Drop one local source, package or workspace at a time.".into()));
             return;
         };
+        if path.extension().is_some_and(|s| s.eq_ignore_ascii_case("craftstudio")) {
+            match Workspace::read(&path) {
+                Ok(workspace) => self.request(ui.ctx(), Replace::Resume(Box::new(workspace))),
+                Err(e) => self.notice = Some(Err(e)),
+            }
+            return;
+        }
         match document::read(&path) {
             Ok((draft, saved)) => self.request(ui.ctx(), Replace::Switch(draft, saved)),
             Err(e) => self.notice = Some(Err(e)),
@@ -255,99 +290,166 @@ impl Studio {
         ui.horizontal_wrapped(|ui| {
             ui.heading("Plugin Studio");
             ui.separator();
-            if self.editing() {
+            ui.strong(if self.draft.id.is_empty() { "Untitled" } else { self.draft.id.as_str() });
+            ui.label(self.draft.settings.operation().name());
+            if !self.saved() {
+                ui.label("Unsaved source");
+            }
+            if self.editor.is_some() || self.blocks.is_some() {
                 ui.label("Finish or cancel edits before exporting.");
                 return;
             }
-            egui::ComboBox::from_id_salt("operation").selected_text(self.selected.name()).show_ui(ui, |ui| {
-                for &op in Reference::ALL {
-                    ui.selectable_value(&mut self.selected, op, op.name());
+            ui.menu_button("Workspace", |ui| {
+                ui.label("Save this draft, panel view and selection size.");
+                ui.weak("Local media and undo history stay in this session.");
+                ui.weak("Only applied styles are saved. Reopening starts a new undo history.");
+                if ui.button("Save workspace…").clicked() {
+                    ui.close();
+                    match Workspace::save(self) {
+                        Ok(Some(message)) => self.notice = Some(Ok(message)),
+                        Ok(None) => {}
+                        Err(e) => self.notice = Some(Err(e)),
+                    }
+                }
+                if ui.button("Open workspace…").clicked() {
+                    ui.close();
+                    match Workspace::open() {
+                        Ok(Some(workspace)) => self.request(ui.ctx(), Replace::Resume(Box::new(workspace))),
+                        Ok(None) => {}
+                        Err(e) => self.notice = Some(Err(e)),
+                    }
                 }
             });
-            ui.checkbox(&mut self.controls, "With controls");
-            if ui.button("New").clicked() {
-                match document::starter(self.selected, self.controls) {
-                    Ok(draft) => self.request(ui.ctx(), Replace::Switch(draft, true)),
+            if let Some(panel) = &self.presentation {
+                let changes = panel.changed_styles();
+                ui.label(format!("{} controls · {changes} styles changed", panel.controls.len()));
+                return;
+            }
+            if let Ok(artifact) = &self.artifact
+                && !artifact.controls.is_empty()
+            {
+                if ui.button("Design controls").clicked() {
+                    self.presentation = Some(crate::presentation::Editor::new(&self.draft, artifact));
+                    self.notice = None;
+                }
+                if !matches!(self.draft.settings, craft_plugin_review::Settings::Dialogue { .. }) && ui.button("Try panel").clicked() {
+                    match crate::presentation::Editor::for_preview(&self.draft, artifact) {
+                        Ok(panel) => {
+                            self.presentation = Some(panel);
+                            self.notice = None;
+                        }
+                        Err(e) => self.notice = Some(Err(e)),
+                    }
+                }
+            }
+            if ui.button("Try Chromapath example").on_hover_text("Explore a curve, tint pad, switches and dials in an editable Grade panel").clicked()
+            {
+                match Workspace::example() {
+                    Ok(workspace) => self.request(ui.ctx(), Replace::Resume(Box::new(workspace))),
                     Err(e) => self.notice = Some(Err(e)),
                 }
             }
-            if ui.button("Bake numeric source…").clicked() {
-                match crate::bake::Dialog::choose(self.selected) {
-                    Ok(dialog) => self.baker = dialog,
-                    Err(e) => self.notice = Some(Err(e)),
-                }
-            }
-            if ui.button("Learn colors…").clicked() {
-                match crate::learning::Learner::new() {
-                    Ok(learner) => self.learner = Some(learner),
-                    Err(e) => self.notice = Some(Err(e)),
-                }
-            }
-            ui.menu_button("Templates…", |ui| {
-                if ui.button("Browse and preview…").clicked() {
-                    self.gallery = Some(crate::gallery::Gallery::open(ui.ctx(), self.draft.settings.operation()));
-                    ui.close();
-                    ui.ctx().request_repaint();
-                }
-                ui.menu_button("From sample curve…", |ui| {
-                    ui.weak("Start a new recipe from 2–17 triples or the neutral diagonal of a cube.");
-                    for &op in Reference::ALL {
-                        if ui.button(op.name()).clicked() {
-                            ui.close();
-                            match document::sampled(op) {
-                                Ok(Some(draft)) => self.request(ui.ctx(), Replace::Switch(draft, false)),
-                                Ok(None) => {}
-                                Err(e) => self.notice = Some(Err(e)),
-                            }
+        });
+        if let Some(editor) = &mut self.presentation {
+            let action = editor.toolbar(ui, &self.draft);
+            self.panel_action(ui, action);
+        } else if !self.editing() {
+            ui.horizontal_wrapped(|ui| {
+                ui.menu_button("New recipe…", |ui| {
+                    egui::ComboBox::from_id_salt("operation").selected_text(self.selected.name()).show_ui(ui, |ui| {
+                        for &op in Reference::ALL {
+                            ui.selectable_value(&mut self.selected, op, op.name());
+                        }
+                    });
+                    ui.checkbox(&mut self.controls, "With controls");
+                    if ui.button("Create draft").clicked() {
+                        ui.close();
+                        match document::starter(self.selected, self.controls) {
+                            Ok(draft) => self.request(ui.ctx(), Replace::Switch(draft, true)),
+                            Err(e) => self.notice = Some(Err(e)),
+                        }
+                    }
+                    if ui.button("Bake numeric source…").clicked() {
+                        ui.close();
+                        match crate::bake::Dialog::choose(self.selected) {
+                            Ok(dialog) => self.baker = dialog,
+                            Err(e) => self.notice = Some(Err(e)),
+                        }
+                    }
+                    if ui.button("Learn colors…").clicked() {
+                        ui.close();
+                        match crate::learning::Learner::new() {
+                            Ok(learner) => self.learner = Some(learner),
+                            Err(e) => self.notice = Some(Err(e)),
                         }
                     }
                 });
-                ui.separator();
-                for &op in Reference::ALL {
-                    ui.menu_button(op.name(), |ui| {
-                        for example in Template::ALL.iter().filter(|t| t.operation == op) {
-                            if ui.button(example.name).on_hover_text(example.description).clicked() {
+                ui.menu_button("Templates…", |ui| {
+                    if ui.button("Browse and preview…").clicked() {
+                        self.gallery = Some(crate::gallery::Gallery::open(ui.ctx(), self.draft.settings.operation()));
+                        ui.close();
+                        ui.ctx().request_repaint();
+                    }
+                    ui.menu_button("From sample curve…", |ui| {
+                        ui.weak("Start a new recipe from 2–17 triples or the neutral diagonal of a cube.");
+                        for &op in Reference::ALL {
+                            if ui.button(op.name()).clicked() {
                                 ui.close();
-                                let id = format!("studio.example.my-{}", example.name.to_ascii_lowercase());
-                                match example.create(&id) {
-                                    Ok(draft) => self.request(ui.ctx(), Replace::Switch(draft, true)),
+                                match document::sampled(op) {
+                                    Ok(Some(draft)) => self.request(ui.ctx(), Replace::Switch(draft, false)),
+                                    Ok(None) => {}
                                     Err(e) => self.notice = Some(Err(e)),
                                 }
                             }
                         }
                     });
+                    ui.separator();
+                    for &op in Reference::ALL {
+                        ui.menu_button(op.name(), |ui| {
+                            for example in Template::ALL.iter().filter(|t| t.operation == op) {
+                                if ui.button(example.name).on_hover_text(example.description).clicked() {
+                                    ui.close();
+                                    let id = format!("studio.example.my-{}", example.name.to_ascii_lowercase());
+                                    match example.create(&id) {
+                                        Ok(draft) => self.request(ui.ctx(), Replace::Switch(draft, true)),
+                                        Err(e) => self.notice = Some(Err(e)),
+                                    }
+                                }
+                            }
+                        });
+                    }
+                });
+                if ui.button("Open or fork…").on_hover_text("Open JSON or .live, fork a package, place solids at OBJ vertices, or grade from .cube or up to four evenly sampled GPL/PAL colors").clicked() {
+                    match document::open() {
+                        Ok(Some((draft, saved))) => self.request(ui.ctx(), Replace::Switch(draft, saved)),
+                        Ok(None) => {}
+                        Err(e) => self.notice = Some(Err(e)),
+                    }
+                }
+                if ui.add_enabled(!self.history.is_empty(), egui::Button::new("Undo edit")).clicked() {
+                    self.restore(ui.ctx(), false);
+                }
+                if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo edit")).clicked() {
+                    self.restore(ui.ctx(), true);
+                }
+                if self.view.through.is_some() {
+                    ui.add_enabled(false, egui::Button::new("Save for editor…")).on_disabled_hover_text("Select Full stack to export.");
+                } else {
+                    self.export_pair(ui);
+                }
+                if ui.add_enabled(self.artifact.is_ok(), egui::Button::new("Save source…")).clicked() {
+                    self.save(true);
+                }
+                if let Ok(artifact) = &self.artifact
+                    && artifact.destinations.iter().all(|d| d.compatible.is_err())
+                {
+                    ui.colored_label(ui.visuals().warn_fg_color, "No compatible editor. See Review for details.");
+                }
+                if ui.add_enabled(self.artifact.is_ok() && self.view.through.is_none(), egui::Button::new("Export .craftplugin…")).clicked() {
+                    self.save(false);
                 }
             });
-            if ui.button("Open or fork…").on_hover_text("Open JSON, make a Grade from a .cube look, or fork a package").clicked() {
-                match document::open() {
-                    Ok(Some((draft, saved))) => self.request(ui.ctx(), Replace::Switch(draft, saved)),
-                    Ok(None) => {}
-                    Err(e) => self.notice = Some(Err(e)),
-                }
-            }
-            if ui.add_enabled(!self.history.is_empty(), egui::Button::new("Undo edit")).clicked() {
-                self.restore(ui.ctx(), false);
-            }
-            if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo edit")).clicked() {
-                self.restore(ui.ctx(), true);
-            }
-            if self.view.through.is_some() {
-                ui.add_enabled(false, egui::Button::new("Save for editor…")).on_disabled_hover_text("Select Full stack to export.");
-            } else {
-                self.export_pair(ui);
-            }
-            if ui.add_enabled(self.artifact.is_ok(), egui::Button::new("Save source…")).clicked() {
-                self.save(true);
-            }
-            if let Ok(artifact) = &self.artifact
-                && artifact.destinations.iter().all(|d| d.compatible.is_err())
-            {
-                ui.colored_label(ui.visuals().warn_fg_color, "No compatible editor. See Review for details.");
-            }
-            if ui.add_enabled(self.artifact.is_ok() && self.view.through.is_none(), egui::Button::new("Export .craftplugin…")).clicked() {
-                self.save(false);
-            }
-        });
+        }
         if let Some(result) = &self.notice {
             match result {
                 Ok(message) => {
@@ -370,22 +472,62 @@ impl Studio {
     fn edit_source(&mut self, ui: &mut Ui) -> bool {
         let Some(editor) = &mut self.editor else { return false };
         ui.heading(match editor.kind {
+            TextKind::Formula => "New formula",
             TextKind::Program => "Named program",
             TextKind::Source => "Recipe JSON",
         });
+        let formula = matches!(editor.kind, TextKind::Formula);
+        if formula {
+            ui.label("Start from this example or open a .live file. Choose Use formula to replace the draft with editable blocks in one undo step.");
+            ui.weak("Save the formula separately to keep its comments and loops.");
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(!editor.formula_dirty, egui::Button::new("Open formula…"))
+                    .on_disabled_hover_text("Save or cancel your current formula before opening another.")
+                    .clicked()
+                {
+                    self.notice = None;
+                    editor.error = editor.open_formula().err();
+                }
+                if ui.button("Save formula as…").clicked() {
+                    editor.error = editor.save_formula().err();
+                }
+            });
+        }
         ui.weak("Preview stays on the last applied draft.");
         if matches!(editor.kind, TextKind::Source) && self.draft.lut.is_some() {
             ui.weak("The embedded table stays attached. Detach it before changing operations.");
         }
         egui::ScrollArea::both().id_salt("text").max_height(360.0).show(ui, |ui| {
-            ui.add(egui::TextEdit::multiline(&mut editor.text).code_editor().desired_rows(15).desired_width(ui.available_width()).char_limit(65536));
+            if ui
+                .add(egui::TextEdit::multiline(&mut editor.text).code_editor().desired_rows(15).desired_width(ui.available_width()).char_limit(65536))
+                .changed()
+            {
+                editor.error = None;
+                editor.formula_dirty = formula;
+                self.notice = None;
+            }
         });
         if let Some(e) = &editor.error {
             ui.colored_label(ui.visuals().error_fg_color, e.as_str());
         }
         let action = ui
             .horizontal(|ui| {
-                let apply = ui.button("Apply edits").clicked();
+                let apply = ui.button(if formula { "Use formula" } else { "Apply edits" }).clicked();
+                if formula && ui.button("Check").clicked() {
+                    editor.error = editor
+                        .read(&self.draft)
+                        .and_then(|d| Artifact::prepare(&d))
+                        .map(|art| {
+                            let hosts = art.destinations.iter().filter(|d| d.compatible.is_ok()).map(|d| d.editor).collect::<Vec<_>>();
+                            self.notice = Some(if hosts.is_empty() {
+                                Err("No compatible editor. Check the recipe requirements.".to_string())
+                            } else {
+                                Ok(format!("Valid formula · {}", hosts.join(", ")))
+                            });
+                        })
+                        .err();
+                }
                 let cancel = ui.button("Cancel edits").clicked();
                 (apply, cancel)
             })
@@ -405,35 +547,41 @@ impl Studio {
                 Err(e) => editor.error = Some(e),
             }
         } else if action.1 {
+            self.notice = None;
             self.editor = None;
         }
         false
     }
 
+    fn panel_action(&mut self, ui: &Ui, action: Result<crate::presentation::Action, String>) {
+        use crate::presentation::Action;
+        match action {
+            Ok(Action::Stay) => {}
+            Ok(Action::Preview(next)) => {
+                self.draft = next;
+                self.refresh(ui.ctx());
+            }
+            Ok(Action::Save(next)) => {
+                if let Some(completed) = self.presentation.take() {
+                    self.remember(completed.source, None);
+                }
+                self.draft = next;
+                self.refresh(ui.ctx());
+            }
+            Ok(Action::Cancel) => {
+                if let Some(discarded) = self.presentation.take() {
+                    self.draft = discarded.original;
+                    self.refresh(ui.ctx());
+                }
+            }
+            Err(e) => self.notice = Some(Err(e)),
+        }
+    }
+
     fn properties(&mut self, ui: &mut Ui) -> bool {
         if let Some(editor) = &mut self.presentation {
-            use crate::presentation::Action;
-            match editor.edit(ui, &self.draft) {
-                Ok(Action::Stay) => {}
-                Ok(Action::Preview(next)) => {
-                    self.draft = next;
-                    self.refresh(ui.ctx());
-                }
-                Ok(Action::Save(next)) => {
-                    if let Some(completed) = self.presentation.take() {
-                        self.remember(completed.source, None);
-                    }
-                    self.draft = next;
-                    self.refresh(ui.ctx());
-                }
-                Ok(Action::Cancel) => {
-                    if let Some(discarded) = self.presentation.take() {
-                        self.draft = discarded.original;
-                        self.refresh(ui.ctx());
-                    }
-                }
-                Err(e) => self.notice = Some(Err(e)),
-            }
+            let action = editor.edit(ui, &self.draft);
+            self.panel_action(ui, action);
             return false;
         }
         if let Some(workspace) = self.blocks.as_mut() {
@@ -644,6 +792,9 @@ impl Studio {
             {
                 self.begin_edit(TextKind::Program);
             }
+            if ui.button("New formula…").on_hover_text("Start a new .live formula or load one for editing").clicked() {
+                self.begin_edit(TextKind::Formula);
+            }
             if ui.button("Edit JSON").clicked() {
                 self.begin_edit(TextKind::Source);
             }
@@ -814,7 +965,7 @@ impl eframe::App for Studio {
             if let Some(dialog) = self.baker.as_ref().filter(|dialog| dialog.busy()) {
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 dialog.cancel();
-            } else if !self.saved() || self.editing() {
+            } else if self.should_confirm_discard() {
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 self.pending = Some(Replace::Close);
             }
@@ -825,6 +976,7 @@ impl eframe::App for Studio {
         self.update_sample(ui.ctx());
         egui::CentralPanel::default().show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(10.0, 8.0);
+            ui.spacing_mut().interact_size.y = 24.0;
             if self.pending.is_some() {
                 ui.heading("Discard unsaved source changes?");
                 if ui.button("Keep editing").clicked() {
@@ -881,18 +1033,28 @@ impl eframe::App for Studio {
                 ui.ctx().request_repaint();
                 return;
             }
-            self.toolbar(ui);
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                self.toolbar(ui);
+            });
+            if self.pending.is_some() || self.gallery.is_some() {
+                ui.ctx().request_repaint();
+                return;
+            }
             ui.separator();
             ui.columns(2, |columns| {
-                egui::ScrollArea::vertical().id_salt(("controls", self.presentation.is_some())).show(&mut columns[0], |ui| {
-                    if self.properties(ui) {
-                        if let Ok(artifact) = &mut self.artifact {
-                            let source = std::mem::take(&mut artifact.source);
-                            self.remember(source, ui.ctx().dragged_id().or_else(|| ui.ctx().drag_stopped_id()));
+                egui::ScrollArea::vertical().id_salt(("controls", self.presentation.as_ref().map(|p| (p.position().0, p.reviewing())))).show(
+                    &mut columns[0],
+                    |ui| {
+                        if self.properties(ui) {
+                            if let Ok(artifact) = &mut self.artifact {
+                                let source = std::mem::take(&mut artifact.source);
+                                self.remember(source, ui.ctx().dragged_id().or_else(|| ui.ctx().drag_stopped_id()));
+                            }
+                            self.refresh(ui.ctx());
                         }
-                        self.refresh(ui.ctx());
-                    }
-                });
+                    },
+                );
                 egui::ScrollArea::vertical().id_salt("preview").show(&mut columns[1], |ui| self.showcase(ui));
             });
         });

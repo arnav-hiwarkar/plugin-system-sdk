@@ -120,6 +120,16 @@ macro_rules! control_panel {
                 }
                 let c = &controls[i];
                 ui.push_id(("control", i), |ui| {
+                    if c.style.view == ControlView::Dial && ui.available_width() >= 320.0 {
+                        ui.horizontal(|ui| {
+                            changed |= $crate::control_canvas!(ui, c.style.view, controls, values, i, None);
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().slider_width = (ui.available_width() * 0.42).clamp(72., 160.);
+                                changed |= $crate::control_widget!(ui, c, &mut values[i]);
+                            });
+                        });
+                        return;
+                    }
                     if matches!(c.style.view, ControlView::Dial | ControlView::Meter | ControlView::Pad | ControlView::Curve) {
                         let partner = points.iter().find(|p| p.x == i).map(|p| p.y);
                         changed |= $crate::control_canvas!(ui, c.style.view, controls, values, i, partner);

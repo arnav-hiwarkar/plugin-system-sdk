@@ -235,3 +235,13 @@ For visual packages, choose **Tab** to name a page and **Group** to name a colla
 Adjust the defaults in **Panel preview** and watch the sample. Choose **Separate preview window** to see the panel at another width. **Dock preview** or closing that window brings it back. **Restore original defaults** keeps your layout edits. **Save layout** applies the whole session in one undo step. **Cancel** discards both layout and default changes.
 
 Try **Portrait → Trio** and choose a target and two matching reference images. Drag Left and Right independently, then adjust overlap. **Formation → Crown** and **Drift → Squall** demonstrate the expanded scene budgets. Author preview uses sample data. Placement and edit permissions belong to the editor at import.
+
+## Workspaces, formulas and reuse
+
+Choose **New formula…** to start with a short editable example. **Open formula…** loads a .live file as text. **Check** compiles it locally and lists compatible editors without changing the current draft. **Save formula as…** keeps its comments and loops. **Use formula** replaces the current draft with expanded blocks in one undo step. Assign your own ID before saving the JSON and exporting the package. See the [formula language](../docs/live.md).
+
+**Open or fork…** and file drop also accept .live files, which open directly as blocks. OBJ files place a native solid at each referenced vertex, up to 31. For edge and surface samples see [mesh import](../docs/mesh.md). GPL and JASC-PAL files create a Grade from up to four colors sampled in file order including both endpoints. For explicit indices use [portable import](../docs/portable.md).
+
+In a visual panel use Command or Control with 1 to design and 2 to try the controls. **Reuse layout…** previews a mapping from another recipe or package. Choose the matches before applying. Layout undo leaves trial values alone. **Dock preview** returns a separate window to the editor.
+
+**Save workspace…** writes a new .craftstudio file. It contains recipe source, applied layout, the selection size estimate and the current panel position. Reopen it with **Open workspace…** or --open. History starts fresh. It carries no local media, file accesses, editor grants or running jobs. Save your recipe and package separately for interchange.

@@ -62,9 +62,15 @@ fn decode(path: &Path, stop: &AtomicBool, budget: &mut Budget) -> Result<(Dynami
 
 fn load(path: &Path, stop: &AtomicBool, reference: bool) -> Result<Picture, String> {
     let mut budget = Budget { bytes: 16 * 1024 * 1024, pixels: 16 * 1024 * 1024 };
-    let (mut decoded, orientation) = decode(path, stop, &mut budget)?;
+    let (decoded, orientation) = decode(path, stop, &mut budget)?;
+    picture(decoded, orientation, stop, reference)
+}
+
+fn picture(mut decoded: DynamicImage, orientation: image::metadata::Orientation, stop: &AtomicBool, reference: bool) -> Result<Picture, String> {
     let check = || if stop.load(Ordering::Relaxed) { Err("Sample cancelled.") } else { Ok(()) };
-    if !reference && decoded.color().has_alpha() {
+    let shrink = decoded.width().max(decoded.height()) > 384;
+    let premultiply = shrink && reference && decoded.color().has_alpha();
+    if (premultiply || !reference) && decoded.color().has_alpha() {
         let mut rgba = decoded.into_rgba8();
         for row in rgba.rows_mut() {
             check()?;
@@ -72,16 +78,37 @@ fn load(path: &Path, stop: &AtomicBool, reference: bool) -> Result<Picture, Stri
                 let a = u32::from(pixel[3]);
                 if a != 255 {
                     for v in &mut pixel.0[..3] {
-                        *v = ((u32::from(*v) * a + 128 * (255 - a) + 127) / 255) as u8;
+                        let background = if reference { 0 } else { 128 };
+                        *v = ((u32::from(*v) * a + background * (255 - a) + 127) / 255) as u8;
                     }
-                    pixel[3] = 255;
+                    if !reference {
+                        pixel[3] = 255;
+                    }
                 }
             }
         }
         decoded = DynamicImage::ImageRgba8(rgba);
     }
-    if decoded.width().max(decoded.height()) > 384 {
-        decoded = if reference { decoded.resize(384, 384, image::imageops::FilterType::Nearest) } else { decoded.thumbnail(384, 384) };
+    if shrink {
+        // Match the target sampling footprint without letting transparent donor colors bleed in.
+        decoded = decoded.thumbnail(384, 384);
+        if premultiply {
+            let mut rgba = decoded.into_rgba8();
+            for row in rgba.rows_mut() {
+                check()?;
+                for p in row {
+                    let a = u32::from(p[3]);
+                    if a == 0 {
+                        p.0 = [0; 4];
+                    } else if a < 255 {
+                        for v in &mut p.0[..3] {
+                            *v = ((u32::from(*v) * 255 + a / 2) / a).min(255) as u8;
+                        }
+                    }
+                }
+            }
+            decoded = DynamicImage::ImageRgba8(rgba);
+        }
     }
     check()?;
     decoded.apply_orientation(orientation);
@@ -263,5 +290,22 @@ impl SampleMedia {
             }
         }
         changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn opaque_donor_matches_target_and_transparent_taps_do_not_tint() {
+        let stop = AtomicBool::new(false);
+        let sample = |transparent, reference| {
+            let pixels = image::RgbaImage::from_fn(768, 32, |x, _| {
+                if x % 2 == 0 { image::Rgba([255, 0, 0, 255]) } else { image::Rgba([0, 255, 0, if transparent { 0 } else { 255 }]) }
+            });
+            picture(pixels.into(), image::metadata::Orientation::NoTransforms, &stop, reference).unwrap().pixels
+        };
+        assert_eq!(sample(false, true), sample(false, false));
+        assert!(sample(true, true).iter().all(|p| p[0] >= 253 && p[1] == 0 && (127..=128).contains(&p[3])));
     }
 }
