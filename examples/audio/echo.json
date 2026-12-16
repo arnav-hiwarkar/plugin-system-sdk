@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "stages": [
+    {"Gain": {"db": -4}},
+    {"LowPass": {"hz": 3200}},
+    {"Echo": {"delay_ms": 250, "feedback": 0.38, "mix": 0.3}}
+  ]
+}

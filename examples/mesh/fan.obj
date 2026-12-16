@@ -1,0 +1,15 @@
+# Folded pleats, relative indices from the last declared vertex
+v 0 -1 0
+v -1.5 0.2 0
+v -1.2 0.75 0.55
+v -0.65 1.1 -0.12
+v 0 1.25 0.65
+v 0.65 1.1 -0.12
+v 1.2 0.75 0.55
+v 1.5 0.2 0
+f -8 -7 -6
+f -8 -6 -5
+f -8 -5 -4
+f -8 -4 -3
+f -8 -3 -2
+f -8 -2 -1

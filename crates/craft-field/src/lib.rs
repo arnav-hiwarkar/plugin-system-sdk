@@ -6,6 +6,7 @@ mod camera;
 mod compute;
 pub use camera::CameraFrame;
 pub use compute::ComputePlan;
+pub mod audio;
 pub mod drift;
 pub mod formation;
 mod geometry;

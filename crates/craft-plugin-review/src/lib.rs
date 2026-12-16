@@ -12,6 +12,7 @@ pub use author::{
     fragment::Fragment,
     gradient::{Gradient, GradientInput, Interpolation, Stop},
     learn::{ColorModel, Swatches},
+    mesh::{MeshPlacement, ObjMesh},
     portable::{Palette, PaletteFormat},
     program::{Program, Wire},
     sampled::SampledCurve,

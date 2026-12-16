@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "stages": [
+    {"HighPass": {"hz": 85}},
+    {"Compressor": {"threshold_db": -18, "ratio": 3, "attack_ms": 8, "release_ms": 110}},
+    {"Gain": {"db": 3}},
+    {"Clip": {"ceiling_db": -1}}
+  ]
+}

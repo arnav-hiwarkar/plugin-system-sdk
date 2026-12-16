@@ -43,12 +43,12 @@ macro_rules! plugin {
 pub mod author {
     pub use craft_plugin_review::{
         Adapter, Block, ColorBinding, ColorControl, ColorModel, Combine, Condition, Control, ControlKind, ControlPoint, ControlStyle, ControlView,
-        Cubic, Destination, Draft, Fragment, Gradient, GradientInput, Interpolation, MAX_CUBE_BYTES, Op, Palette, PaletteFormat, PanelStop,
-        PortraitBudget, Program, SampledCurve, SelectionFit, Settings, Slider, SpatialPath, Stop, Swatches, Template, TemplateInfo, Transition,
-        Variation, VariationChoice, Wire, read_cube,
+        Cubic, Destination, Draft, Fragment, Gradient, GradientInput, Interpolation, MAX_CUBE_BYTES, MeshPlacement, ObjMesh, Op, Palette,
+        PaletteFormat, PanelStop, PortraitBudget, Program, SampledCurve, SelectionFit, Settings, Slider, SpatialPath, Stop, Swatches, Template,
+        TemplateInfo, Transition, Variation, VariationChoice, Wire, read_cube,
         recipe::{
             API, Appearance, BrushSpec, CameraFrame, ComputePlan, Drift, Field, FieldInfo, Formation, FrameSignals, Grade, Instance, Lut, Motion,
-            Node, PackFile, RasterRow, Recipe, SCHEMA_ID, Simulation, Solid, Timeline, ToolDefaults, optics,
+            Node, PackFile, RasterRow, Recipe, SCHEMA_ID, Simulation, Solid, Timeline, ToolDefaults, audio, optics,
         },
         reference::Reference,
     };
