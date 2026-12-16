@@ -67,6 +67,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-encode"
+version = "0.1.0"
+
+[[package]]
 name = "craft-ext"
 version = "0.1.0"
 dependencies = [
