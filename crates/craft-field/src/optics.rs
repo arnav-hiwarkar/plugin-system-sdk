@@ -448,7 +448,56 @@ impl Stack {
         comparison: Option<&Comparison>,
     ) -> Result<Vec<Pixel>, &'static str> {
         let plane = self.indexed_plane(size, scale, primaries, &read, &stop)?;
-        self.render_source(size, scale, primaries, (read, plane), stop, comparison)
+        self.render_shared(size, scale, primaries, (read, plane), stop, comparison)
+    }
+
+    /// As render_decoded_checked, with a thread-safe reader for blending partial
+    /// strength. GPU callbacks and cancellation stay on the calling thread.
+    pub fn render_decoded_indexed_checked(
+        &self,
+        size: [usize; 2],
+        scale: f32,
+        primaries: Primaries,
+        decoded: Vec<Pixel>,
+        original: impl Fn(usize) -> Pixel + Sync,
+        stop: impl Fn() -> bool,
+        comparison: Option<&Comparison>,
+    ) -> Result<Vec<Pixel>, &'static str> {
+        self.render_shared(size, scale, primaries, (original, Some(Plane::Decoded(decoded))), stop, comparison)
+    }
+
+    fn render_shared(
+        &self,
+        size: [usize; 2],
+        scale: f32,
+        primaries: Primaries,
+        source: (impl Fn(usize) -> Pixel + Sync, Option<Plane>),
+        stop: impl Fn() -> bool,
+        comparison: Option<&Comparison>,
+    ) -> Result<Vec<Pixel>, &'static str> {
+        #[cfg(feature = "parallel-optics")]
+        if self.strength != 1.0 && size[0].saturating_mul(size[1]) >= 262144 && rayon::current_num_threads() > 1 {
+            use rayon::prelude::*;
+            self.validate()?;
+            let (read, plane) = source;
+            let full = self.clone().with_strength(1.0)?;
+            let mut result = full.render_source(size, scale, primaries, (&read, plane), &stop, comparison)?;
+            for (block, values) in result.chunks_mut(65536).enumerate() {
+                check(&stop)?;
+                values.par_iter_mut().enumerate().with_min_len(1024).for_each(|(i, p)| {
+                    self.blend(p, read(block * 65536 + i));
+                });
+            }
+            check(&stop)?;
+            return Ok(result);
+        }
+        self.render_source(size, scale, primaries, source, stop, comparison)
+    }
+
+    fn blend(&self, p: &mut Pixel, orig: Pixel) {
+        for c in 0..3 {
+            p[c] = if self.strength == 0.0 { orig[c] } else { orig[c] + self.strength * (p[c] - orig[c]) };
+        }
     }
 
     /// Indexed input for a host that supplies its own proposal callback.
@@ -579,11 +628,25 @@ impl Stack {
                 if plane.len() != width * height {
                     return Err("Decoded plane does not match the optical frame.");
                 }
-                for row in plane.chunks_exact_mut(width) {
-                    check(&stop)?;
-                    for p in row {
+                let prepare_chunk = |part: &mut [Pixel]| -> Result<(), &'static str> {
+                    for p in part {
                         *p = prepare(*p)?;
                     }
+                    Ok(())
+                };
+                #[cfg(feature = "parallel-optics")]
+                let parallel = plane.len() >= 262144 && rayon::current_num_threads() > 1;
+                #[cfg(not(feature = "parallel-optics"))]
+                let parallel = false;
+                for chunk in plane.chunks_mut(if parallel { 65536 } else { width }) {
+                    check(&stop)?;
+                    #[cfg(feature = "parallel-optics")]
+                    if parallel {
+                        use rayon::prelude::*;
+                        chunk.par_chunks_mut(1024).try_for_each(prepare_chunk)?;
+                        continue;
+                    }
+                    prepare_chunk(chunk)?;
                 }
                 plane
             }
@@ -712,10 +775,7 @@ impl Stack {
             for (y, row) in pixels.chunks_exact_mut(width).enumerate() {
                 check(&stop)?;
                 for (x, p) in row.iter_mut().enumerate() {
-                    let orig = read(y * width + x);
-                    for c in 0..3 {
-                        p[c] = if self.strength == 0.0 { orig[c] } else { orig[c] + self.strength * (p[c] - orig[c]) };
-                    }
+                    self.blend(p, read(y * width + x));
                 }
             }
         }
@@ -747,6 +807,58 @@ fn dense_row(dst: &mut [Pixel], [top, middle, bottom]: [&[Pixel]; 3], weights: [
     }
 }
 
+fn neighborhood<T: Copy + Sync>(
+    pixels: &mut [Pixel],
+    width: usize,
+    blank: T,
+    project: impl Fn(&[Pixel], &mut [T]),
+    paint: impl Fn(usize, &mut [Pixel], [&[T]; 3]) + Sync,
+    stop: &impl Fn() -> bool,
+) -> Result<(), &'static str> {
+    let height = pixels.len() / width;
+    #[cfg(feature = "parallel-optics")]
+    if pixels.len() >= 262144 && width >= 128 && rayon::current_num_threads() > 1 {
+        use rayon::prelude::*;
+        let batch = 65536 / width;
+        let mut input = allocate((batch + 2) * width, blank)?;
+        for y in (0..height).step_by(batch) {
+            check(stop)?;
+            let end = (y + batch).min(height);
+            let next = (end + 1).min(height);
+            let dst = &mut pixels[y * width..next * width];
+            if y > 0 {
+                input.copy_within(batch * width..(batch + 2) * width, 0);
+            }
+            let skip = usize::from(y > 0) * width;
+            project(&dst[skip..], &mut input[width + skip..width + dst.len()]);
+            if y == 0 {
+                input.copy_within(width..2 * width, 0);
+            }
+            if end == height {
+                input.copy_within(dst.len()..dst.len() + width, dst.len() + width);
+            }
+            check(stop)?;
+            dst[..(end - y) * width].par_chunks_exact_mut(width).enumerate().for_each(|(i, row)| {
+                paint(y + i, row, [i, i + 1, i + 2].map(|j| &input[j * width..][..width]));
+            });
+        }
+        return check(stop);
+    }
+    let mut ring = allocate(3 * width, blank)?;
+    for j in 0..=height {
+        check(stop)?;
+        if j < height {
+            project(&pixels[j * width..][..width], &mut ring[j % 3 * width..][..width]);
+        }
+        if j != 0 {
+            let y = j - 1;
+            let rows = [y.saturating_sub(1), y, j.min(height - 1)].map(|i| &ring[i % 3 * width..][..width]);
+            paint(y, &mut pixels[y * width..][..width], rows);
+        }
+    }
+    Ok(())
+}
+
 fn convolve(
     pixels: &mut [Pixel],
     w: usize,
@@ -759,62 +871,50 @@ fn convolve(
     if amount == 0.0 {
         return Ok(());
     }
-    let h = pixels.len() / w;
-    let mut ring = allocate(w * 3, [0.0; 4])?;
     let dense = !weights.contains(&0.0);
-    let mut coverage = [0.0; 3];
-    for j in 0..=h {
-        check(stop)?;
-        if j < h {
-            let src = &pixels[j * w..][..w];
-            ring[j % 3 * w..][..w].copy_from_slice(src);
-            if dense {
-                let a = src[0][3];
-                coverage[j % 3] = if src.iter().all(|p| p[3] == a) { a } else { 0.0 };
+    neighborhood(
+        pixels,
+        w,
+        [0.0; 4],
+        |src, dst| dst.copy_from_slice(src),
+        |_, dst, rows| {
+            let a = dst[0][3];
+            if dense && a != 0.0 && rows.iter().all(|row| row.iter().all(|p| p[3] == a)) {
+                dense_row(dst, rows, weights, amount, gain, bias);
+                return;
             }
-        }
-        if j == 0 {
-            continue;
-        }
-        let y = j - 1;
-        let slots = [y.saturating_sub(1) % 3, y % 3, j.min(h - 1) % 3];
-        let rows = slots.map(|slot| slot * w);
-        let a = coverage[y % 3];
-        if a != 0.0 && slots.iter().all(|&slot| coverage[slot] == a) {
-            dense_row(&mut pixels[y * w..][..w], rows.map(|offset| &ring[offset..][..w]), weights, amount, gain, bias);
-            continue;
-        }
-        for (x, p) in pixels[y * w..][..w].iter_mut().enumerate() {
-            let alpha = p[3];
-            if alpha == 0.0 {
-                continue;
-            }
-            let columns = [x.saturating_sub(1), x, (x + 1).min(w - 1)];
-            let mut sum = [0.0; 3];
-            for (i, weight) in weights.iter().copied().enumerate() {
-                if weight == 0.0 {
+            for (x, p) in dst.iter_mut().enumerate() {
+                let alpha = p[3];
+                if alpha == 0.0 {
                     continue;
                 }
-                let q = ring[rows[i / 3] + columns[i % 3]];
-                if q[3] == alpha {
-                    for c in 0..3 {
-                        sum[c] += weight * q[c];
+                let columns = [x.saturating_sub(1), x, (x + 1).min(w - 1)];
+                let mut sum = [0.0; 3];
+                for (i, weight) in weights.iter().copied().enumerate() {
+                    if weight == 0.0 {
+                        continue;
                     }
-                } else {
-                    let scale = if q[3] > alpha { alpha / q[3] } else { 1.0 };
-                    let fill = 1.0 - (q[3] / alpha).min(1.0);
-                    for c in 0..3 {
-                        sum[c] += weight * (q[c] * scale + p[c] * fill);
+                    let q = rows[i / 3][columns[i % 3]];
+                    if q[3] == alpha {
+                        for c in 0..3 {
+                            sum[c] += weight * q[c];
+                        }
+                    } else {
+                        let scale = if q[3] > alpha { alpha / q[3] } else { 1.0 };
+                        let fill = 1.0 - (q[3] / alpha).min(1.0);
+                        for c in 0..3 {
+                            sum[c] += weight * (q[c] * scale + p[c] * fill);
+                        }
                     }
                 }
+                for c in 0..3 {
+                    let filtered = sum[c] * gain + bias * alpha;
+                    p[c] += amount * (filtered - p[c]);
+                }
             }
-            for c in 0..3 {
-                let filtered = sum[c] * gain + bias * alpha;
-                p[c] += amount * (filtered - p[c]);
-            }
-        }
-    }
-    Ok(())
+        },
+        stop,
+    )
 }
 
 // Two box sums give a triangular footprint. Only the horizontal result needs
@@ -1027,39 +1127,37 @@ fn outline(
             *rgb = ramp(colors, x, w);
         }
     }
-    let mut ring = allocate(3 * w, 0.0f32)?;
-    for j in 0..=h {
-        check(stop)?;
-        if j < h {
-            for (dest, p) in ring[j % 3 * w..][..w].iter_mut().zip(&pixels[j * w..][..w]) {
+    neighborhood(
+        pixels,
+        w,
+        0.0,
+        |src, dst| {
+            for (dest, p) in dst.iter_mut().zip(src) {
                 *dest = if alpha { p[3] } else { luma(*p, k) };
             }
-        }
-        if j == 0 {
-            continue;
-        }
-        let y = j - 1;
-        let (row_color, background) = match ink {
-            EdgeInk::Flat(rgb) => (rgb, 1.),
-            EdgeInk::Ramp { vertical, colors, background, .. } => (if vertical { ramp(colors, y, h) } else { [0.; 3] }, background),
-        };
-        let [top, mid, bot] = [y.saturating_sub(1), y, j.min(h - 1)].map(|i| &ring[i % 3 * w..][..w]);
-        for (x, p) in pixels[y * w..][..w].iter_mut().enumerate() {
-            let l = x.saturating_sub(1);
-            let r = (x + 1).min(w - 1);
-            let across = |row: &[f32]| row[r] - row[l];
-            let down = |i: usize| bot[i] - top[i];
-            let dx = across(top) + 2.0 * across(mid) + across(bot);
-            let dy = down(l) + 2.0 * down(x) + down(r);
-            let edge = (((dx * dx + dy * dy).sqrt() * 0.25 - threshold) / softness).clamp(0.0, 1.0);
-            let amount = edge * edge * (3.0 - 2.0 * edge) * p[3];
-            let tint = palette.get(x).copied().unwrap_or(row_color);
-            for c in 0..3 {
-                p[c] = p[c] * background + amount * tint[c];
+        },
+        |y, row, [top, mid, bot]| {
+            let (row_color, background) = match ink {
+                EdgeInk::Flat(rgb) => (rgb, 1.),
+                EdgeInk::Ramp { vertical, colors, background, .. } => (if vertical { ramp(colors, y, h) } else { [0.; 3] }, background),
+            };
+            for (x, p) in row.iter_mut().enumerate() {
+                let l = x.saturating_sub(1);
+                let r = (x + 1).min(w - 1);
+                let across = |row: &[f32]| row[r] - row[l];
+                let down = |i: usize| bot[i] - top[i];
+                let dx = across(top) + 2.0 * across(mid) + across(bot);
+                let dy = down(l) + 2.0 * down(x) + down(r);
+                let edge = (((dx * dx + dy * dy).sqrt() * 0.25 - threshold) / softness).clamp(0.0, 1.0);
+                let amount = edge * edge * (3.0 - 2.0 * edge) * p[3];
+                let tint = palette.get(x).copied().unwrap_or(row_color);
+                for c in 0..3 {
+                    p[c] = p[c] * background + amount * tint[c];
+                }
             }
-        }
-    }
-    Ok(())
+        },
+        stop,
+    )
 }
 
 fn sample_period(prefix: &[f64], i: usize, scale: f32) -> f32 {
@@ -1183,6 +1281,10 @@ mod plane_tests {
                 let stack = plan.bind(None, 1.15, 0.78, strength).unwrap();
                 let serial = stack.render(w, h, 0.5, Primaries::Rec2020, read, || false).unwrap();
                 let prepared = stack.render_indexed_checked([w, h], 0.5, Primaries::Rec2020, read, || false, None).unwrap();
+                let decoded = stack
+                    .render_decoded_indexed_checked([w, h], 0.5, Primaries::Rec2020, (0..w * h).map(read).collect(), read, || false, None)
+                    .unwrap();
+                assert!(serial.iter().zip(decoded).all(|(a, b)| a.map(f32::to_bits) == b.map(f32::to_bits)));
                 assert_eq!(serial.len(), prepared.len());
                 for (left, right) in serial.iter().zip(prepared) {
                     assert_eq!(left.map(f32::to_bits), right.map(f32::to_bits));
@@ -1225,6 +1327,45 @@ mod plane_tests {
             assert_eq!(reads.load(Ordering::Relaxed), 65_536);
             assert!(stack.render_indexed_checked([usize::MAX, h], 1., Primaries::Rec709, |_| unreachable!(), || false, None).is_err());
         });
+    }
+
+    #[cfg(feature = "parallel-optics")]
+    #[test]
+    fn neighborhood_batches_keep_source_halos_and_cancel_on_owner() {
+        let serial = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+        let parallel = rayon::ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+        for (w, h) in [(1024, 257), (773, 359), (16384, 16)] {
+            let pixels: Vec<_> = (0..w * h)
+                .map(|i| {
+                    let a = if i / w % 7 == 0 { (i % 5) as f32 * 0.25 } else { 1.0 };
+                    [a * ((i % 43) as f32 - 16.5), -0.23 * a, a * (i % 11) as f32, a]
+                })
+                .collect();
+            let run = || {
+                let mut p = pixels.clone();
+                convolve(&mut p, w, [0.125; 9], 0.85, 1.1, -0.02, &|| false).unwrap();
+                let ink = EdgeInk::Ramp { colors: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], vertical: true, alpha_edges: false, background: 0.75 };
+                outline(&mut p, w, [0.2, 0.7, 0.1], 0.01, 0.5, ink, &|| false).unwrap();
+                p
+            };
+            let expected = serial.install(run);
+            let actual = parallel.install(run);
+            assert!(actual.iter().zip(expected).all(|(a, b)| a.map(f32::to_bits) == b.map(f32::to_bits)));
+            parallel.install(|| {
+                let owner = std::thread::current().id();
+                let checks = std::cell::Cell::new(0);
+                let mut p = pixels.clone();
+                assert!(
+                    convolve(&mut p, w, [0.125; 9], 1., 1., 0., &|| {
+                        assert_eq!(owner, std::thread::current().id());
+                        checks.set(checks.get() + 1);
+                        checks.get() == 3
+                    })
+                    .is_err()
+                );
+                assert_eq!(p.last(), pixels.last());
+            });
+        }
     }
 
     #[test]
