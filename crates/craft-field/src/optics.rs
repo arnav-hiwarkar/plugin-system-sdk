@@ -603,8 +603,8 @@ impl Stack {
         let mut candidate = None;
         let native = scale == 1.0;
         let supports_scale = native
-            || comparison
-                .is_some_and(|c| matches!(c.dispatch, Dispatch::Scaled(_)) || !self.plan.passes.iter().any(|p| matches!(p, Pass::Crt { .. })));
+            || comparison.is_some_and(|c| matches!(c.dispatch, Dispatch::Scaled(_)))
+            || !self.plan.passes.iter().any(|p| matches!(p, Pass::Crt { .. }));
         let scaled = |n: u8, lo: usize, hi: usize| ((n as f32 * scale).round() as usize).clamp(lo, hi);
         let adjust_grain = |cell: u8, amount: f32| {
             let size = cell as f32 * scale;

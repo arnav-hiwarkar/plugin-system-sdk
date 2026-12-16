@@ -81,7 +81,17 @@ impl Renderer {
         }
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = block_on(instance.request_adapter(&Default::default())).ok()?;
-        let (device, queue) = block_on(adapter.request_device(&Default::default())).ok()?;
+        let required_features = if adapter.get_info().device_type == wgpu::DeviceType::IntegratedGpu
+        {
+            adapter.features() & wgpu::Features::MAPPABLE_PRIMARY_BUFFERS
+        } else {
+            wgpu::Features::empty()
+        };
+        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_features,
+            ..Default::default()
+        }))
+        .ok()?;
         let lost = Arc::new(AtomicBool::new(false));
         let signal = lost.clone();
         device.set_device_lost_callback(move |_, _| signal.store(true, Ordering::Release));
@@ -221,7 +231,7 @@ impl Renderer {
             }
             match device.poll(wgpu::PollType::Wait {
                 submission_index: Some(submission.clone()),
-                timeout: Some(Duration::from_millis(20)),
+                timeout: Some(Duration::from_millis(5)),
             }) {
                 Ok(_) => break,
                 Err(wgpu::PollError::Timeout) => continue,

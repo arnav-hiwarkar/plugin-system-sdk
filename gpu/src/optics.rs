@@ -185,6 +185,9 @@ pub(super) fn dispatch(
         return None;
     }
     gpu.prepare(SHADER)?;
+    if stop() {
+        return None;
+    }
     let device = gpu.device.clone();
     let result = checked(&device, || {
         gpu.run_optics(passes, luma, [width, height], scale, linear, stop)
@@ -237,7 +240,15 @@ impl Renderer {
                 ),
             }
         };
-        let planes = [create(bytes, usage, true), scratch];
+        let upload = if device
+            .features()
+            .contains(wgpu::Features::MAPPABLE_PRIMARY_BUFFERS)
+        {
+            usage | Usage::MAP_WRITE
+        } else {
+            usage
+        };
+        let planes = [create(bytes, upload, true), scratch];
         {
             let mut map = planes[0].get_mapped_range_mut(..).ok()?;
             if map.len() != bytes {
@@ -577,18 +588,25 @@ fn decode_plane(data: &[u8], pixels: usize, stop: &dyn Fn() -> bool) -> Option<V
     if data.len() != pixels.checked_mul(16)? {
         return None;
     }
+    if stop() {
+        return None;
+    }
     let mut output = Vec::new();
     output.try_reserve_exact(pixels).ok()?;
-    for chunk in data.chunks(16384) {
-        if stop() {
+    for (index, chunk) in data.chunks(16384).enumerate() {
+        if index != 0 && stop() {
             return None;
         }
-        for p in chunk.as_chunks::<16>().0 {
-            let channels = p.as_chunks::<4>().0.first_chunk::<4>()?;
-            output.push(channels.map(f32::from_le_bytes));
-        }
+        let words = chunk.as_chunks::<4>().0;
+        output.extend(
+            words
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|channels| channels.map(f32::from_le_bytes)),
+        );
     }
-    Some(output)
+    (!stop()).then_some(output)
 }
 
 #[cfg(test)]
@@ -703,6 +721,82 @@ mod tests {
             .is_none()
         );
         assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn cancellation_at_the_end_of_a_partial_readback_discards_the_plane() {
+        let data = [0u8; 16 * 17];
+        let started = std::cell::Cell::new(false);
+        assert!(decode_plane(&data, 17, &|| started.replace(true)).is_none());
+    }
+
+    fn signed_frames_match_before_strength(gpu: &mut Renderer) {
+        use craft_field::optics::Primaries;
+        let device = gpu.device.clone();
+        let lens = Pass::Lens {
+            bend: 0.31,
+            fringe: 0.23,
+            shade: 0.43,
+        };
+        let grain = Pass::Grain {
+            amount: 0.04,
+            chroma: 0.82,
+            cell: 3,
+            seed: u32::MAX,
+        };
+        let contour = |alpha_edges| Pass::Contour {
+            threshold: 0.05,
+            softness: 0.81,
+            gain: 1.3,
+            colors: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+            background: 0.18,
+            alpha_edges,
+            vertical: alpha_edges,
+        };
+        let read = |i: usize| {
+            let a = (i % 5) as f32 * 0.25;
+            [a * (i % 13) as f32, a * 0.4, -a, a]
+        };
+        let size = [113, 79];
+        for passes in [
+            vec![lens],
+            vec![grain, lens],
+            vec![contour(false)],
+            vec![contour(true)],
+        ] {
+            let stack = Optics { version: 6, passes }
+                .bind(None, 1., 1., 1.)
+                .unwrap();
+            for scale in [1., 0.125] {
+                let expected = stack
+                    .render(size[0], size[1], scale, Primaries::Rec2020, read, || false)
+                    .unwrap();
+                let (actual, used) = stack
+                    .render_indexed_using(
+                        size,
+                        scale,
+                        Primaries::Rec2020,
+                        read,
+                        || false,
+                        |passes, k, pixels| {
+                            checked(&device, || {
+                                gpu.run_optics(passes, k, size, scale, pixels, &|| false)
+                            })
+                            .flatten()
+                        },
+                    )
+                    .unwrap();
+                assert!(used, "{:?} at {scale}", stack.passes());
+                for (i, (a, b)) in actual.iter().zip(expected).enumerate() {
+                    assert_eq!(
+                        a.map(f32::to_bits),
+                        b.map(f32::to_bits),
+                        "{:?} at {scale}, pixel {i}",
+                        stack.passes()
+                    );
+                }
+            }
+        }
     }
 
     // Explicit hardware check. Require a real proposal on each frame so
@@ -838,6 +932,7 @@ mod tests {
             gpu.submit_read(encoder, &back, size as usize, &|| false, |_| Some(())),
             Some(())
         );
+        signed_frames_match_before_strength(&mut gpu);
     }
 
     #[test]

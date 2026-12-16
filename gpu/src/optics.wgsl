@@ -28,6 +28,47 @@ fn rounded4(v:vec4f)->vec4f {
     return bitcast<vec4f>(bitcast<vec4u>(v)^vec4u(bitcast<u32>(cfg.luma.w)));
 }
 
+fn significand(bits:u32)->u32 {
+    return (bits & 0x7fffffu) | 0x800000u;
+}
+
+fn unit_ratio(numerator:f32, denominator:f32)->f32 {
+    if numerator<=0.0 {return 0.0;}
+    if numerator>=denominator {return 1.0;}
+    let a=bitcast<u32>(numerator);
+    let b=bitcast<u32>(denominator);
+    let x=significand(a);
+    let y=significand(b);
+    let shift=select(0u,1u,x<y);
+    let exponent=i32(a>>23u)-i32(b>>23u)+127-i32(shift);
+    if a<0x800000u || exponent<=0 {return rounded(numerator/denominator);}
+    let scaled=x<<shift;
+    var q=u32(rounded(f32(scaled)/f32(y))*8388608.0);
+    for(var j=0u;j<8u;j++){
+        let residual=bitcast<i32>((scaled<<23u)-q*y);
+        let twice=2*residual;
+        if twice>i32(y) {q+=1u;}
+        else if twice< -i32(y) {q-=1u;}
+        else {break;}
+    }
+    return bitcast<f32>((u32(exponent-1)<<23u)+q);
+}
+
+fn gradient_root(square:f32)->f32 {
+    let bits=bitcast<u32>(square);
+    if bits<0x800000u || bits>=0x7f800000u {return rounded(sqrt(square));}
+    let exponent=i32(bits>>23u)-127;
+    let scaled=significand(bits)<<(u32(exponent)&1u);
+    var root=u32(rounded(sqrt(f32(scaled)*8388608.0)));
+    for(var j=0u;j<8u;j++){
+        let residual=bitcast<i32>((scaled<<23u)-root*root);
+        if residual>i32(root) {root+=1u;}
+        else if residual<= -i32(root) {root-=1u;}
+        else {break;}
+    }
+    return bitcast<f32>((u32((exponent>>1u)+126)<<23u)+root);
+}
+
 fn intensity(x:u32,y:u32)->f32{
     let pixel=src[y*cfg.dims.x+x];
     if cfg.dims.z==12u && (cfg.dims.w & 2u)!=0u { return pixel.a; }
@@ -160,7 +201,7 @@ fn barrel(x:u32,y:u32,p:vec4f)->vec4f {
             tap=rounded4(rounded4(top*(1.0-uv.y))+rounded4(bottom*uv.y));
         }
         color[c]=tap[c];
-        if tap.a>p.a {color[c]=rounded(color[c]*rounded(p.a/tap.a));}
+        if tap.a>p.a {color[c]=rounded(color[c]*unit_ratio(p.a,tap.a));}
     }
     return vec4f(color*gain,p.a);
 }
@@ -258,8 +299,8 @@ fn shade(@builtin(global_invocation_id) id:vec3u){
         if op==12u {
             let dx=rounded(rounded(rounded(tr-tl)+2.0*rounded(mx))+rounded(br-bl));
             let dy=rounded(rounded(rounded(bl-tl)+2.0*rounded(my))+rounded(br-tr));
-            let magnitude=sqrt(rounded(rounded(dx*dx)+rounded(dy*dy)));
-            let edge=saturate(rounded(magnitude*0.25-cfg.args.x)/cfg.args.y);
+            let magnitude=gradient_root(rounded(rounded(dx*dx)+rounded(dy*dy)));
+            let edge=unit_ratio(rounded(magnitude*0.25-cfg.args.x),cfg.args.y);
             let amount=rounded(rounded(rounded(edge*edge)*rounded(3.0-2.0*edge))*p.a);
             let axis=3u*select(x,y,(radius & 1u)!=0u);
             let tint=vec3f(pattern[axis],pattern[axis+1u],pattern[axis+2u]);
