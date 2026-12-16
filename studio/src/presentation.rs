@@ -774,4 +774,49 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn path_drag_moves_just_the_chosen_endpoint_while_enabled() {
+        use craft_plugin_review::{Adapter, Control, Review};
+        use egui::{Event, PointerButton, RawInput, pos2, vec2};
+        let mut review = Review::default();
+        review.import(include_bytes!("../../examples/recipes/SplitWash.craftplugin")).unwrap();
+        let offer = review.offer_for(Adapter::PhotoSelectionV16).unwrap();
+        let points = Control::points(&offer.controls);
+        let rows = [0, 1, 2, 3];
+        let before = offer.defaults();
+        for disabled in [true, false] {
+            let mut values = before.clone();
+            let ctx = egui::Context::default();
+            let click = |pressed, pos| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+            let mut origin = pos2(0., 0.);
+            let mut changed = false;
+            for frame in 0..4 {
+                let start = origin + vec2(13. + 334. * before[2], 13. + 166. * before[3]);
+                let stop = start - vec2(54., 38.);
+                let events = match frame {
+                    0 => vec![],
+                    1 => vec![Event::PointerMoved(start), click(true, start)],
+                    2 => vec![Event::PointerMoved(stop)],
+                    _ => vec![click(false, stop)],
+                };
+                let mut output = ctx.run_ui(RawInput { events, ..Default::default() }, |ui| {
+                    origin = ui.cursor().min;
+                    if disabled {
+                        ui.disable();
+                    }
+                    changed |= craft_plugin_review::control_canvas!(@path ui, &offer.controls, &mut values, &points, &rows);
+                });
+                output.textures_delta.clear();
+            }
+            assert_eq!(changed, !disabled);
+            for i in 0..values.len() {
+                if !disabled && [2, 3].contains(&i) {
+                    assert!(values[i] < before[i]);
+                } else {
+                    assert_eq!(values[i], before[i]);
+                }
+            }
+        }
+    }
 }
