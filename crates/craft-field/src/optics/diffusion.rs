@@ -69,6 +69,12 @@ fn scan(x: Rgb, prior: Rgb, q: f32) -> Rgb {
     std::array::from_fn(|c| (1.0 - q) * x[c] + q * prior[c])
 }
 
+fn scan_row(row: &mut [Rgb], prior: &[Rgb], q: f32) {
+    for (x, &v) in row.as_flattened_mut().iter_mut().zip(prior.as_flattened()) {
+        *x = (1.0 - q) * *x + q * v;
+    }
+}
+
 impl Diffusion {
     #[inline]
     fn extract(self, p: Pixel) -> Rgb {
@@ -173,45 +179,46 @@ impl Diffusion {
         let mut checkpoints = allocate((bands - 1) * w, ZERO)?;
         let mut rows = allocate(h.min(BAND) * w, ZERO)?;
         let mut state = allocate(w, ZERO)?;
-        let mut back = allocate(w, ZERO)?;
         for (src, end) in pixels.chunks_exact(BAND * w).zip(checkpoints.chunks_exact_mut(w)) {
             self.horizontal_band(src, &mut rows, w, stop, parallel)?;
             for row in rows.chunks_exact(w) {
                 check(stop)?;
-                for (v, &x) in state.iter_mut().zip(row) {
-                    *v = scan(x, *v, q);
+                for (v, &x) in state.as_flattened_mut().iter_mut().zip(row.as_flattened()) {
+                    *v = (1.0 - q) * x + q * *v;
                 }
             }
             end.copy_from_slice(&state);
         }
+        let mut back = state;
         for (b, target) in pixels.chunks_mut(BAND * w).enumerate().rev() {
-            if b == 0 {
-                state.fill(ZERO);
-            } else {
-                state.copy_from_slice(&checkpoints[(b - 1) * w..][..w]);
-            }
             let rows = &mut rows[..target.len()];
             self.horizontal_band(target, rows, w, stop, parallel)?;
+            let mut prior = if b == 0 { None } else { Some(&checkpoints[(b - 1) * w..][..w]) };
             for row in rows.chunks_exact_mut(w) {
                 check(stop)?;
-                for (v, x) in state.iter_mut().zip(row) {
-                    *v = scan(*x, *v, q);
-                    *x = *v;
-                }
-            }
-            for (j, row) in rows.chunks_exact_mut(w).enumerate().rev() {
-                check(stop)?;
-                if b * BAND + j == h - 1 {
-                    for (v, x) in back.iter_mut().zip(row) {
-                        *v = x.map(|k| k / (1.0 + q));
-                        *x = *v;
-                    }
+                if let Some(previous) = prior {
+                    scan_row(row, previous, q);
                 } else {
-                    for (v, x) in back.iter_mut().zip(row) {
-                        *v = scan(*x, *v, q);
-                        *x = *v;
+                    for x in row.as_flattened_mut() {
+                        *x = (1.0 - q) * *x + q * 0.0;
                     }
                 }
+                prior = Some(row);
+            }
+            let mut below = (b + 1 < bands).then_some(back.as_slice());
+            for row in rows.chunks_exact_mut(w).rev() {
+                check(stop)?;
+                if let Some(previous) = below {
+                    scan_row(row, previous, q);
+                } else {
+                    for x in row.as_flattened_mut() {
+                        *x /= 1.0 + q;
+                    }
+                }
+                below = Some(row);
+            }
+            if b > 0 {
+                back.copy_from_slice(&rows[..w]);
             }
             #[cfg(feature = "parallel-optics")]
             if parallel {
@@ -274,6 +281,44 @@ mod tests {
                 true,
             );
             assert!(result.is_err());
+        }
+    }
+
+    #[test]
+    fn banded_vertical_scans_match_full_frame_recurrence_bits() {
+        for (w, h) in [(1, 1), (13, BAND), (17, BAND + 1), (31, BAND * 3), (29, BAND * 3 + 2)] {
+            let src: Vec<Pixel> = (0..w * h)
+                .map(|i| {
+                    let a = (i % 9) as f32 / 8.;
+                    [a * (i % 23) as f32 / 11., a * 0.37, a * -0.15, a]
+                })
+                .collect();
+            for (radius, perceptual) in [(5, false), (28, false), (12, true)] {
+                let q = diffusion_decay(radius);
+                let filter = Diffusion { decay: q, k: [0.2, 0.7, 0.1], threshold: 0.15, knee: 0.1, tint: [1.6; 3], perceptual };
+                let mut expected = src.clone();
+                let mut light = vec![ZERO; src.len()];
+                for (input, output) in src.chunks_exact(w).zip(light.chunks_exact_mut(w)) {
+                    filter.horizontal(input, output);
+                }
+                for x in 0..w {
+                    let mut state = ZERO;
+                    for pixel in light[x..].iter_mut().step_by(w) {
+                        state = scan(*pixel, state, q);
+                        *pixel = state;
+                    }
+                    for y in (0..h).rev() {
+                        let i = y * w + x;
+                        state = if y == h - 1 { state.map(|v| v / (1. + q)) } else { scan(light[i], state, q) };
+                        filter.add(&mut expected[i], state);
+                    }
+                }
+                let mut actual = src.clone();
+                filter.apply(&mut actual, w, &|| false).unwrap();
+                for (a, b) in actual.iter().zip(expected) {
+                    assert_eq!(a.map(f32::to_bits), b.map(f32::to_bits));
+                }
+            }
         }
     }
 

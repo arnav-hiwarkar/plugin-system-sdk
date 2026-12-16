@@ -18,6 +18,25 @@ fn sample(src: &[Pixel], w: i32, h: i32, at: [i32; 2], c: usize, alpha: f32) -> 
         return 0.;
     }
     let [u, v] = at.map(|n| (n & 8191) as f32 * (1. / 8192.));
+    if x >= 0 && x + 1 < w && y >= 0 && y + 1 < h {
+        let i = (y * w + x) as usize;
+        let j = i + w as usize;
+        let bilinear = |channel: usize| {
+            let top = src[i][channel] * (1. - u) + src[i + 1][channel] * u;
+            let bottom = src[j][channel] * (1. - u) + src[j + 1][channel] * u;
+            top * (1. - v) + bottom * v
+        };
+        let color = bilinear(c);
+        if alpha == 1. {
+            return color;
+        }
+        let cover = bilinear(3);
+        return if cover > alpha { color * (alpha / cover) } else { color };
+    }
+    sample_border(src, w, h, [x, y], [u, v], c, alpha)
+}
+
+fn sample_border(src: &[Pixel], w: i32, h: i32, [x, y]: [i32; 2], [u, v]: [f32; 2], c: usize, alpha: f32) -> f32 {
     let tap = |i: i32, j: i32| {
         if i < 0 || i >= w || j < 0 || j >= h { [0.; 4] } else { src[(j * w + i) as usize] }
     };
@@ -179,6 +198,24 @@ pub(super) fn grain(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interior_lens_matches_checked_taps_at_fixed_point_boundaries() {
+        let src = [[-0.0, 0.25, -1., 1.], [0.25, 0.5, 1., 0.75], [0.; 4], [4., -0.125, 3., 1.], [2., 0.5, 0.125, 1.], [1., -0.25, 0.75, 1.]];
+        for x in [0, 1] {
+            for u in [0, 1, 4095, 4096, 8191] {
+                for v in [0, 1, 3167, 8191] {
+                    for alpha in [0.25, 0.99999994, 1.] {
+                        for c in 0..3 {
+                            let expected = sample_border(&src, 3, 2, [x, 0], [u as f32 / 8192., v as f32 / 8192.], c, alpha);
+                            let actual = sample(&src, 3, 2, [(x << 13) + u, v], c, alpha);
+                            assert_eq!(actual.to_bits(), expected.to_bits());
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn in_place_lens_matches_an_immutable_frame_at_every_edge() {

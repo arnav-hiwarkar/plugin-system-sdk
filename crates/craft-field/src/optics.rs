@@ -724,6 +724,29 @@ impl Stack {
     }
 }
 
+fn dense_row(dst: &mut [Pixel], [top, middle, bottom]: [&[Pixel]; 3], weights: [f32; 9], amount: f32, gain: f32, bias: f32) {
+    let last = dst.len() - 1;
+    for (x, p) in dst.iter_mut().enumerate() {
+        let left = x.saturating_sub(1);
+        let right = (x + 1).min(last);
+        let mut sum = [0.0; 3];
+        let mut accumulate = |row: &[Pixel], offset: usize| {
+            for c in 0..3 {
+                sum[c] += weights[offset] * row[left][c];
+                sum[c] += weights[offset + 1] * row[x][c];
+                sum[c] += weights[offset + 2] * row[right][c];
+            }
+        };
+        accumulate(top, 0);
+        accumulate(middle, 3);
+        accumulate(bottom, 6);
+        for c in 0..3 {
+            let filtered = sum[c] * gain + bias * p[3];
+            p[c] += amount * (filtered - p[c]);
+        }
+    }
+}
+
 fn convolve(
     pixels: &mut [Pixel],
     w: usize,
@@ -738,16 +761,29 @@ fn convolve(
     }
     let h = pixels.len() / w;
     let mut ring = allocate(w * 3, [0.0; 4])?;
+    let dense = !weights.contains(&0.0);
+    let mut coverage = [0.0; 3];
     for j in 0..=h {
         check(stop)?;
         if j < h {
-            ring[j % 3 * w..][..w].copy_from_slice(&pixels[j * w..][..w]);
+            let src = &pixels[j * w..][..w];
+            ring[j % 3 * w..][..w].copy_from_slice(src);
+            if dense {
+                let a = src[0][3];
+                coverage[j % 3] = if src.iter().all(|p| p[3] == a) { a } else { 0.0 };
+            }
         }
         if j == 0 {
             continue;
         }
         let y = j - 1;
-        let rows = [y.saturating_sub(1) % 3 * w, y % 3 * w, j.min(h - 1) % 3 * w];
+        let slots = [y.saturating_sub(1) % 3, y % 3, j.min(h - 1) % 3];
+        let rows = slots.map(|slot| slot * w);
+        let a = coverage[y % 3];
+        if a != 0.0 && slots.iter().all(|&slot| coverage[slot] == a) {
+            dense_row(&mut pixels[y * w..][..w], rows.map(|offset| &ring[offset..][..w]), weights, amount, gain, bias);
+            continue;
+        }
         for (x, p) in pixels[y * w..][..w].iter_mut().enumerate() {
             let alpha = p[3];
             if alpha == 0.0 {
@@ -1007,14 +1043,12 @@ fn outline(
             EdgeInk::Flat(rgb) => (rgb, 1.),
             EdgeInk::Ramp { vertical, colors, background, .. } => (if vertical { ramp(colors, y, h) } else { [0.; 3] }, background),
         };
-        let top = y.saturating_sub(1) % 3 * w;
-        let mid = y % 3 * w;
-        let bot = j.min(h - 1) % 3 * w;
+        let [top, mid, bot] = [y.saturating_sub(1), y, j.min(h - 1)].map(|i| &ring[i % 3 * w..][..w]);
         for (x, p) in pixels[y * w..][..w].iter_mut().enumerate() {
             let l = x.saturating_sub(1);
             let r = (x + 1).min(w - 1);
-            let across = |i: usize| ring[i + r] - ring[i + l];
-            let down = |i: usize| ring[bot + i] - ring[top + i];
+            let across = |row: &[f32]| row[r] - row[l];
+            let down = |i: usize| bot[i] - top[i];
             let dx = across(top) + 2.0 * across(mid) + across(bot);
             let dy = down(l) + 2.0 * down(x) + down(r);
             let edge = (((dx * dx + dy * dy).sqrt() * 0.25 - threshold) / softness).clamp(0.0, 1.0);
@@ -1191,6 +1225,52 @@ mod plane_tests {
             assert_eq!(reads.load(Ordering::Relaxed), 65_536);
             assert!(stack.render_indexed_checked([usize::MAX, h], 1., Primaries::Rec709, |_| unreachable!(), || false, None).is_err());
         });
+    }
+
+    #[test]
+    fn dense_kernel_preserves_order_and_falls_back_at_coverage_changes() {
+        for (w, h) in [(1usize, 1usize), (2, 8), (37, 11)] {
+            let src: Vec<Pixel> = (0..w * h)
+                .map(|i| {
+                    let a = if i == 4 * w + w / 2 {
+                        0.
+                    } else if i / w < 7 {
+                        1.
+                    } else {
+                        0.375
+                    };
+                    [a * ((i % 29) as f32 - 8.5), a * (i % 13) as f32 * 0.13, -a * 0.01, a]
+                })
+                .collect();
+            for weights in [[0.0625, 0.125, 0.0625, 0.125, 0.25, 0.125, 0.0625, 0.125, 0.0625], [-0.73, 0.1, 0.4, 0.9, 1.2, -0.51, 0.3, 0.4, -0.01]] {
+                let mut actual = src.clone();
+                convolve(&mut actual, w, weights, 0.65, 1.1, -0.02, &|| false).unwrap();
+                for (i, &p) in src.iter().enumerate() {
+                    let mut expected = p;
+                    if p[3] != 0.0 {
+                        let mut sum = [0.; 3];
+                        for (j, weight) in weights.into_iter().enumerate() {
+                            let y = (i / w + j / 3).saturating_sub(1).min(h - 1);
+                            let x = (i % w + j % 3).saturating_sub(1).min(w - 1);
+                            let q = src[y * w + x];
+                            for c in 0..3 {
+                                let tap = if q[3] == p[3] {
+                                    q[c]
+                                } else {
+                                    let scale = if q[3] > p[3] { p[3] / q[3] } else { 1. };
+                                    q[c] * scale + p[c] * (1. - (q[3] / p[3]).min(1.))
+                                };
+                                sum[c] += weight * tap;
+                            }
+                        }
+                        for c in 0..3 {
+                            expected[c] += 0.65 * (sum[c] * 1.1 + -0.02 * p[3] - p[c]);
+                        }
+                    }
+                    assert_eq!(actual[i].map(f32::to_bits), expected.map(f32::to_bits));
+                }
+            }
+        }
     }
 
     #[test]
