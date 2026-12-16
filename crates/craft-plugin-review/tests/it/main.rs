@@ -528,3 +528,45 @@ fn contour_controls_require_v15_and_a_finite_palette() {
         assert!(r.pack().is_err());
     }
 }
+
+#[cfg(feature = "author")]
+#[test]
+fn panel_packages_negotiate_before_consent_and_search_across_tabs() {
+    use craft_plugin_review::{Adapter::*, ControlView, Draft, panel::Navigation};
+    for (source, packed) in [
+        (
+            include_bytes!("../../../../examples/recipes/Chromapath.json").as_slice(),
+            include_bytes!("../../../../examples/recipes/Chromapath.craftplugin").as_slice(),
+        ),
+        (
+            include_bytes!("../../../../examples/recipes/ColorDeck.json").as_slice(),
+            include_bytes!("../../../../examples/recipes/ColorDeck.craftplugin").as_slice(),
+        ),
+    ] {
+        let mut recipe = Draft::read(source).unwrap().recipe().unwrap();
+        assert_eq!(recipe.pack().unwrap(), packed);
+        let mut review = Review::default();
+        assert!(!review.import(packed).unwrap().enabled);
+        for old in [EffectLayerV15, FilmClipV15, PhotoSelectionV15, FilmDialogueV9] {
+            assert!(review.offer_for(old).is_err());
+        }
+        for current in [EffectLayerV16, FilmClipV16, PhotoSelectionV16] {
+            let offer = review.offer_for(current).unwrap();
+            assert!(offer.required.workspace);
+            let values = offer.defaults();
+            let mut nav = Navigation { page: "Unknown".into(), query: String::new() };
+            assert!(nav.pages(&offer.controls, &values).len() >= 2);
+            assert!(!nav.rows(&offer.controls, &values).is_empty());
+            if offer.required.long_program {
+                assert_eq!(offer.controls.len(), 25);
+            } else {
+                nav.query = "  eXPosURE ".into();
+                let rows = nav.rows(&offer.controls, &values);
+                assert_eq!(rows.len(), 1);
+                assert_eq!(offer.controls[rows[0]].style.view, ControlView::Dial);
+            }
+        }
+        recipe.api = [1, 35];
+        assert!(recipe.pack().is_err());
+    }
+}

@@ -22,6 +22,8 @@ impl Template {
     /// The first template for each operation supplies its default slider starter.
     pub const ALL: &'static [Self] = templates![
         Grade "Harbor" "Cool shadows and warm highlights.",
+        Grade "ColorDeck" "Balance eight brightness ranges with per-band RGB trims, tabs and a master mix.",
+        Grade "Chromapath" "Design a cubic color path with a draggable curve, tint pad and split-tone controls.",
         Grade "Afterlight" "Extract bright regions and bloom in linear light.",
         Grade "LumaVeil" "Bloom the bright half of a scene with a neutral 12 pixel halo.",
         Grade "Aureole" "Diffuse highlights with perceptual light and a soft exponential tail.",

@@ -136,6 +136,8 @@ pub struct Capabilities {
     pub simulation: bool,
     pub layer_contacts: bool,
     pub panel_tools: bool,
+    pub workspace: bool,
+    pub long_program: bool,
     pub conditional_controls: bool,
     pub timing: bool,
     pub motion: bool,
@@ -175,6 +177,8 @@ impl Capabilities {
         simulation: true,
         layer_contacts: true,
         panel_tools: true,
+        workspace: true,
+        long_program: true,
         conditional_controls: true,
         timing: true,
         motion: true,
@@ -207,6 +211,8 @@ impl Capabilities {
             offset_samples: field.is_some_and(|f| f.nodes.iter().any(|n| matches!(n, craft_field::Node::Offset(_)))),
             frame_signals: field.is_some_and(craft_field::Field::uses_meter),
             object_time: field.is_some_and(craft_field::Field::uses_time) || recipe.is_some_and(|r| r.simulation.is_some()),
+            workspace: recipe.is_some_and(|r| r.sliders.len() + r.colors.len() > 16 || r.layout.values().any(crate::ControlStyle::uses_workspace)),
+            long_program: field.is_some_and(|f| f.version >= 13),
             panel_tools: recipe.is_some_and(|r| r.layout.values().any(crate::ControlStyle::uses_panel_tools)),
             conditional_controls: recipe.is_some_and(|r| r.layout.values().any(|s| s.when.is_some())),
             layer_contacts: recipe.is_some_and(|r| r.simulation.is_some_and(|s| s.layer_radius.is_some())),
@@ -291,6 +297,17 @@ impl Capabilities {
         }
         if required.colors && !self.colors {
             return Err("This adapter cannot present package color pickers.".into());
+        }
+        if required.workspace && !self.workspace {
+            return Err(
+                "Tabs, groups, canvas views and more than 16 controls need a v16 layer, clip or selection editor. For Dialogue use basic controls."
+                    .into(),
+            );
+        }
+        if required.long_program && !self.long_program {
+            return Err(
+                "Programs over 64 blocks require a v16 layer, clip or selection editor. Reduce the program for older hosts or Dialogue.".into()
+            );
         }
         if required.panel_tools && !self.panel_tools {
             return Err(

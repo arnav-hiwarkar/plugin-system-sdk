@@ -84,6 +84,26 @@ pub struct PanelStop {
     pub value: f32,
 }
 
+/// Additional host-drawn editors for numeric bindings. No callbacks or executable markup.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ControlView {
+    #[default]
+    Auto,
+    Dial,
+    Meter,
+    Pad,
+    Curve,
+    Button,
+    Segments,
+}
+
+impl ControlView {
+    fn automatic(&self) -> bool {
+        *self == Self::Auto
+    }
+}
+
 /// Optional presentation for one named scalar. The host owns the widgets and typography.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -104,6 +124,14 @@ pub struct ControlStyle {
     pub nudge: Option<f32>,
     #[serde(skip_serializing_if = "disabled")]
     pub inline: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub tab: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub group: String,
+    #[serde(skip_serializing_if = "ControlView::automatic")]
+    pub view: ControlView,
+    #[serde(skip_serializing_if = "disabled")]
+    pub compact: bool,
 }
 
 fn disabled(v: &bool) -> bool {
@@ -111,11 +139,27 @@ fn disabled(v: &bool) -> bool {
 }
 
 impl ControlStyle {
+    pub fn uses_workspace(&self) -> bool {
+        self.compact || self.view != ControlView::Auto || !self.tab.is_empty() || !self.group.is_empty()
+    }
+
     pub fn uses_panel_tools(&self) -> bool {
         self.inline || self.nudge.is_some() || !self.unit.is_empty() || !self.stops.is_empty()
     }
 
     fn validate(&self, slider: &Slider) -> Result<(), String> {
+        if [&self.tab, &self.group].into_iter().any(|s| !s.is_empty() && !label_ok(s)) {
+            return Err("Tab and group names must use 1–32 plain label characters.".into());
+        }
+        let compatible = match self.view {
+            ControlView::Auto => true,
+            ControlView::Button => slider.kind == ControlKind::Toggle,
+            ControlView::Segments => matches!(slider.kind, ControlKind::Choice(_)),
+            _ => slider.kind.is_continuous(),
+        };
+        if !compatible {
+            return Err(format!("{} needs a display compatible with its control type.", slider.label));
+        }
         if self.inline && !matches!(slider.kind, ControlKind::Choice(_)) {
             return Err("Only a named choice can use an inline selector.".into());
         }
@@ -275,16 +319,27 @@ impl Slider {
 }
 
 impl Recipe {
+    fn capacity(&self) -> usize {
+        match self.api[1] {
+            0..=24 => 8,
+            25..=35 => 16,
+            _ => 32,
+        }
+    }
+
     /// Recover the author's default controls without executing an expression.
     pub fn controls(&self) -> Result<Vec<Control>, String> {
         if !self.layout.is_empty() {
-            if self.api[1] < 25 || self.layout.len() > 16 {
-                return Err("Control presentation requires API 1.25 and up to 16 entries.".into());
+            if self.api[1] < 25 || self.layout.len() > self.capacity() {
+                return Err("Use up to 16 layout entries at API 1.25, or 32 at API 1.36.".into());
             }
             for (label, style) in &self.layout {
                 let slider =
                     self.sliders.iter().find(|s| s.label == *label).ok_or_else(|| format!("No scalar control named {label} in this layout."))?;
                 style.validate(slider)?;
+                if style.uses_workspace() && self.api[1] < 36 {
+                    return Err(format!("{label} needs API 1.36 for workspace controls."));
+                }
                 if style.uses_panel_tools() && self.api[1] < 29 {
                     return Err(format!("{label} needs API 1.29 for panel tools."));
                 }
@@ -303,8 +358,8 @@ impl Recipe {
         if self.sliders.is_empty() {
             return Ok(Vec::new());
         }
-        if self.api[1] < 3 || self.sliders.len() > if self.api[1] >= 25 { 16 } else { 8 } {
-            return Err("Use up to eight sliders at API 1.3 or sixteen at API 1.25.".into());
+        if self.api[1] < 3 || self.sliders.len() > self.capacity() {
+            return Err("Use 8 sliders at API 1.3, 16 at 1.25 or 32 at 1.36.".into());
         }
         let field = self.field.as_ref().ok_or("Sliders require a field.")?;
         let mut controls = Vec::with_capacity(self.sliders.len());
@@ -345,6 +400,7 @@ impl Recipe {
                 kind: kind.clone(),
             });
         }
+        crate::panel::validate(&controls)?;
         Ok(controls)
     }
 
@@ -352,9 +408,12 @@ impl Recipe {
         if self.colors.is_empty() {
             return Ok(Vec::new());
         }
-        let capacity = if self.api[1] >= 25 { 16 } else { 8 };
-        if self.api[1] < 11 || self.colors.len() > capacity / 2 || self.sliders.len() + self.colors.len() > capacity {
-            return Err("Use at most 4 colors and 8 total controls at API 1.11, or 8 colors and 16 total at API 1.25.".into());
+        let capacity = self.capacity();
+        if self.api[1] < 11 || self.colors.len() > (capacity / 2).min(8) || self.sliders.len() + self.colors.len() > capacity {
+            return Err(
+                "Use at most 4 colors and 8 total controls at API 1.11, or 8 colors and 16 total at API 1.25, or 8 colors and 32 total at API 1.36."
+                    .into(),
+            );
         }
         let field = self.field.as_ref().ok_or("Color controls require a field.")?;
         let mut colors = Vec::with_capacity(self.colors.len());
@@ -433,6 +492,14 @@ macro_rules! control_widget {
                 }
                 changed
             }
+            $crate::ControlKind::Toggle if control.style.view == $crate::ControlView::Button => {
+                let mut on = *value == 1.0;
+                let changed = ui.toggle_value(&mut on, label).changed();
+                if changed {
+                    *value = if on { 1.0 } else { 0.0 };
+                }
+                changed
+            }
             $crate::ControlKind::Toggle => {
                 let mut on = *value == 1.0;
                 let changed = ui.checkbox(&mut on, label).changed();
@@ -441,7 +508,7 @@ macro_rules! control_widget {
                 }
                 changed
             }
-            $crate::ControlKind::Choice(names) if control.style.inline => {
+            $crate::ControlKind::Choice(names) if control.style.inline || control.style.view == $crate::ControlView::Segments => {
                 let mut changed = false;
                 ui.horizontal_wrapped(|ui| {
                     ui.label(label);

@@ -7,13 +7,13 @@ use super::{Field, MAX_NODES, Node};
 pub(super) struct Layout {
     slots: [u8; MAX_NODES],
     pub count: usize,
-    pub active: u64,
-    pub varying: u64,
-    pub per_lane: u64,
+    pub active: u128,
+    pub varying: u128,
+    pub per_lane: u128,
 }
 
 impl Layout {
-    pub fn new(nodes: &[Node], live: u64, independent: u64) -> Self {
+    pub fn new(nodes: &[Node], live: u128, independent: u128) -> Self {
         let mut plan = Self { slots: [0; MAX_NODES], count: 0, active: 0, varying: 0, per_lane: 0 };
         let mut keys = [None; MAX_NODES];
         for (i, &node) in nodes.iter().enumerate() {
@@ -21,7 +21,7 @@ impl Layout {
                 continue;
             }
             let (args, len) = node.inputs();
-            let mut parents = 0u64;
+            let mut parents = 0u128;
             for &r in &args[..len] {
                 parents |= 1 << r;
             }
@@ -69,7 +69,7 @@ impl Field {
     /// A terminal Outputs node keeps its own index in the source, outside the scratch registers.
     pub fn compact_indices(&self, independent: impl IntoIterator<Item = u8>) -> Result<[Option<u8>; MAX_NODES], &'static str> {
         let info = self.info()?;
-        let mut pinned = 0u64;
+        let mut pinned = 0u128;
         for i in independent {
             if !matches!(self.nodes.get(usize::from(i)), Some(Node::Constant(_))) {
                 return Err("Only a constant can hold an editable value.");
@@ -99,7 +99,7 @@ pub struct PlanCost {
 impl Field {
     fn editable_layout(&self, info: super::FieldInfo) -> Layout {
         let constants =
-            self.nodes.iter().enumerate().fold(0u64, |mask, (i, n)| if matches!(n, Node::Constant(_)) { mask | (1u64 << i) } else { mask });
+            self.nodes.iter().enumerate().fold(0u128, |mask, (i, n)| if matches!(n, Node::Constant(_)) { mask | (1u128 << i) } else { mask });
         Layout::new(&self.nodes, info.live, constants)
     }
 

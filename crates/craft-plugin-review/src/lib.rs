@@ -12,8 +12,10 @@ pub use author::{
     fragment::Fragment,
     gradient::{Gradient, GradientInput, Interpolation, Stop},
     learn::{ColorModel, Swatches},
+    portable::{Palette, PaletteFormat},
     program::{Program, Wire},
     sampled::SampledCurve,
+    spatial::SpatialPath,
     templates::{Template, TemplateInfo},
     transition::Transition,
 };
@@ -21,10 +23,12 @@ mod adapter;
 pub use adapter::Adapter;
 #[cfg(feature = "author")]
 pub use adapter::Destination;
+mod canvas;
 mod carrier;
 mod controls;
+pub mod panel;
 mod variation;
-pub use controls::{ColorBinding, ColorControl, Condition, Control, ControlKind, ControlPoint, ControlStyle, PanelStop, Slider};
+pub use controls::{ColorBinding, ColorControl, Condition, Control, ControlKind, ControlPoint, ControlStyle, ControlView, PanelStop, Slider};
 pub use variation::{Variation, VariationChoice};
 mod budget;
 mod invocation;

@@ -14,11 +14,13 @@ use std::{
 mod cpp;
 mod fragment;
 mod oracle;
+mod portable;
 mod project;
 mod recipe;
+mod spatial;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext create <template> --id <owned-id> --for <editor> | verify <recipe.json> <package.craftplugin> --for <editor> | bake <source.rgb> <--allow-generated-grid|--allow-generated-curve operation> --id <owned-id> | learn <swatches.json> <portrait|grade> --id <owned-id> | cpp <template> --id <owned-id> | templates [--for <editor>] [--find <words>] | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse|motion|timing> --id <owned-id> [--controls|--curve|--gradient] | fork <package> --id <new-id> | pack <recipe.json> [--revision] [--for <effectcraft|filmcraft|photocraft>] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | gradient <recipe.json|package.craftplugin> | gradient <base.json> --apply <gradient.json> <auto|across|down|radius|detail> --id <new-id> | fragments | fragment <source.json> --output <block> --inputs <a,b> --name <name> | insert <source.json> --after <block> --fragment <file|@example> --id <new-id> <input=block>... | iterate <source.json> --after <block> --fragment <file|@example> --feed <input> --passes <1..8> --id <new-id> <input=block>... | stack <base.json> --then <other.json|package.craftplugin> --id <new-id> | panel <optics.json> --id <new-id> | focus <portrait.json> --id <new-id> | duck <dialogue.json> --id <new-id> | orbit <formation.json> --id <new-id> | compact <source.json> --id <new-id> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-samples <curve.json|look.cube> <operation> --id <owned-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse|motion|timing> | fit <portrait.json|package.craftplugin> <width> <height> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext spatial <path.json> --id <owned-id> | portable <palette.gpl|palette.pal> --id <owned-id> [--pick 1,3,5,6] [--mode smooth|linear|nearest] | create <template> --id <owned-id> --for <editor> | verify <recipe.json> <package.craftplugin> --for <editor> | bake <source.rgb> <--allow-generated-grid|--allow-generated-curve operation> --id <owned-id> | learn <swatches.json> <portrait|grade> --id <owned-id> | cpp <template> --id <owned-id> | templates [--for <editor>] [--find <words>] | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse|motion|timing> --id <owned-id> [--controls|--curve|--gradient] | fork <package> --id <new-id> | pack <recipe.json> [--revision] [--for <effectcraft|filmcraft|photocraft>] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | gradient <recipe.json|package.craftplugin> | gradient <base.json> --apply <gradient.json> <auto|across|down|radius|detail> --id <new-id> | fragments | fragment <source.json> --output <block> --inputs <a,b> --name <name> | insert <source.json> --after <block> --fragment <file|@example> --id <new-id> <input=block>... | iterate <source.json> --after <block> --fragment <file|@example> --feed <input> --passes <1..8> --id <new-id> <input=block>... | stack <base.json> --then <other.json|package.craftplugin> --id <new-id> | panel <optics.json> --id <new-id> | focus <portrait.json> --id <new-id> | duck <dialogue.json> --id <new-id> | orbit <formation.json> --id <new-id> | compact <source.json> --id <new-id> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-samples <curve.json|look.cube> <operation> --id <owned-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse|motion|timing> | fit <portrait.json|package.craftplugin> <width> <height> | inspect <artifact>";
 
 fn main() -> ExitCode {
     if let Some(ok) = craft_ext::bake::worker_entry() {
@@ -41,6 +43,8 @@ fn run() -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["--help" | "-h"] => line(USAGE),
+        ["portable", rest @ ..] => portable::run(rest),
+        ["spatial", rest @ ..] => spatial::run(rest),
         ["bake", file, "--allow-generated-grid", "--id", id] => bake(file, id, craft_ext::bake::Target::Grid),
         ["bake", file, "--allow-generated-curve", op, "--id", id] => bake(file, id, craft_ext::bake::Target::Curve(operation(op)?)),
         ["cpp", template, "--id", id] => cpp::export(template, id),
@@ -57,7 +61,7 @@ fn run() -> Result<()> {
             let budget = if data.starts_with(b"PK") {
                 let mut review = Review::default();
                 review.import(&data)?;
-                review.offer_for(craft_plugin_review::Adapter::PhotoSelectionV15)?.portrait_budget().ok_or("Choose a Portrait package.")?
+                review.offer_for(craft_plugin_review::Adapter::PhotoSelectionV16)?.portrait_budget().ok_or("Choose a Portrait package.")?
             } else {
                 Draft::read(&data)?.recipe()?.portrait_budget()?
             };

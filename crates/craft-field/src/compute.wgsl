@@ -1,6 +1,6 @@
 struct Params {
     dims: vec4u,
-    values: array<vec4f, 64>,
+    values: array<vec4f, 128>,
 }
 @group(0) @binding(0) var<storage,read> src: array<u32>;
 @group(0) @binding(1) var<storage,read_write> dst: array<u32>;

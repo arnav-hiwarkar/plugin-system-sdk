@@ -1,0 +1,279 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.colordeck",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "rgb = source",
+    "coeff = vector 0.2126 0.7152 0.0722",
+    "level = dot rgb coeff",
+    "zero = value 0",
+    "one = value 1",
+    "width = value 7",
+    "tone = mul level width",
+    "center0 = value 0",
+    "delta0 = sub tone center0",
+    "offset0 = abs delta0",
+    "falloff0 = sub one offset0",
+    "mask0 = max zero falloff0",
+    "trimRed0 = slider -0.084 -0.4 0.4 Band 1 Red",
+    "trimGreen0 = slider -0.021 -0.4 0.4 Band 1 Green",
+    "trimBlue0 = slider 0.063 -0.4 0.4 Band 1 Blue",
+    "balance0 = join trimRed0 trimGreen0 trimBlue0",
+    "part0 = mul mask0 balance0",
+    "out0 = add rgb part0",
+    "center1 = value 1",
+    "delta1 = sub tone center1",
+    "offset1 = abs delta1",
+    "falloff1 = sub one offset1",
+    "mask1 = max zero falloff1",
+    "trimRed1 = slider -0.06 -0.4 0.4 Band 2 Red",
+    "trimGreen1 = slider -0.015 -0.4 0.4 Band 2 Green",
+    "trimBlue1 = slider 0.045 -0.4 0.4 Band 2 Blue",
+    "balance1 = join trimRed1 trimGreen1 trimBlue1",
+    "part1 = mul mask1 balance1",
+    "out1 = add out0 part1",
+    "center2 = value 2",
+    "delta2 = sub tone center2",
+    "offset2 = abs delta2",
+    "falloff2 = sub one offset2",
+    "mask2 = max zero falloff2",
+    "trimRed2 = slider -0.036 -0.4 0.4 Band 3 Red",
+    "trimGreen2 = slider -0.009 -0.4 0.4 Band 3 Green",
+    "trimBlue2 = slider 0.027 -0.4 0.4 Band 3 Blue",
+    "balance2 = join trimRed2 trimGreen2 trimBlue2",
+    "part2 = mul mask2 balance2",
+    "out2 = add out1 part2",
+    "center3 = value 3",
+    "delta3 = sub tone center3",
+    "offset3 = abs delta3",
+    "falloff3 = sub one offset3",
+    "mask3 = max zero falloff3",
+    "trimRed3 = slider -0.012 -0.4 0.4 Band 4 Red",
+    "trimGreen3 = slider -0.003 -0.4 0.4 Band 4 Green",
+    "trimBlue3 = slider 0.009 -0.4 0.4 Band 4 Blue",
+    "balance3 = join trimRed3 trimGreen3 trimBlue3",
+    "part3 = mul mask3 balance3",
+    "out3 = add out2 part3",
+    "center4 = value 4",
+    "delta4 = sub tone center4",
+    "offset4 = abs delta4",
+    "falloff4 = sub one offset4",
+    "mask4 = max zero falloff4",
+    "trimRed4 = slider 0.012 -0.4 0.4 Band 5 Red",
+    "trimGreen4 = slider 0.003 -0.4 0.4 Band 5 Green",
+    "trimBlue4 = slider -0.009 -0.4 0.4 Band 5 Blue",
+    "balance4 = join trimRed4 trimGreen4 trimBlue4",
+    "part4 = mul mask4 balance4",
+    "out4 = add out3 part4",
+    "center5 = value 5",
+    "delta5 = sub tone center5",
+    "offset5 = abs delta5",
+    "falloff5 = sub one offset5",
+    "mask5 = max zero falloff5",
+    "trimRed5 = slider 0.036 -0.4 0.4 Band 6 Red",
+    "trimGreen5 = slider 0.009 -0.4 0.4 Band 6 Green",
+    "trimBlue5 = slider -0.027 -0.4 0.4 Band 6 Blue",
+    "balance5 = join trimRed5 trimGreen5 trimBlue5",
+    "part5 = mul mask5 balance5",
+    "out5 = add out4 part5",
+    "center6 = value 6",
+    "delta6 = sub tone center6",
+    "offset6 = abs delta6",
+    "falloff6 = sub one offset6",
+    "mask6 = max zero falloff6",
+    "trimRed6 = slider 0.06 -0.4 0.4 Band 7 Red",
+    "trimGreen6 = slider 0.015 -0.4 0.4 Band 7 Green",
+    "trimBlue6 = slider -0.045 -0.4 0.4 Band 7 Blue",
+    "balance6 = join trimRed6 trimGreen6 trimBlue6",
+    "part6 = mul mask6 balance6",
+    "out6 = add out5 part6",
+    "center7 = value 7",
+    "delta7 = sub tone center7",
+    "offset7 = abs delta7",
+    "falloff7 = sub one offset7",
+    "mask7 = max zero falloff7",
+    "trimRed7 = slider 0.084 -0.4 0.4 Band 8 Red",
+    "trimGreen7 = slider 0.021 -0.4 0.4 Band 8 Green",
+    "trimBlue7 = slider -0.063 -0.4 0.4 Band 8 Blue",
+    "balance7 = join trimRed7 trimGreen7 trimBlue7",
+    "part7 = mul mask7 balance7",
+    "out7 = add out6 part7",
+    "amount = slider 0.8 0 1 Master mix",
+    "result = mix rgb out7 amount"
+  ],
+  "layout": {
+    "Band 1 Red": {
+      "tab": "Shadows",
+      "group": "Band 1",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 1 Green": {
+      "tab": "Shadows",
+      "group": "Band 1",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 1 Blue": {
+      "tab": "Shadows",
+      "group": "Band 1",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 2 Red": {
+      "tab": "Shadows",
+      "group": "Band 2",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 2 Green": {
+      "tab": "Shadows",
+      "group": "Band 2",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 2 Blue": {
+      "tab": "Shadows",
+      "group": "Band 2",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 3 Red": {
+      "tab": "Lower mids",
+      "group": "Band 3",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 3 Green": {
+      "tab": "Lower mids",
+      "group": "Band 3",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 3 Blue": {
+      "tab": "Lower mids",
+      "group": "Band 3",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 4 Red": {
+      "tab": "Lower mids",
+      "group": "Band 4",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 4 Green": {
+      "tab": "Lower mids",
+      "group": "Band 4",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 4 Blue": {
+      "tab": "Lower mids",
+      "group": "Band 4",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 5 Red": {
+      "tab": "Upper mids",
+      "group": "Band 5",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 5 Green": {
+      "tab": "Upper mids",
+      "group": "Band 5",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 5 Blue": {
+      "tab": "Upper mids",
+      "group": "Band 5",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 6 Red": {
+      "tab": "Upper mids",
+      "group": "Band 6",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 6 Green": {
+      "tab": "Upper mids",
+      "group": "Band 6",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 6 Blue": {
+      "tab": "Upper mids",
+      "group": "Band 6",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 7 Red": {
+      "tab": "Lights",
+      "group": "Band 7",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 7 Green": {
+      "tab": "Lights",
+      "group": "Band 7",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 7 Blue": {
+      "tab": "Lights",
+      "group": "Band 7",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 8 Red": {
+      "tab": "Lights",
+      "group": "Band 8",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 8 Green": {
+      "tab": "Lights",
+      "group": "Band 8",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Band 8 Blue": {
+      "tab": "Lights",
+      "group": "Band 8",
+      "compact": true,
+      "nudge": 0.005
+    },
+    "Master mix": {
+      "tab": "Finish",
+      "view": "dial",
+      "stops": [
+        {
+          "label": "Neutral",
+          "value": 0
+        },
+        {
+          "label": "Full",
+          "value": 1
+        }
+      ]
+    }
+  }
+}

@@ -23,6 +23,28 @@ Try `create MicCheck --id studio.example.mics --for filmcraft` for a two-microph
 
 `create` checks both destinations, writes source first and never replaces different files. If interrupted, run the same command to finish a missing file. After an edit use `pack <source.json> --revision --for <editor>` and pass the printed path to `verify`. Verification rebuilds from the actual JSON, compares every package byte, imports in the Off state and checks the named adapter. A match says nothing about publisher identity, target eligibility or render quality.
 
+## Make a panel that follows the package
+
+Run `craft-ext create Chromapath --id studio.example.path --for effectcraft`, then open the resulting JSON in Studio. Choose **Package controls → Control layout**. Name tabs and groups, choose a display and try changing the defaults. Preview in a separate window to try a narrower panel. **Save layout** records one Studio edit. Export again to change the editor package.
+
+A recipe contains the values and a small optional layout map keyed by the exact scalar labels. This example assumes two sliders named Tint X and Tint Y with range 0 to 1, and an Exposure slider.
+
+```json
+{
+  "Tint X": {"tab":"Color", "group":"Balance", "view":"pad"},
+  "Tint Y": {"tab":"Color", "group":"Balance"},
+  "Exposure": {"tab":"Light", "view":"dial", "nudge":0.1}
+}
+```
+
+Put that object under `layout` at API `[1,36]`. The host draws it using its own egui context. Navigation, window lifetime, enabling and applying belong to the host. A package cannot open an OS window or execute an event handler. A control changes a typed value that the calculation must use. A button changes a toggle and segments choose a named option. Neither runs commands.
+
+* Use `auto` for the native input alone. `dial` and `meter` show a continuous value. The meter shows the setting, not live audio. A `pad` starts at the X slider of a named X/Y pair. A `curve` starts at four consecutive unit sliders in X1, Y1, X2, Y2 order. The program chooses how to use those coordinates. The canvas keeps numeric input available. Use arrows to nudge and Space to change curve handles.
+* Give neighboring controls the same group to collapse them together. Mark two neighbors `compact` for side-by-side editing where space permits. Find searches tabs, groups, headings, labels and hints. Reset visible uses the listed scalar defaults. Colors stay in the host picker.
+* [Chromapath](../examples/recipes/Chromapath.json) shows all six displays. [ColorDeck](../examples/recipes/ColorDeck.json) uses 97 blocks and 25 parameters for eight tone bands. Visual host adapters v16 accept at most 32 controls including eight colors, 128 blocks in field v13, and the same 128 × 1024² work limit per picture. A larger field can require a smaller selection. FilmCraft Dialogue has its own form and retains its earlier limits. Verify the intended destination before sharing.
+
+For offline authoring, start with [custom math](numeric-bake.md), [3D paths](spatial.md) or [palette import](portable.md). None grants access to editor documents.
+
 ## Build a spatial effect, a panel or a motion rig
 
 This walkthrough covers recipe API 1.34. EffectLayerV14, FilmClipV14 and PhotoSelectionV14 accept inline panels and matrix filters. FilmDialogueV9 supports conditional panels, native radio groups, units, named values and steps. Each host still checks the actual selection, media, requested operations and working space. A template destination means the adapter understands the recipe.
@@ -299,7 +321,7 @@ Use `auto` for brightness on Grade, Portrait and Mend, layer time on Beacon or i
 
 For RGB targets the gradient replaces the program. Keep a copy and use **Run after** to chain two RGB programs. For Beacon and Formation choose an existing path. The gradient replaces just the tint branch and keeps shape, motion and controls used by those branches. Tint multiplies the native colors. Use white in the native color settings for the strip colors. The standalone gradient file carries no path, target selection, grant or media.
 
-Use [Sunrise.gradient.json](../examples/gradients/Sunrise.gradient.json) as a file template. The schema is `craft.gradient.1`. Use two to six stops in ascending order from 0 to 1, spaced at least 0.001 apart. RGB channels run from 0 to 1. A missing label fixes the color in the program. Keep the file within 4 KiB, the complete field within 64 blocks and the whole program within 16 total controls. The gradient editor exposes up to four stop colors. Smooth uses fewer blocks than linear or nearest. Nearest changes color at the midpoint between stops. Grade still passes through the native interpolated 17³ table, which can soften sharp changes.
+Use [Sunrise.gradient.json](../examples/gradients/Sunrise.gradient.json) as a file template. The schema is `craft.gradient.1`. Use two to six stops in ascending order from 0 to 1, spaced at least 0.001 apart. RGB channels run from 0 to 1. A missing label fixes the color in the program. Keep the file within 4 KiB, the complete field within 128 blocks and the whole program within 32 total controls. The gradient editor exposes up to four stop colors. Smooth uses fewer blocks than linear or nearest. Nearest changes color at the midpoint between stops. Grade still passes through the native interpolated 17³ table, which can soften sharp changes.
 
 In Rust use `Gradient::read(bytes)?` or `Gradient::new(Interpolation::Smooth, stops)?`. Call `gradient.apply(&draft, GradientInput::Automatic)?` and pack the new draft. Use `draft.gradient()?` to recover a strip and its input, or `Gradient::extract(bytes)?` for an editable source or a canonical package. `gradient.source()?` returns standalone file bytes.
 
@@ -325,7 +347,7 @@ craft-ext pack studio.example.estuary.json
 
 Grade, Mend and Portrait share RGB. Beacon, Formation and Drift share normalized sampling along a path. For the latter three, check the meaning of the output axes in the [adapter table](#inputs-and-results) before reusing the program. Pulse and Dialogue each accept programs only from the same operation. Only RGB supports **Run after**.
 
-In the SDK use `base.combine(&donor, Combine::Blend)?` or `base.combine_bytes(data, Combine::Then)?`. Choose `Combine::Replace` to replace the field. The CLI starts the new ID at version 1.0.0. The SDK and Studio keep the base identity until you edit it. Choose an ID you own. Duplicate names and control labels gain numbered suffixes. A numbered field with per-channel sliders needs manual JSON editing. The same limits of 64 blocks, 16 controls including at most 8 color pickers, and 64 KiB still apply. The extra normalization and blend blocks count toward those limits.
+In the SDK use `base.combine(&donor, Combine::Blend)?` or `base.combine_bytes(data, Combine::Then)?`. Choose `Combine::Replace` to replace the field. The CLI starts the new ID at version 1.0.0. The SDK and Studio keep the base identity until you edit it. Choose an ID you own. Duplicate names and control labels gain numbered suffixes. A numbered field with per-channel sliders needs manual JSON editing. The same limits of 128 blocks, 32 controls including at most 8 color pickers, and 64 KiB still apply. The extra normalization and blend blocks count toward those limits.
 
 ### Reuse a calculation with named inputs
 
@@ -353,7 +375,7 @@ craft-ext insert Impression.json --after flat --fragment @Terrace --id studio.ex
 craft-ext pack studio.example.screenprint.json --for photocraft
 ```
 
-The source schema is `craft.fragment.1`. A file contains `name`, `inputs` and a named `program` alongside `schema`. Choose 1–8 distinct named vector inputs. Every input and every calculation must feed the final line. Inputs and calculations together must fit within 64 blocks and 16 KiB. Use math, constants, sliders and color controls. Pass any source, raster read, microphone measurement, frame signal or layer time through an input. Fragments cannot open files, call other fragments or request access to editor data.
+The source schema is `craft.fragment.1`. A file contains `name`, `inputs` and a named `program` alongside `schema`. Choose 1–8 distinct named vector inputs. Every input and every calculation must feed the final line. Inputs and calculations together must fit within 128 blocks and 16 KiB. Use math, constants, sliders and color controls. Pass any source, raster read, microphone measurement, frame signal or layer time through an input. Fragments cannot open files, call other fragments or request access to editor data.
 
 ```rust
 use craft_plugin::author::{Draft, Fragment};
@@ -368,7 +390,7 @@ fn shape(draft: &Draft) -> Result<Draft, String> {
 
 Use `Fragment::extract(&draft, "Shelter", "protected", &["rgb", "graded"])` to export a branch. Use `source()` and `Fragment::read` for round trips. Block names become the new input names. During insertion connect every port exactly once to the selected block or an earlier one. At least one connection must use the selection. The inserted calculation receives those vectors as they are, including negative or out-of-range intermediate values. Only the final field result is clamped.
 
-The author tools expand the calculation in place and rename conflicting variables or control labels. Existing variations inherit defaults for new controls. Insertion must fit the destination's 64 blocks, 16 controls and eight colors. An editor receives a single self-contained recipe through the existing review and permission checks. The fragment file stays out of the package.
+The author tools expand the calculation in place and rename conflicting variables or control labels. Existing variations inherit defaults for new controls. Insertion must fit the destination's 128 blocks, 32 controls and eight colors. An editor receives a single self-contained recipe through the existing review and permission checks. The fragment file stays out of the package.
 
 ### Repeat a calculation
 
@@ -878,7 +900,7 @@ Use Pulse at API 1.15 with a version 4 field. The final assignment is `result = 
 
 [Daybreak](../examples/recipes/Daybreak.json) uses the third component of Source, clip time, to warm a scene and restore its saturation. The transition spans the entire selected clip, even across detected cuts. [Footlights](../examples/recipes/Footlights.json) instead reads the first component, measured brightness. It protects bright areas and gives dark frames more shadow detail. Rapid changes can move these tracks abruptly. Inspect them in FilmCraft before applying.
 
-Select **Add appearance** on an existing Pulse program for neutral balance and tone, or use **Copy appearance** to transfer the six channels from another Pulse program. The destination retains its exposure weights and gate. Keep the total within 16 controls. The kit reads the same brightness and time inputs as exposure-only Pulse and keeps no extra pictures.
+Select **Add appearance** on an existing Pulse program for neutral balance and tone, or use **Copy appearance** to transfer the six channels from another Pulse program. The destination retains its exposure weights and gate. Keep the total within 32 controls at API 1.36. The kit reads the same brightness and time inputs as exposure-only Pulse and keeps no extra pictures.
 
 ### React to a shot
 
@@ -944,12 +966,12 @@ Numbered declarations require field v6 and at least one offset instruction. Each
 | Dialogue | RMS of starting and alternate microphones, then elapsed fraction | Two energy multipliers and a gate. Gate below 0.5 resets confirmation. Hold, silence floor and margin remain in force. Optional [music envelope](#shape-a-music-envelope) |
 | Portrait | Normalized straight RGB8 in document encoding after tone and detail adjustment | Straight RGB, blended once under selection and brush coverage. Transparent pixels retain their RGB |
 
-The [field evaluator](../crates/craft-field/src/lib.rs) accepts 1–64 nodes, with at
+The [field evaluator](../crates/craft-field/src/lib.rs) accepts 1–128 nodes at API 1.36, with at
 most 128 × 1024² work units per picture. Add the costs above and one per other
 block, including constants and unused nodes, then multiply by the pixel count.
 Studio and `craft-ext inspect` show the cost per sample. Portrait uses the entire
 selection rectangle, even when a brush covers only part of it. Grade always uses
-17³ samples. It reuses up to 48 KiB of register
+17³ samples. It reuses up to 96 KiB of register
 storage. It has no loops in the author language, imports, arbitrary pixel reads or mutable
 state. Optimizations and latency still need measurement.
 

@@ -1,0 +1,23 @@
+{
+  "schema": "craft.spatial.1",
+  "formation": {
+    "shape": "Sphere", "count": 16, "size": 0.043,
+    "spread": 0.84, "depth": 0.52, "twist": 0.0,
+    "start": [0.96, 0.22, 0.12], "end": [1.0, 0.84, 0.23],
+    "metallic": 0.65, "roughness": 0.31
+  },
+  "closed": false,
+  "points": [
+    [0.20, 0.10, 0.50],
+    [0.28, 0.30, 0.28],
+    [0.51, 0.40, 0.42],
+    [0.73, 0.36, 0.78],
+    [0.87, 0.23, 0.60]
+  ],
+  "simulation": {
+    "version": 1, "seconds": 1.6,
+    "gravity": [0.0, 1.1, 0.0], "velocity": [-0.12, 0.0, -0.24],
+    "bounce": 0.42, "drag": 0.15, "floor": 0.40,
+    "tether": 0.88, "pin_first": true
+  }
+}

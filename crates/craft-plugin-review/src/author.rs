@@ -9,8 +9,10 @@ pub mod fragment;
 pub mod gradient;
 pub mod learn;
 mod panel;
+pub mod portable;
 pub mod program;
 pub mod sampled;
+pub mod spatial;
 pub mod templates;
 pub mod transition;
 mod variations;
@@ -271,7 +273,13 @@ impl Recipe {
             names.push(name);
             nodes.push(node);
         }
-        let version = if nodes.len() > 32 { 12 } else { nodes.iter().map(|node| node.version()).max().unwrap_or(1) };
+        let version = if nodes.len() > 64 {
+            13
+        } else if nodes.len() > 32 {
+            12
+        } else {
+            nodes.iter().map(|node| node.version()).max().unwrap_or(1)
+        };
         self.field = Some(Field { version, nodes });
         self.validate()?;
         Ok(self)

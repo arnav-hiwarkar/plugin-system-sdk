@@ -22,7 +22,7 @@ pub mod optics;
 
 use serde::{Deserialize, Serialize};
 
-pub const MAX_NODES: usize = 64;
+pub const MAX_NODES: usize = 128;
 pub const MAX_WORK: usize = 128 * 1024 * 1024;
 const LANES: usize = 64;
 const LIMIT: f32 = 65536.0;
@@ -208,7 +208,7 @@ pub struct FieldInfo {
     pub reads_source: bool,
     pub reads_mean: bool,
     pub reads_time: bool,
-    live: u64,
+    live: u128,
 }
 
 /// Two extra normalized vectors per sample. Each adapter defines the three shape channels.
@@ -267,14 +267,17 @@ impl Field {
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
-        if !matches!(self.version, 1..=12) {
-            return Err("This host supports field versions 1 through 12.");
+        if !matches!(self.version, 1..=13) {
+            return Err("This host supports field versions 1 through 13.");
         }
         if !(1..=MAX_NODES).contains(&self.nodes.len()) {
-            return Err("A field needs 1 to 64 nodes.");
+            return Err("A field needs 1 to 128 nodes.");
         }
         if self.uses_second_reference() && !self.uses_reference() {
             return Err("Use the first reference before requesting a second one.");
+        }
+        if self.version < 13 && self.nodes.len() > 64 {
+            return Err("More than 64 blocks require field v13.");
         }
         if self.version < 12 && self.nodes.len() > 32 {
             return Err("More than 32 blocks require field v12.");
@@ -342,21 +345,21 @@ impl Field {
     pub fn info(&self) -> Result<FieldInfo, &'static str> {
         self.validate()?;
         let work_per_sample = self.nodes.iter().map(|node| node.cost()).sum::<usize>();
-        let mut live = 1u64 << (self.nodes.len() - 1);
+        let mut live = 1u128 << (self.nodes.len() - 1);
         let mut reads_source = false;
         let mut reads_mean = false;
         for (i, &node) in self.nodes.iter().enumerate().rev() {
-            if live & (1u64 << i) == 0 {
+            if live & (1u128 << i) == 0 {
                 continue;
             }
             reads_source |= node == Node::Source;
             reads_mean |= matches!(node, Node::Mean | Node::Detail);
             if matches!(node, Node::Outputs(..)) {
-                live &= !(1u64 << i);
+                live &= !(1u128 << i);
             }
             let (inputs, n) = node.inputs();
             for &slot in &inputs[..n] {
-                live |= 1u64 << slot;
+                live |= 1u128 << slot;
             }
         }
         Ok(FieldInfo {
@@ -390,7 +393,7 @@ impl Field {
         Ok(budget)
     }
 
-    /// Scratch is at most 48 KiB, reused across spans.
+    /// Scratch is at most 96 KiB, reused across spans.
     pub fn prepare(&self, width: usize, height: usize) -> Result<Kernel<'_>, &'static str> {
         if self.has_outputs() {
             return Err("Choose an adapter that accepts path, tint and shape.");
@@ -457,16 +460,16 @@ impl Field {
             return Err("Use a non-spatial series.");
         }
         let nodes = &self.nodes[..=usize::from(root)];
-        info.live = 1u64 << root;
+        info.live = 1u128 << root;
         info.reads_source = false;
         for (i, &node) in nodes.iter().enumerate().rev() {
-            if info.live & (1u64 << i) == 0 {
+            if info.live & (1u128 << i) == 0 {
                 continue;
             }
             info.reads_source |= node == Node::Source;
             let (args, n) = node.inputs();
             for &a in &args[..n] {
-                info.live |= 1u64 << a;
+                info.live |= 1u128 << a;
             }
         }
         self.prepared(width, 1, info, nodes)
@@ -514,7 +517,7 @@ pub struct Kernel<'a> {
     second_reference: bool,
     needs_mean: bool,
     needs_source: bool,
-    active: u64,
+    active: u128,
     layout: layout::Layout,
     nodes: &'a [Node],
     width: usize,
@@ -771,7 +774,7 @@ impl Kernel<'_> {
                     Diffuse(a, b) => map(out, |i| [geometry::diffuse(read(a, i), read(b, i)); 3]),
                     Reflect(a, b) => map(out, |i| geometry::reflect(read(a, i), read(b, i))),
                     Spin(a, b, c) => {
-                        if layout.per_lane & ((1u64 << b) | (1u64 << c)) == 0 {
+                        if layout.per_lane & ((1u128 << b) | (1u128 << c)) == 0 {
                             let rotation = geometry::Rotation::new(read(b, 0), read(c, 0)[0]);
                             map(out, |i| rotation.apply(read(a, i)));
                         } else {
@@ -861,5 +864,23 @@ mod sparse {
         assert_eq!(kernel.layout.count, 3);
         kernel.row(0, &mut row).unwrap();
         assert_eq!(row, [[0.5; 3], [0.125; 3]]);
+    }
+
+    #[test]
+    fn wide_fields_keep_high_dependencies_and_charge_all_samples() {
+        let mut field = Field { version: 13, nodes: vec![Node::Source] };
+        field.nodes.extend((0..127).map(Node::Abs));
+        let info = field.info().unwrap();
+        assert_eq!(info.nodes, 128);
+        assert_eq!(info.live, u128::MAX);
+        assert!(field.admit(2048, 2048).is_err());
+        let mut pixels = [[0.25, 0.5, 0.75]];
+        field.prepare(1, 1).unwrap().row(0, &mut pixels).unwrap();
+        assert_eq!(pixels, [[0.25, 0.5, 0.75]]);
+        field.version = 12;
+        assert!(field.info().is_err());
+        field.version = 13;
+        field.nodes.push(Node::Abs(127));
+        assert!(field.info().is_err());
     }
 }
