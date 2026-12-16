@@ -41,8 +41,10 @@ pub struct Studio {
 impl Studio {
     pub fn new(_cc: &eframe::CreationContext<'_>) -> Result<Self, String> {
         let mut args = std::env::args_os().skip(1);
-        let (draft, saved) = if args.next().as_deref() == Some(std::ffi::OsStr::new("--open")) {
-            let path = args.next().ok_or("Supply one local JSON, .craftplugin or .cube path after --open.")?;
+        let mode = args.next();
+        let panel = mode.as_deref() == Some(std::ffi::OsStr::new("--panel"));
+        let (draft, saved) = if panel || mode.as_deref() == Some(std::ffi::OsStr::new("--open")) {
+            let path = args.next().ok_or("Supply one local JSON, .craftplugin or .cube path after --open or --panel.")?;
             if args.next().is_some() {
                 return Err("Open one file at a time.".into());
             }
@@ -52,6 +54,7 @@ impl Studio {
         };
         let selected = draft.settings.operation();
         let artifact = Artifact::prepare(&draft)?;
+        let presentation = if panel { Some(crate::presentation::Editor::for_preview(&draft, &artifact)?) } else { None };
         Ok(Self {
             saved_source: saved.then(|| artifact.source.clone()),
             artifact: Ok(artifact),
@@ -59,7 +62,7 @@ impl Studio {
             selected,
             controls: true,
             variation_name: String::new(),
-            presentation: Default::default(),
+            presentation,
             editor: None,
             blocks: None,
             redo: Vec::new(),
@@ -778,7 +781,20 @@ impl Studio {
             }
             ui.small(format!("SHA-256  {}", artifact.status.digest));
         }
-        if self.editing() && self.draft.optics.is_some() {
+        if self.presentation.is_some() {
+            ui.separator();
+            ui.strong("Package destinations");
+            for d in &artifact.destinations {
+                match &d.compatible {
+                    Ok(()) => {
+                        ui.label(format!("{} · {}", d.editor, d.menu.replace(" → ", " / ")));
+                    }
+                    Err(reason) => {
+                        ui.colored_label(ui.visuals().warn_fg_color, format!("{} · {reason}", d.editor));
+                    }
+                }
+            }
+        } else if self.editing() && self.draft.optics.is_some() {
             ui.label(crate::passes::GUIDE);
         } else if self.editing() {
             ui.separator();

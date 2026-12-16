@@ -8,6 +8,8 @@ pub struct Editor {
     controls: Vec<Control>,
     selected: usize,
     detached: bool,
+    designing: bool,
+    reset_values: Vec<f32>,
 }
 
 pub enum Action {
@@ -18,6 +20,10 @@ pub enum Action {
 }
 
 pub fn defaults(ui: &mut Ui, draft: &Draft, controls: &[Control]) -> Result<Option<Draft>, String> {
+    edit_defaults(ui, draft, controls, None)
+}
+
+fn edit_defaults(ui: &mut Ui, draft: &Draft, controls: &[Control], reset: Option<&[f32]>) -> Result<Option<Draft>, String> {
     let mut values: Vec<_> = controls.iter().map(|c| c.default).collect();
     let mut changed = false;
     if matches!(draft.settings, Settings::Dialogue { .. }) {
@@ -27,7 +33,18 @@ pub fn defaults(ui: &mut Ui, draft: &Draft, controls: &[Control]) -> Result<Opti
             }
         }
     } else {
-        changed = craft_plugin_review::control_panel!(ui, draft.id.as_str(), controls, values.as_mut_slice());
+        // The preview edits defaults themselves. Keep Reset bound to the values at entry.
+        let mut baseline;
+        let bindings = if let Some(original) = reset {
+            baseline = controls.to_vec();
+            for (c, v) in baseline.iter_mut().zip(original) {
+                c.default = *v;
+            }
+            &baseline[..]
+        } else {
+            controls
+        };
+        changed = craft_plugin_review::control_panel!(ui, draft.id.as_str(), bindings, values.as_mut_slice());
     }
     if !changed {
         return Ok(None);
@@ -43,12 +60,36 @@ pub fn defaults(ui: &mut Ui, draft: &Draft, controls: &[Control]) -> Result<Opti
 
 impl Editor {
     pub fn new(draft: &Draft, artifact: &Artifact) -> Self {
-        Self { original: draft.clone(), source: artifact.source.clone(), controls: artifact.controls.clone(), selected: 0, detached: false }
+        Self {
+            original: draft.clone(),
+            source: artifact.source.clone(),
+            controls: artifact.controls.clone(),
+            selected: 0,
+            detached: false,
+            designing: true,
+            reset_values: artifact.controls.iter().map(|c| c.default).collect(),
+        }
+    }
+
+    pub fn for_preview(draft: &Draft, artifact: &Artifact) -> Result<Self, String> {
+        if artifact.controls.is_empty() {
+            return Err("This package has no scalar controls. Use --open to edit its operation or add controls.".into());
+        }
+        let mut editor = Self::new(draft, artifact);
+        editor.designing = matches!(draft.settings, Settings::Dialogue { .. });
+        Ok(editor)
     }
 
     pub fn edit(&mut self, ui: &mut Ui, draft: &Draft) -> Result<Action, String> {
         let visual = !matches!(draft.settings, Settings::Dialogue { .. });
-        ui.heading("Control layout");
+        if visual {
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(&mut self.designing, false, "Try panel");
+                ui.selectable_value(&mut self.designing, true, "Design controls");
+            });
+        } else {
+            ui.heading("Control layout");
+        }
         let mut save = false;
         let mut cancel = false;
         ui.horizontal_wrapped(|ui| {
@@ -72,19 +113,21 @@ impl Editor {
             }
             return Ok(Action::Save(next));
         }
-        if visual {
-            ui.weak("API 1.36 · V16 visual editors. Save layout keeps all styles and preview defaults in one undo step.");
-        } else {
-            ui.weak("Dialogue uses its native form. Edit headings, guidance and visibility here.");
-        }
-        ui.horizontal_wrapped(|ui| {
-            for (i, c) in self.controls.iter().enumerate() {
-                ui.selectable_value(&mut self.selected, i, c.label.as_str());
+        if self.designing {
+            if visual {
+                ui.weak("API 1.36 · V16 visual editors. Save layout keeps all styles and preview defaults in one undo step.");
+            } else {
+                ui.weak("Dialogue uses its native form. Edit headings, guidance and visibility here.");
             }
-        });
-        ui.group(|ui| {
-            ui.push_id(self.selected, |ui| fields(ui, &mut self.controls, self.selected, visual));
-        });
+            ui.horizontal_wrapped(|ui| {
+                for (i, c) in self.controls.iter().enumerate() {
+                    ui.selectable_value(&mut self.selected, i, c.label.as_str());
+                }
+            });
+            ui.group(|ui| {
+                ui.push_id(self.selected, |ui| fields(ui, &mut self.controls, self.selected, visual));
+            });
+        }
         if !visual {
             return Ok(Action::Stay);
         }
@@ -128,7 +171,7 @@ impl Editor {
         ui.separator();
         ui.strong("Panel preview");
         ui.weak("Adjust the package defaults here. Cancel restores the original layout and values.");
-        defaults(ui, draft, &self.controls)
+        edit_defaults(ui, draft, &self.controls, Some(&self.reset_values))
     }
 }
 
@@ -313,6 +356,44 @@ mod tests {
             });
             output.textures_delta.clear();
             assert_eq!(values, before);
+        }
+    }
+
+    #[test]
+    fn dragging_a_pad_changes_only_its_xy_pair_and_disabled_previews_ignore_input() {
+        use craft_plugin_review::{Adapter, Review};
+        use egui::{Event, PointerButton, RawInput, pos2};
+        let mut review = Review::default();
+        review.import(include_bytes!("../../examples/recipes/Chromapath.craftplugin")).unwrap();
+        let offer = review.offer_for(Adapter::EffectLayerV16).unwrap();
+        let index = offer.controls.iter().position(|c| c.label == "Tint X").unwrap();
+        let other = index + 1;
+        assert_eq!(offer.controls[other].label, "Tint Y");
+        let before = offer.defaults();
+        for disabled in [true, false] {
+            let mut values = before.clone();
+            let ctx = egui::Context::default();
+            let click = |pressed, pos| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+            let start = pos2(75., 60.);
+            let stop = pos2(170., 120.);
+            let mut changed = false;
+            for events in [vec![], vec![Event::PointerMoved(start), click(true, start)], vec![Event::PointerMoved(stop)], vec![click(false, stop)]] {
+                let mut output = ctx.run_ui(RawInput { events, ..Default::default() }, |ui| {
+                    if disabled {
+                        ui.disable();
+                    }
+                    changed |= craft_plugin_review::control_canvas!(ui, ControlView::Pad, &offer.controls, &mut values, index, Some(other));
+                });
+                output.textures_delta.clear();
+            }
+            assert_eq!(changed, !disabled);
+            for i in 0..values.len() {
+                if !disabled && [index, other].contains(&i) {
+                    assert_ne!(values[i], before[i]);
+                } else {
+                    assert_eq!(values[i], before[i]);
+                }
+            }
         }
     }
 }

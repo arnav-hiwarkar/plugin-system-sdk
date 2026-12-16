@@ -15,6 +15,7 @@ mod presentation;
 mod preview;
 mod sample;
 mod sampled;
+mod snapshot;
 mod variations;
 mod wave;
 mod widgets;
@@ -27,5 +28,12 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default().with_inner_size([1100.0, 760.0]).with_min_inner_size([820.0, 550.0]),
         ..Default::default()
     };
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--snapshot")) {
+        if let Err(error) = snapshot::run(options) {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     eframe::run_native("Craft Plugin Studio", options, Box::new(|cc| Ok(Box::new(app::Studio::new(cc)?))))
 }

@@ -7,6 +7,12 @@ editor adapters.
 Build the package in this directory using its lockfile
 and open the resulting `craft-plugin-studio` executable.
 
+## Try a panel directly
+
+From the kit folder, open a recipe with `studio/target/debug/craft-plugin-studio --panel examples/recipes/Chromapath.json`. **Try panel** places the interactive panel beside the sample. **Design controls** switches to its layout without losing the values. **Separate preview window** detaches just the panel where the desktop supports it. **Reset visible** in this preview restores listed values to their state on entry. **Cancel** discards the whole edit. Use `--open` for packages with no scalar controls. Dialogue opens the form designer.
+
+For a PNG showing the first visible page with the generated sample and destinations, run `studio/target/debug/craft-plugin-studio --snapshot examples/recipes/Chromapath.json first-look.png` from the kit directory. This opens a temporary Studio viewport, waits for the sample and saves only its own window. Use a new filename. The desktop must support window creation. The image shows what fits in the viewport. Native application controls and media stay outside the capture.
+
 ## From source to editor
 
 Drop a single local file on the main workspace or launch `craft-plugin-studio --open path/to/look.json`. A JSON recipe keeps its ID. Opening a `.craftplugin` forks the recipe with a fresh example ID. A `.cube` starts a Grade. Set your own ID before exporting. Finish any block or source edits first. Unsaved changes require confirmation before switching drafts.

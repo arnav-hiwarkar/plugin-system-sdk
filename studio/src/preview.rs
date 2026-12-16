@@ -55,6 +55,14 @@ impl Preview {
         }
     }
 
+    pub fn ready(&self) -> Result<bool, String> {
+        match &self.sample {
+            None => Ok(false),
+            Some(Err(e)) => Err(e.clone()),
+            Some(Ok(_)) => Ok(true),
+        }
+    }
+
     pub fn show(&mut self, ui: &mut Ui, view: &mut View) {
         let _ = self.canvas(ui, view, &[]);
     }
