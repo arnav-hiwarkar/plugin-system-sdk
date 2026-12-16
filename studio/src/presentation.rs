@@ -28,7 +28,7 @@ pub fn defaults(ui: &mut Ui, draft: &Draft, controls: &[Control]) -> Result<Opti
     edit_defaults(ui, draft, controls, None)
 }
 
-fn edit_defaults(ui: &mut Ui, draft: &Draft, controls: &[Control], reset: Option<&[f32]>) -> Result<Option<Draft>, String> {
+pub(crate) fn edit_defaults(ui: &mut Ui, draft: &Draft, controls: &[Control], reset: Option<&[f32]>) -> Result<Option<Draft>, String> {
     let mut values: Vec<_> = controls.iter().map(|c| c.default).collect();
     let mut changed = false;
     if matches!(draft.settings, Settings::Dialogue { .. }) {
@@ -189,14 +189,7 @@ impl Editor {
                         }
                     }
                 });
-                if !ui.ctx().embed_viewports() {
-                    if ui.button(if self.detached { "Dock preview" } else { "Separate preview window" }).clicked() {
-                        self.detached = !self.detached;
-                    }
-                    if self.detached && ui.button("Show window").clicked() {
-                        ui.ctx().send_viewport_cmd_to(preview_id(), egui::ViewportCommand::Focus);
-                    }
-                }
+                window_buttons(ui, preview_id(), &mut self.detached);
             } else {
                 ui.strong("Dialogue form");
             }
@@ -279,7 +272,13 @@ impl Editor {
         }
     }
 
-    pub fn edit(&mut self, ui: &mut Ui, draft: &Draft) -> Result<Action, String> {
+    pub fn edit(
+        &mut self,
+        ui: &mut Ui,
+        draft: &Draft,
+        sample: &mut crate::preview::Preview,
+        view: &mut crate::sample::View,
+    ) -> Result<Action, String> {
         let visual = !matches!(draft.settings, Settings::Dialogue { .. });
         if self.proposal.is_some() {
             self.review(ui, draft);
@@ -304,43 +303,51 @@ impl Editor {
         if !visual {
             return Ok(Action::Stay);
         }
-        let reset = ui.button("Restore original defaults").on_hover_text("Keep your layout and reset the preview values").clicked();
+        let mut reset = ui.button("Restore original defaults").on_hover_text("Keep your layout and reset the preview values").clicked();
+        if self.proposal.is_none() {
+            ui.collapsing("Review changes and hidden controls", |ui| {
+                let mut listed = false;
+                for (i, (c, initial)) in self.controls.iter().zip(&self.reset_values).enumerate() {
+                    if c.default != *initial {
+                        listed = true;
+                        ui.label(format!("{}   {} → {}", c.label, initial, c.default));
+                    }
+                    if let Some(hint) = visibility_hint(&self.controls, i) {
+                        listed = true;
+                        ui.label(hint);
+                    }
+                }
+                if !listed {
+                    ui.label("All controls are available at their original values. Clear Find or switch tabs to see more.");
+                }
+            });
+        }
         if self.detached && !self.designing {
             ui.heading("Preview in separate window");
             ui.label("Use Show window to bring it forward or Dock preview to return it here.");
-            for (c, initial) in self.controls.iter().zip(&self.reset_values) {
-                if c.default != *initial {
-                    ui.label(format!("{}   {} → {}", c.label, initial, c.default));
-                }
-            }
         }
         let next = if self.detached {
-            ui.ctx().show_viewport_immediate(
-                preview_id(),
-                egui::ViewportBuilder::default()
-                    .with_title(format!("Panel preview · {}", draft.id))
-                    .with_inner_size([440.0, 540.0])
-                    .with_min_inner_size([300.0, 220.0]),
-                |ui, _| {
-                    egui::CentralPanel::default()
-                        .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing = egui::vec2(10., 8.);
-                            ui.heading(&draft.id);
-                            if ui.input(|i| i.viewport().close_requested()) || ui.button("Dock preview").clicked() {
-                                self.detached = false;
-                                ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
-                                return Ok(None);
-                            }
-                            if ui.button("Design in Studio").clicked() {
-                                self.designing = true;
-                                ui.ctx().send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
-                                ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
-                            }
-                            egui::ScrollArea::vertical().show(ui, |ui| self.preview(ui, draft)).inner
-                        })
-                        .inner
-                },
-            )?
+            let mut result = Ok(None);
+            let mut detached = true;
+            window(ui, preview_id(), &format!("Panel preview · {}", draft.id), &mut detached, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Design in Studio").clicked() {
+                        self.designing = true;
+                        focus_studio(ui);
+                    }
+                    reset |= ui.button("Restore original defaults").clicked();
+                });
+                if self.proposal.is_some() {
+                    ui.label("Finish reviewing the layout in Studio to resume the trial.");
+                } else {
+                    result = self.preview(ui, draft);
+                }
+                ui.separator();
+                ui.strong("Current sample");
+                sample.show(ui, view);
+            });
+            self.detached = detached;
+            result?
         } else if self.proposal.is_some() {
             None
         } else {
@@ -366,8 +373,70 @@ impl Editor {
     }
 }
 
+fn focus_studio(ui: &Ui) {
+    ui.ctx().send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
+    ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+}
+
+pub(crate) fn window_buttons(ui: &mut Ui, id: egui::ViewportId, detached: &mut bool) {
+    if ui.ctx().embed_viewports() {
+        *detached = false;
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(if *detached { "Dock preview" } else { "Separate preview window" }).clicked() {
+            *detached = !*detached;
+        }
+        if *detached && ui.button("Show window").clicked() {
+            ui.ctx().send_viewport_cmd_to(id, egui::ViewportCommand::Minimized(false));
+            ui.ctx().send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
+        }
+    });
+}
+
+pub(crate) fn window(ui: &Ui, id: egui::ViewportId, title: &str, detached: &mut bool, mut contents: impl FnMut(&mut Ui)) {
+    ui.ctx().show_viewport_immediate(
+        id,
+        egui::ViewportBuilder::default().with_title(title).with_inner_size([460., 680.]).with_min_inner_size([300., 220.]),
+        |ui, _| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(10., 8.);
+                if ui.input(|i| i.viewport().close_requested()) || ui.button("Dock preview").clicked() {
+                    *detached = false;
+                    focus_studio(ui);
+                    return;
+                }
+                egui::ScrollArea::vertical().show(ui, |ui| contents(ui));
+            });
+        },
+    );
+}
+
 fn preview_id() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("studio-panel-preview")
+}
+
+fn visibility_hint(controls: &[Control], index: usize) -> Option<String> {
+    let hidden = controls.get(index)?;
+    let mut cursor = index;
+    let mut hint = None;
+    while let Some(rule) = &controls.get(cursor)?.style.when {
+        let Some(driver) = controls[..cursor].iter().position(|c| c.label == rule.control) else {
+            return Some(format!("{} is hidden. Choose an earlier control under Show this control.", hidden.label));
+        };
+        let c = &controls[driver];
+        if c.default != f32::from(rule.equals) {
+            let choice = match &c.kind {
+                ControlKind::Toggle => Some(if rule.equals == 0 { "Off" } else { "On" }),
+                ControlKind::Choice(labels) => labels.get(usize::from(rule.equals)).map(String::as_str),
+                _ => None,
+            };
+            let value = choice.map_or_else(|| rule.equals.to_string(), str::to_owned);
+            hint = Some(format!("{} is hidden. Set {} to {value} first.", hidden.label, c.label));
+        }
+        cursor = driver;
+    }
+    hint
 }
 
 fn fields(ui: &mut Ui, controls: &mut [Control], index: usize, visual: bool) {
@@ -376,8 +445,8 @@ fn fields(ui: &mut Ui, controls: &mut [Control], index: usize, visual: bool) {
     ui.horizontal_wrapped(|ui| {
         ui.heading(c.label.as_str());
         ui.label(format!("{} – {}   ·   Default {}", c.min, c.max, c.default));
-        if !Control::visible(controls, index, &[]) {
-            ui.label("Hidden by the current defaults");
+        if let Some(hint) = visibility_hint(controls, index) {
+            ui.label(hint);
         }
         if ui.button("Clear fields").clicked() {
             style = ControlStyle::default();
@@ -541,6 +610,41 @@ fn panel_tools(ui: &mut Ui, c: &Control, style: &mut ControlStyle) {
 mod tests {
     use super::*;
     use craft_plugin_review::{Adapter, Review};
+    #[test]
+    fn hidden_controls_explain_the_first_reachable_switch() {
+        let draft = Draft::read(include_bytes!("../../examples/recipes/Chromapath.json")).unwrap();
+        let mut controls = Artifact::prepare(&draft).unwrap().controls;
+        for i in 0..2 {
+            controls[i].kind = ControlKind::Toggle;
+            controls[i].default = 0.;
+            let driver = controls[i].label.clone();
+            controls[i + 1].style.when = Some(craft_plugin_review::Condition { control: driver, equals: 1 });
+        }
+        controls[0].style.when = None;
+        assert!(visibility_hint(&controls, 2).unwrap().contains(&controls[0].label));
+        controls[0].default = 1.;
+        assert!(visibility_hint(&controls, 2).unwrap().contains(&controls[1].label));
+        controls[1].default = 1.;
+        assert!(Control::visible(&controls, 2, &[]));
+        assert!(visibility_hint(&controls, 2).is_none());
+    }
+
+    #[test]
+    fn embedded_windows_redock_without_losing_the_panel_session() {
+        let draft = Draft::read(include_bytes!("../../examples/recipes/Chromapath.json")).unwrap();
+        let mut panel = Editor::resume(&draft, &Artifact::prepare(&draft).unwrap(), (false, true, 1)).unwrap();
+        panel.controls[0].style.hint = "Try this".into();
+        let before = panel.controls.clone();
+        let ctx = egui::Context::default();
+        ctx.set_embed_viewports(true);
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            assert!(matches!(panel.toolbar(ui, &draft), Ok(Action::Stay)));
+        });
+        output.textures_delta.clear();
+        assert_eq!(panel.position(), (false, false, 1));
+        assert_eq!(panel.controls, before);
+    }
+
     #[test]
     fn shortcuts_preserve_draft_selection_and_trial_values() {
         let draft = Draft::read(include_bytes!("../../examples/recipes/Chromapath.json")).unwrap();

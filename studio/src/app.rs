@@ -1,3 +1,4 @@
+mod live;
 mod workspace;
 use crate::{
     document::{self, Artifact, Editor, TextKind},
@@ -24,6 +25,8 @@ pub struct Studio {
     variation_name: String,
     presentation: Option<crate::presentation::Editor>,
     editor: Option<Editor>,
+    live: live::Session,
+    last_formula: Option<Editor>,
     blocks: Option<crate::blocks::Workspace>,
     saved_source: Option<Vec<u8>>,
     history: VecDeque<Vec<u8>>,
@@ -79,6 +82,8 @@ impl Studio {
             variation_name: String::new(),
             presentation,
             editor: None,
+            live: Default::default(),
+            last_formula: None,
             blocks: None,
             redo: Vec::new(),
             gesture: None,
@@ -102,6 +107,7 @@ impl Studio {
 
     fn should_confirm_discard(&self) -> bool {
         !self.saved()
+            || self.last_formula.as_ref().is_some_and(|e| e.formula_dirty)
             || self.editor.is_some()
             || self.blocks.is_some()
             || self.presentation.as_ref().is_some_and(|panel| panel.changed_styles() != 0 || panel.reviewing())
@@ -188,6 +194,8 @@ impl Studio {
                 self.selected = draft.settings.operation();
                 self.draft = draft;
                 self.editor = None;
+                self.live = Default::default();
+                self.last_formula = None;
                 self.blocks = None;
                 self.variation_name.clear();
                 self.presentation = Default::default();
@@ -295,13 +303,16 @@ impl Studio {
             if !self.saved() {
                 ui.label("Unsaved source");
             }
+            if self.last_formula.as_ref().is_some_and(|e| e.formula_dirty) {
+                ui.label("Unsaved formula · Resume formula to save the text");
+            }
             if self.editor.is_some() || self.blocks.is_some() {
                 ui.label("Finish or cancel edits before exporting.");
                 return;
             }
             ui.menu_button("Workspace", |ui| {
                 ui.label("Save this draft, panel view and selection size.");
-                ui.weak("Local media and undo history stay in this session.");
+                ui.weak("Formula text, local media and undo history stay in this session.");
                 ui.weak("Only applied styles are saved. Reopening starts a new undo history.");
                 if ui.button("Save workspace…").clicked() {
                     ui.close();
@@ -341,6 +352,19 @@ impl Studio {
                         Err(e) => self.notice = Some(Err(e)),
                     }
                 }
+            }
+            if self.last_formula.is_some()
+                && ui.button("Resume formula").on_hover_text("Return to the last formula text. Block and panel edits stay in the draft.").clicked()
+            {
+                self.notice = None;
+                self.editor = self.last_formula.take();
+            }
+            if self.last_formula.is_none()
+                && self.editor.is_none()
+                && ui.button("New formula…").on_hover_text("Start a new .live formula or load one for editing").clicked()
+            {
+                self.notice = None;
+                self.begin_edit(TextKind::Formula);
             }
             if ui.button("Try Chromapath example").on_hover_text("Explore a curve, tint pad, switches and dials in an editable Grade panel").clicked()
             {
@@ -471,29 +495,29 @@ impl Studio {
 
     fn edit_source(&mut self, ui: &mut Ui) -> bool {
         let Some(editor) = &mut self.editor else { return false };
-        ui.heading(match editor.kind {
-            TextKind::Formula => "New formula",
-            TextKind::Program => "Named program",
-            TextKind::Source => "Recipe JSON",
-        });
-        let formula = matches!(editor.kind, TextKind::Formula);
-        if formula {
-            ui.label("Start from this example or open a .live file. Choose Use formula to replace the draft with editable blocks in one undo step.");
-            ui.weak("Save the formula separately to keep its comments and loops.");
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .add_enabled(!editor.formula_dirty, egui::Button::new("Open formula…"))
-                    .on_disabled_hover_text("Save or cancel your current formula before opening another.")
-                    .clicked()
-                {
-                    self.notice = None;
-                    editor.error = editor.open_formula().err();
+        if matches!(editor.kind, TextKind::Formula) {
+            match self.live.edit(ui, editor, self.artifact.is_ok()) {
+                live::Action::Stay => {}
+                live::Action::Back => {
+                    self.last_formula = self.editor.take();
+                    self.live = Default::default();
                 }
-                if ui.button("Save formula as…").clicked() {
-                    editor.error = editor.save_formula().err();
+                live::Action::Cancel => {
+                    self.editor = None;
+                    self.live = Default::default();
                 }
-            });
+                live::Action::Apply(draft) => {
+                    self.last_formula = self.editor.take();
+                    (self.media, self.view) = self.live.take_sample();
+                    self.live = Default::default();
+                    self.selected = draft.settings.operation();
+                    self.draft = *draft;
+                    return true;
+                }
+            }
+            return false;
         }
+        ui.heading(if matches!(editor.kind, TextKind::Program) { "Named program" } else { "Recipe JSON" });
         ui.weak("Preview stays on the last applied draft.");
         if matches!(editor.kind, TextKind::Source) && self.draft.lut.is_some() {
             ui.weak("The embedded table stays attached. Detach it before changing operations.");
@@ -504,7 +528,6 @@ impl Studio {
                 .changed()
             {
                 editor.error = None;
-                editor.formula_dirty = formula;
                 self.notice = None;
             }
         });
@@ -513,21 +536,7 @@ impl Studio {
         }
         let action = ui
             .horizontal(|ui| {
-                let apply = ui.button(if formula { "Use formula" } else { "Apply edits" }).clicked();
-                if formula && ui.button("Check").clicked() {
-                    editor.error = editor
-                        .read(&self.draft)
-                        .and_then(|d| Artifact::prepare(&d))
-                        .map(|art| {
-                            let hosts = art.destinations.iter().filter(|d| d.compatible.is_ok()).map(|d| d.editor).collect::<Vec<_>>();
-                            self.notice = Some(if hosts.is_empty() {
-                                Err("No compatible editor. Check the recipe requirements.".to_string())
-                            } else {
-                                Ok(format!("Valid formula · {}", hosts.join(", ")))
-                            });
-                        })
-                        .err();
-                }
+                let apply = ui.button("Apply edits").clicked();
                 let cancel = ui.button("Cancel edits").clicked();
                 (apply, cancel)
             })
@@ -580,7 +589,7 @@ impl Studio {
 
     fn properties(&mut self, ui: &mut Ui) -> bool {
         if let Some(editor) = &mut self.presentation {
-            let action = editor.edit(ui, &self.draft);
+            let action = editor.edit(ui, &self.draft, &mut self.preview, &mut self.view);
             self.panel_action(ui, action);
             return false;
         }
@@ -792,9 +801,6 @@ impl Studio {
             {
                 self.begin_edit(TextKind::Program);
             }
-            if ui.button("New formula…").on_hover_text("Start a new .live formula or load one for editing").clicked() {
-                self.begin_edit(TextKind::Formula);
-            }
             if ui.button("Edit JSON").clicked() {
                 self.begin_edit(TextKind::Source);
             }
@@ -811,6 +817,12 @@ impl Studio {
     }
 
     fn showcase(&mut self, ui: &mut Ui) {
+        if let Some(editor) = &self.editor
+            && matches!(editor.kind, TextKind::Formula)
+        {
+            self.live.show(ui, &editor.text);
+            return;
+        }
         let operation = self.draft.settings.operation();
         ui.heading(format!("Sample · {}", operation.host()));
         if self.media.show(ui, operation, self.artifact.as_ref().is_ok_and(|a| a.reference), self.artifact.as_ref().is_ok_and(|a| a.second_reference))
@@ -979,6 +991,12 @@ impl eframe::App for Studio {
             ui.spacing_mut().interact_size.y = 24.0;
             if self.pending.is_some() {
                 ui.heading("Discard unsaved source changes?");
+                if self.last_formula.as_ref().is_some_and(|e| e.formula_dirty) {
+                    ui.label("Resume formula and save the .live text to keep comments and loops.");
+                }
+                if self.editor.as_ref().is_some_and(|e| e.formula_dirty) {
+                    ui.label("Choose Keep editing and Save formula as… to keep your text.");
+                }
                 if ui.button("Keep editing").clicked() {
                     self.pending = None;
                 }
@@ -1043,9 +1061,9 @@ impl eframe::App for Studio {
             }
             ui.separator();
             ui.columns(2, |columns| {
-                egui::ScrollArea::vertical().id_salt(("controls", self.presentation.as_ref().map(|p| (p.position().0, p.reviewing())))).show(
-                    &mut columns[0],
-                    |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt(("controls", self.editor.is_some(), self.presentation.as_ref().map(|p| (p.position().0, p.reviewing()))))
+                    .show(&mut columns[0], |ui| {
                         if self.properties(ui) {
                             if let Ok(artifact) = &mut self.artifact {
                                 let source = std::mem::take(&mut artifact.source);
@@ -1053,9 +1071,8 @@ impl eframe::App for Studio {
                             }
                             self.refresh(ui.ctx());
                         }
-                    },
-                );
-                egui::ScrollArea::vertical().id_salt("preview").show(&mut columns[1], |ui| self.showcase(ui));
+                    });
+                egui::ScrollArea::vertical().id_salt(("preview", self.editor.is_some())).show(&mut columns[1], |ui| self.showcase(ui));
             });
         });
     }

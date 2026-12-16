@@ -9,7 +9,7 @@ and open the resulting `craft-plugin-studio` executable.
 
 ## Try a panel directly
 
-From the kit folder, open a recipe with `studio/target/debug/craft-plugin-studio --panel examples/recipes/Chromapath.json`. **Try panel** places the interactive panel beside the sample. **Design controls** switches to its layout without losing the values. **Separate preview window** detaches just the panel where the desktop supports it. **Reset visible** in this preview restores listed values to their state on entry. **Cancel** discards the whole edit. Use `--open` for packages with no scalar controls. Dialogue opens the form designer.
+From the kit folder, open a recipe with `studio/target/debug/craft-plugin-studio --panel examples/recipes/Chromapath.json`. **Try panel** places the interactive panel beside the sample. **Design controls** switches to its layout without losing the values. **Separate preview window** puts the panel and a copy of the sample in a resizable window on supported desktops. **Reset visible** in this preview restores listed values to their state on entry. **Cancel** discards the whole edit. Use `--open` for packages with no scalar controls. Dialogue opens the form designer.
 
 In a Formation preview, use **View zoom** to magnify the current image up to 4×. Drag or focus the image and press the arrow keys to pan. Double-click or choose **Fit** to see the full image. This reuses the existing preview texture, so it leaves the simulation, output resolution and exported layout unchanged.
 
@@ -240,7 +240,21 @@ Try **Portrait → Trio** and choose a target and two matching reference images.
 
 ## Workspaces, formulas and reuse
 
-Choose **New formula…** to start with a short editable example. **Open formula…** loads a .live file as text. **Check** compiles it locally and lists compatible editors without changing the current draft. **Save formula as…** keeps its comments and loops. **Use formula** replaces the current draft with expanded blocks in one undo step. Assign your own ID before saving the JSON and exporting the package. See the [formula language](../docs/live.md).
+### Try an effect without writing a formula
+
+1. Choose **New formula…** in the toolbar, then **Examples → Tint shadows**. Move Mix and pick an Ink color. Drag the divider across the picture to compare the two sides. **Reset trial** restores the values in the text.
+2. For a spatial effect, choose **Examples → Move a light**. Move the pad or choose Light above the image and drag the point. Switch to Compare to move the divider again. For **Arrange a coil**, scrub Motion sample and turn Orbit view. **Smooth flashes** shows exposure over time.
+3. Choose **Separate preview window** to keep the controls and sample together while you edit. **Show window** brings it forward. Closing the second window or choosing **Dock preview** returns the controls to Studio. When the desktop only supports one window the controls stay beside the text.
+4. Choose **Use trial values** to make your adjustments the initial values of editable blocks. This button appears when the trial differs from the text. **Use formula** takes the values written in the text. Either replaces the current recipe in one undo step. Assign your own ID, save the editable JSON and export the package. **Where can I use it?** lists editor menus, selection requirements and any incompatibilities.
+5. **Back to draft** keeps your text for **Resume formula** and drops trial adjustments. Resuming after applying also returns to the text. Applying again replaces subsequent block and panel changes. Use **Save formula as…** to keep comments and loops in a new .live file. A workspace, recipe or package does not store the original formula text.
+
+### When a sample looks wrong
+
+**Open formula…** reads a .live file as text. Save unsaved text first or use **Cancel edits** and confirm discarding it. A pause in typing runs the local check. **Check** runs a pending check immediately. An invalid edit clears the previous sample. Read the message below the text and check the quoted line when present. Keep the operation on the first line and a return expression last. See the [formula language](../docs/live.md).
+
+Text changes reset trial controls and the view. A local sample stays loaded across edits with the same operation and reference requirements. Try the generated sample to isolate a media problem. **Retry preview** retries rendering after an error. Applying brings the trial sample into the draft for comparison. Media stays out of exported files.
+
+In **Try panel**, expand **Review changes and hidden controls** to see changed defaults and which switch to adjust first. Clear Find and check the other tabs. **Restore original defaults** resets the whole trial and keeps your style edits. **Save layout** commits the trial to the draft. **Cancel** restores the entry values and layout.
 
 **Open or fork…** and file drop also accept .live files, which open directly as blocks. OBJ files place a native solid at each referenced vertex, up to 31. For edge and surface samples see [mesh import](../docs/mesh.md). GPL and JASC-PAL files create a Grade from up to four colors sampled in file order including both endpoints. For explicit indices use [portable import](../docs/portable.md).
 
