@@ -1,0 +1,53 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.local.tonewindow",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1.12,
+      "saturation": 0.8,
+      "strength": 1.0
+    }
+  },
+  "program": [
+    "color0 = color 0.035 0.055 0.11 Shadow ink",
+    "color1 = color 0.98 0.86 0.66 Paper",
+    "slider2 = slider 0.08 0 1 Black point",
+    "slider3 = slider 0.78 0 1 White point",
+    "slider4 = slider 0.75 0 1 Strength",
+    "source5 = source",
+    "value6 = value 0.2126",
+    "value7 = value 0.7152",
+    "value8 = value 0.0722",
+    "join9 = join value6 value7 value8",
+    "dot10 = dot source5 join9",
+    "sub11 = sub dot10 slider2",
+    "sub12 = sub slider3 slider2",
+    "div13 = div sub11 sub12",
+    "mix14 = mix color0 color1 div13",
+    "mix15 = mix source5 mix14 slider4"
+  ],
+  "layout": {
+    "Black point": {
+      "hint": "Move past White point to invert the print.",
+      "tab": "Print",
+      "view": "dial"
+    },
+    "Strength": {
+      "tab": "Print",
+      "view": "dial"
+    },
+    "White point": {
+      "tab": "Print",
+      "view": "dial"
+    }
+  }
+}

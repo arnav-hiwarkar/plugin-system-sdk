@@ -42,6 +42,7 @@ impl Draft {
             lines.pop().and_then(|(i, l)| l.strip_prefix("return ").map(|e| (i, e))).ok_or("Finish with return and the output expression.")?;
         let mut lower = Lower::default();
         let body = lower.functions.declarations(&lines)?;
+        lower.functions.add_helpers();
         lower.run(&lines[body..], 0)?;
         let out = lower.expr(output).map_err(|e| format!("Line {n}. {e}"))?;
         let blocks = Block::branch(&lower.nodes, usize::from(out))?;
@@ -57,9 +58,15 @@ impl Lower {
     fn emit(&mut self, mut b: Block) -> Result<u8> {
         // Identical pure inputs may share a register. Never merge separate artist controls.
         if !matches!(b.op, Op::Slider | Op::Color) {
-            if let Some(i) =
-                self.nodes.iter().position(|x| x.op == b.op && x.inputs == b.inputs && x.value.map(f32::to_bits) == b.value.map(f32::to_bits))
-            {
+            // Match a reversed pair without rewriting the first occurrence.
+            // Keep every rounding/clamping boundary and the original grouping.
+            let [left, right, unused] = b.inputs;
+            let symmetric = matches!(b.op, Op::Add | Op::Mul);
+            if let Some(i) = self.nodes.iter().position(|x| {
+                x.op == b.op
+                    && (x.inputs == b.inputs || (symmetric && x.inputs == [right, left, unused]))
+                    && x.value.map(f32::to_bits) == b.value.map(f32::to_bits)
+            }) {
                 return Ok(i as u8);
             }
         }
@@ -383,10 +390,58 @@ mod tests {
         assert!(compile(&format!("{chain}return f25(1)")).is_err());
     }
 
+    fn pixel(text: &str, input: [f32; 3]) -> [f32; 3] {
+        let field = compile(text).unwrap().recipe().unwrap().field.unwrap();
+        let mut pixels = [input];
+        field.prepare(1, 1).unwrap().row(0, &mut pixels).unwrap();
+        pixels[0]
+    }
+
+    #[test]
+    fn reversed_pairs_share_only_symmetric_work() {
+        let draft = compile("a = source()\nb = 0.5\nreturn join((a+b)*(b+a), (a*b)+(b*a), (a-b)-(b-a))").unwrap();
+        let blocks = draft.blocks().unwrap();
+        assert_eq!(blocks.len(), 10); // Two inputs, four shared arithmetic blocks, three subtractions and a join.
+        for op in [Op::Mul, Op::Add] {
+            let shared = blocks.iter().find(|b| b.op == op && b.inputs[0] == b.inputs[1]).unwrap();
+            assert_ne!(blocks[usize::from(shared.inputs[0])].op, op);
+        }
+        assert_eq!(pixel("a = source()\nb = 0.5\nreturn join(a-b, b-a, (b/a)/(a/b))", [1.; 3]), [0.5, 0., 0.25]);
+        // A half-ulp disappears when added to one, but survives when subtracted from one.
+        let tiny = f32::EPSILON / 2.;
+        assert_eq!(pixel("a = source()\nreturn join((1+a)-1, (a+1)-1, 1+(a-1))", [tiny; 3]), [0., 0., tiny]);
+    }
+
+    #[test]
+    fn repeated_expressions_keep_distinct_control_inputs() {
+        let draft = compile("param a = color 0.2 0.3 0.4 First\nparam b = color 0.2 0.3 0.4 Second\nreturn (a * source()) + (source() * b)").unwrap();
+        let r = draft.recipe().unwrap();
+        assert_eq!(r.colors.len(), 2);
+        assert_ne!(r.colors[0].node, r.colors[1].node);
+        assert_eq!(draft.blocks().unwrap().iter().filter(|b| b.op == Op::Mul).count(), 2);
+    }
+
+    #[test]
+    fn helpers_match_native_math_and_respect_user_definitions() {
+        let c = [0., 0.5, 1.];
+        assert_eq!(pixel("return remap(source(), 0.75, 0.25, 0, 1)", c), [1., 0.5, 0.]);
+        assert_eq!(pixel("return remap(source(), 0.5, 0.5, 0.25, 1)", c), [0.25; 3]);
+        assert_eq!(pixel("fn remap(v) = 1 - v\nreturn remap(source())", c), [1., 0.5, 0.]);
+        let helpers = "p = rotate_about(source(), 0.5, 0.7)\nd = capsule(p, 0, 1, 0.2)\nreturn band(d, 0, 0.01, 0.5)";
+        let manual = "p = rotate(source() - 0.5, 0.7) + 0.5\nd = segment(p, 0, 1) - 0.2\nreturn 1 - smooth(0.01, 0.5, abs(d - 0))";
+        for input in [c, [0.3, 0.4, 0.7], [0.5; 3]] {
+            assert_eq!(pixel(helpers, input).map(f32::to_bits), pixel(manual, input).map(f32::to_bits));
+        }
+        assert!(compile("return band(source(), 0, 1)").is_err());
+        assert!(compile("a = source()\nrepeat 32\na = band(a, 0, 0.1, 1)\nend\nreturn a").unwrap_err().contains("blocks"));
+    }
+
     #[test]
     fn editable_samples_round_trip() {
         for src in [
             include_bytes!("../../../../examples/live/Indigo.live").as_slice(),
+            include_bytes!("../../../../examples/live/ToneWindow.live"),
+            include_bytes!("../../../../examples/live/ColorRibbon.live"),
             include_bytes!("../../../../examples/live/Ripples.live"),
             include_bytes!("../../../../examples/live/Coil.live"),
             include_bytes!("../../../../examples/live/Stabilize.live"),

@@ -1,0 +1,13 @@
+craft.live.1 Grade
+# Original study. Map a brightness interval onto a two-ink print.
+param dark = color 0.035 0.055 0.11 Shadow ink
+param light = color 0.98 0.86 0.66 Paper
+param start = slider 0.08 0 1 Black point
+param finish = slider 0.78 0 1 White point
+param amount = slider 0.75 0 1 Strength
+view start dial | Print | Move past White point to invert the print.
+view finish dial | Print
+view amount dial | Print
+c = source()
+brightness = dot(c, join(0.2126, 0.7152, 0.0722))
+return mix(c, remap(brightness, start, finish, dark, light), amount)

@@ -1,0 +1,66 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.local.colorribbon",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1.12,
+      "saturation": 0.8,
+      "strength": 1.0
+    }
+  },
+  "program": [
+    "slider0 = slider 0.3 -3.14 3.14 Angle",
+    "slider1 = slider 0.16 0.01 0.4 Radius",
+    "slider2 = slider 0.6 0 1 Strength",
+    "color3 = color 0.08 0.76 0.62 Edge dye",
+    "source4 = source",
+    "value5 = value 0.5",
+    "sub6 = sub source4 value5",
+    "rotate7 = rotate sub6 slider0",
+    "add8 = add rotate7 value5",
+    "value9 = value 0.18",
+    "value10 = value 0.28",
+    "value11 = value 0.35",
+    "join12 = join value9 value10 value11",
+    "value13 = value 0.82",
+    "value14 = value 0.72",
+    "value15 = value 0.65",
+    "join16 = join value13 value14 value15",
+    "segment17 = segment add8 join12 join16",
+    "sub18 = sub segment17 slider1",
+    "value19 = value 0",
+    "value20 = value 0.015",
+    "value21 = value 0.1",
+    "value22 = value 1",
+    "sub23 = sub sub18 value19",
+    "abs24 = abs sub23",
+    "smooth25 = smooth value20 value21 abs24",
+    "sub26 = sub value22 smooth25",
+    "mul27 = mul slider2 sub26",
+    "mix28 = mix source4 color3 mul27"
+  ],
+  "layout": {
+    "Angle": {
+      "hint": "Rotate the selection around neutral gray in the red and green plane.",
+      "tab": "Selection",
+      "view": "dial"
+    },
+    "Radius": {
+      "tab": "Selection",
+      "view": "dial"
+    },
+    "Strength": {
+      "tab": "Selection",
+      "view": "dial"
+    }
+  }
+}

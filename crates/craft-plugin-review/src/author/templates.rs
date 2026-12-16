@@ -23,6 +23,8 @@ impl Template {
     pub const ALL: &'static [Self] = templates![
         Grade "Harbor" "Cool shadows and warm highlights.",
         Grade "Shoulder" "Roll off highlights with a movable knee while preserving channel ratios.",
+        Grade "ColorRibbon" "Tint a narrow capsule of colors in a rotated red and green plane.",
+        Grade "ToneWindow" "Map a brightness interval to two inks, with reversible endpoints.",
         Grade "ChiselKernel" "Sharpen horizontal detail with signed weights computed on a synthetic grid.",
         Grade "FeatherKernel" "Soften detail with a normalized separable tent filter.",
         Formation "OrbitPath" "Move solids around a three-point route drawn on the Shape panel.",

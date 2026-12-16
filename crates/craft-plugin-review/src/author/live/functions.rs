@@ -8,7 +8,7 @@ const MAX_CALLS: usize = 4096;
 const MAX_BODY_BYTES: usize = 256 * 1024;
 
 struct Function {
-    line: usize,
+    line: Option<usize>,
     params: Vec<String>,
     body: String,
 }
@@ -37,6 +37,22 @@ impl Functions {
         Ok(lines.len())
     }
 
+    // Install after parsing declarations so existing formulas can keep their own
+    // definitions. Only call native operations here, never another overridable helper.
+    pub(super) fn add_helpers(&mut self) {
+        let helpers: [(&str, &[&str], &str); 4] = [
+            ("remap", &["v", "a", "b", "lo", "hi"], "mix(lo, hi, (v - a) / (b - a))"),
+            ("rotate_about", &["p", "center", "angle"], "rotate(p - center, angle) + center"),
+            ("band", &["v", "center", "inner", "outer"], "1 - smooth(inner, outer, abs(v - center))"),
+            ("capsule", &["p", "a", "b", "radius"], "segment(p, a, b) - radius"),
+        ];
+        for (name, args, body) in helpers {
+            self.definitions
+                .entry(name.to_owned())
+                .or_insert_with(|| Rc::new(Function { line: None, params: args.iter().map(|s| (*s).to_owned()).collect(), body: body.to_owned() }));
+        }
+    }
+
     fn define(&mut self, line: usize, def: &str) -> Result<()> {
         if self.definitions.len() >= MAX_FUNCTIONS {
             return Err(format!("Declare at most {MAX_FUNCTIONS} functions."));
@@ -57,7 +73,7 @@ impl Functions {
                 params.push(arg.to_owned());
             }
         }
-        self.definitions.insert(name.to_owned(), Rc::new(Function { line, params, body: body.to_owned() }));
+        self.definitions.insert(name.to_owned(), Rc::new(Function { line: Some(line), params, body: body.to_owned() }));
         Ok(())
     }
 
@@ -87,13 +103,16 @@ impl Lower {
         let result = self.expression_at(&function.body, depth);
         self.names = caller;
         self.functions.active.remove(name);
-        let value = result.map_err(|e| format!("Line {} in {name}. {e}", function.line))?;
+        let value = result.map_err(|e| match function.line {
+            Some(line) => format!("Line {line} in {name}. {e}"),
+            None => format!("In {name}. {e}"),
+        })?;
         self.functions.checked.insert(name.to_owned());
         Ok(value)
     }
 
     pub(super) fn check_unused(&mut self) -> Result<()> {
-        let names = self.functions.definitions.keys().cloned().collect::<Vec<_>>();
+        let names = self.functions.definitions.iter().filter(|(_, f)| f.line.is_some()).map(|(name, _)| name.clone()).collect::<Vec<_>>();
         for name in names {
             if !self.functions.checked.contains(&name) {
                 self.nodes.clear();

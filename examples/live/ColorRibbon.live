@@ -1,0 +1,13 @@
+craft.live.1 Grade
+# Original study. Tint a narrow ribbon through RGB space.
+param angle = slider 0.3 -3.14 3.14 Angle
+param width = slider 0.16 0.01 0.4 Radius
+param amount = slider 0.6 0 1 Strength
+param tint = color 0.08 0.76 0.62 Edge dye
+view angle dial | Selection | Rotate the selection around neutral gray in the red and green plane.
+view width dial | Selection
+view amount dial | Selection
+c = source()
+p = rotate_about(c, 0.5, angle)
+d = capsule(p, join(0.18, 0.28, 0.35), join(0.82, 0.72, 0.65), width)
+return mix(c, tint, amount * band(d, 0, 0.015, 0.1))
