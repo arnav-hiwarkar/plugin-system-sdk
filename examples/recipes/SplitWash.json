@@ -1,0 +1,75 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.local.splitwash",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 3,
+      "detail_gain": 0.4,
+      "tone_gain": 1.0
+    }
+  },
+  "program": [
+    "slider0 = slider 0.12 0 1 Start X",
+    "slider1 = slider 0.22 0 1 Start Y",
+    "slider2 = slider 0.88 0 1 End X",
+    "slider3 = slider 0.78 0 1 End Y",
+    "slider4 = slider 0.24 0.01 0.5 Feather",
+    "slider5 = slider 0.8 0 1 Mix",
+    "value6 = value 0",
+    "join7 = join slider0 slider1 value6",
+    "join8 = join slider2 slider3 value6",
+    "original9 = original",
+    "reference10 = reference",
+    "second11 = second",
+    "uv12 = uv",
+    "value13 = value 0.5",
+    "sub14 = sub value13 slider4",
+    "add15 = add value13 slider4",
+    "sub16 = sub join8 join7",
+    "sub17 = sub uv12 join7",
+    "dot18 = dot sub17 sub16",
+    "dot19 = dot sub16 sub16",
+    "value20 = value 0.00001",
+    "max21 = max dot19 value20",
+    "div22 = div dot18 max21",
+    "smooth23 = smooth sub14 add15 div22",
+    "mix24 = mix reference10 second11 smooth23",
+    "mix25 = mix original9 mix24 slider5"
+  ],
+  "layout": {
+    "End X": {
+      "tab": "Blend",
+      "group": "Path Blend"
+    },
+    "End Y": {
+      "tab": "Blend",
+      "group": "Path Blend"
+    },
+    "Feather": {
+      "tab": "Blend",
+      "view": "dial"
+    },
+    "Mix": {
+      "tab": "Blend",
+      "view": "dial"
+    },
+    "Start X": {
+      "hint": "Move the endpoints to rotate the blend.",
+      "tab": "Blend",
+      "group": "Path Blend"
+    },
+    "Start Y": {
+      "tab": "Blend",
+      "group": "Path Blend"
+    }
+  }
+}

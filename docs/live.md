@@ -34,3 +34,24 @@ return mix(source(), c, mixin)
 * Rust authors can call `craft_plugin::author::Draft::from_live(id, bytes)` with the recipes feature. Continue with ordinary draft methods. The compiler trims unused wires and shares identical expressions without reordering arithmetic. A saved JSON recipe is an editable expanded graph. Studio edits are not written back into the formula.
 
 The author compiler accepts 16 KiB, 24 expression levels, four nested repeat blocks of 1–32 iterations, 256 expanded statements and 128 blocks before pruning. Normal input, permission, control and work budgets still apply. Lowering happens once at author time. Editors receive an API 1.36 data package with validated native operations. No loop interpreter, scripts, device code or file access enter the editor. The isolated [numeric baker](numeric-bake.md) is a separate option for algorithms evaluated offline on generated samples.
+
+## Reuse a calculation
+
+Define functions immediately after the header. Each takes explicit inputs and returns one expression. Calls can reference other functions declared later. A function cannot capture a slider or read the document. Pass the color, position or signal as an argument.
+
+```text
+craft.live.1 Grade
+fn peak(c) = max(x(c), max(y(c), z(c)))
+fn warm(c, amount) = c + join(amount, 0, 0) * (1 - peak(c))
+param mixin = slider 0.15 0 1 Warmth
+view mixin dial | Light
+return warm(source(), mixin)
+```
+
+Declare up to 32 functions with up to eight arguments each. The compiler rejects recursive definitions, duplicate names and unused invalid definitions. The combined limit is 4096 expanded calls or 256 KiB of expanded function bodies, whichever comes first. Expression depth and block limits still apply. The package contains only the resulting operations. Keep the .live file to edit the functions again.
+
+## Draw a path or polygon
+
+The final field of `view name auto | tab | hint | group` is optional. Place adjacent normalized X and Y pairs in the same group. Start its name with Path for an open line or Shape for a closed polygon. Use two or more points for a line and at least three for a polygon. The visual connections follow declaration order. Your formula decides what the points mean.
+
+[SplitWash](../examples/live/SplitWash.live) maps a line onto a blend between two explicitly chosen reference layers. [OrbitPath](../examples/live/OrbitPath.live) uses a triangle to move a formation through three corners. Select a point and drag, or focus the plot, press Space to cycle and use arrow keys. Hold Shift for fine movements. Reset point restores just the selected pair. The individual numbers remain editable.

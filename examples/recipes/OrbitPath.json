@@ -1,0 +1,109 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.local.orbitpath",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Formation": {
+      "shape": "Cube",
+      "count": 12,
+      "size": 0.105,
+      "spread": 0.68,
+      "depth": 0.3,
+      "twist": 180.0,
+      "start": [
+        0.05,
+        0.72,
+        0.95
+      ],
+      "end": [
+        1.0,
+        0.32,
+        0.08
+      ],
+      "metallic": 0.25,
+      "roughness": 0.4
+    }
+  },
+  "program": [
+    "slider0 = slider 0.12 0 1 First X",
+    "slider1 = slider 0.81 0 1 First Y",
+    "slider2 = slider 0.5 0 1 Second X",
+    "slider3 = slider 0.14 0 1 Second Y",
+    "slider4 = slider 0.85 0 1 Third X",
+    "slider5 = slider 0.63 0 1 Third Y",
+    "slider6 = slider 1 0 2 Cycles",
+    "value7 = value 0.25",
+    "join8 = join slider0 slider1 value7",
+    "value9 = value 0.75",
+    "join10 = join slider2 slider3 value9",
+    "value11 = value 0.5",
+    "join12 = join slider4 slider5 value11",
+    "value13 = value 3",
+    "source14 = source",
+    "x15 = x source14",
+    "value16 = value 0.9",
+    "mul17 = mul x15 value16",
+    "time18 = time",
+    "mul19 = mul slider6 time18",
+    "add20 = add mul17 mul19",
+    "fract21 = fract add20",
+    "mul22 = mul value13 fract21",
+    "value23 = value 0",
+    "max24 = max mul22 value23",
+    "value25 = value 1",
+    "min26 = min max24 value25",
+    "mix27 = mix join8 join10 min26",
+    "sub28 = sub mul22 value25",
+    "max29 = max sub28 value23",
+    "min30 = min max29 value25",
+    "mix31 = mix join10 join12 min30",
+    "add32 = add mix27 mix31",
+    "sub33 = sub add32 join10",
+    "value34 = value 2",
+    "sub35 = sub mul22 value34",
+    "max36 = max sub35 value23",
+    "min37 = min max36 value25",
+    "mix38 = mix join12 join8 min37",
+    "add39 = add sub33 mix38",
+    "sub40 = sub add39 join12"
+  ],
+  "layout": {
+    "Cycles": {
+      "tab": "Motion",
+      "view": "dial"
+    },
+    "First X": {
+      "hint": "Drag the three corners.",
+      "tab": "Motion",
+      "group": "Shape Route"
+    },
+    "First Y": {
+      "tab": "Motion",
+      "group": "Shape Route"
+    },
+    "Second X": {
+      "tab": "Motion",
+      "group": "Shape Route"
+    },
+    "Second Y": {
+      "tab": "Motion",
+      "group": "Shape Route"
+    },
+    "Third X": {
+      "tab": "Motion",
+      "group": "Shape Route"
+    },
+    "Third Y": {
+      "tab": "Motion",
+      "group": "Shape Route"
+    }
+  }
+}

@@ -1,0 +1,12 @@
+craft.live.1 Grade
+# Compress the brightest channel and scale RGB together to preserve channel ratios.
+fn compress(rgb, knee) = rgb * roll(peak(rgb), knee) / max(peak(rgb), 0.00001)
+fn peak(rgb) = max(x(rgb), max(y(rgb), z(rgb)))
+fn roll(v, knee) = min(v, knee) + shoulder(max(v - knee, 0), 1 - knee)
+fn shoulder(over, room) = room * over / (room + over)
+param knee = slider 0.62 0.1 0.95 Knee
+param amount = slider 0.8 0 1 Strength
+view knee dial | Highlights | Lower to start compressing earlier.
+view amount dial | Highlights
+c = source()
+return mix(c, compress(c, knee), amount)

@@ -1,0 +1,19 @@
+craft.live.1 Portrait
+# Mix two approved layers along a draggable segment. Only the selected target changes.
+fn project(p, a, d) = dot(p - a, d) / max(dot(d, d), 0.00001)
+fn weight(p, a, b, width) = smooth(0.5 - width, 0.5 + width, project(p, a, b - a))
+param ax = slider 0.12 0 1 Start X
+param ay = slider 0.22 0 1 Start Y
+param bx = slider 0.88 0 1 End X
+param by = slider 0.78 0 1 End Y
+param width = slider 0.24 0.01 0.5 Feather
+param amount = slider 0.8 0 1 Mix
+view ax auto | Blend | Move the endpoints to rotate the blend. | Path Blend
+view ay auto | Blend | | Path Blend
+view bx auto | Blend | | Path Blend
+view by auto | Blend | | Path Blend
+view width dial | Blend
+view amount dial | Blend
+a = join(ax, ay, 0)
+b = join(bx, by, 0)
+return mix(original(), mix(reference(), second(), weight(uv(), a, b, width)), amount)

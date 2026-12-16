@@ -1,0 +1,9 @@
+craft.live.1 Portrait
+# Suppress small texture changes but keep larger edges.
+fn soften(rgb, residual, limit, gain) = rgb - gain * residual * flat(residual, limit)
+fn flat(delta, limit) = 1 - smooth(limit * 0.25, limit, length(delta))
+param limit = slider 0.14 0.01 0.6 Edge threshold
+param gain = slider 0.65 0 1 Softening
+view limit dial | Texture | Raise to soften stronger texture.
+view gain dial | Texture
+return soften(original(), detail(), limit, gain)

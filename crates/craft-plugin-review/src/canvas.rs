@@ -2,6 +2,171 @@
 /// Keep the native scalar editors available for precise entry and assistive technology.
 #[macro_export]
 macro_rules! control_canvas {
+    (@path $ui:expr, $controls:expr, $values:expr, $points:expr, $rows:expr) => {{
+        fn draw_path(ui: &mut egui::Ui, controls: &[$crate::Control], values: &mut [f32], points: &[$crate::ControlPoint], rows: &[usize]) -> bool {
+            use egui::{Key, PointerButton, Sense, Stroke, WidgetInfo, vec2};
+            let Some(style) = rows.first().and_then(|&i| controls.get(i)).map(|c| &c.style) else {
+                return false;
+            };
+            let closed = match style.group.split(' ').next() {
+                Some("Path") => false,
+                Some("Shape") => true,
+                _ => return false,
+            };
+            let in_group = |i: usize| controls.get(i).is_some_and(|c| c.style.group == style.group && c.style.tab == style.tab);
+            let path: Vec<_> = points.iter().filter(|p| in_group(p.x) && in_group(p.y)).collect();
+            let valid = |i: usize| {
+                rows.contains(&i)
+                    && $crate::Control::visible(controls, i, values)
+                    && values.get(i).is_some_and(|v| (0.0..=1.0).contains(v))
+                    && (0.0..=1.0).contains(&controls[i].default)
+            };
+            let minimum = if closed { 3 } else { 2 };
+            let width = ui.available_width().min(360.0);
+            if width < 88.0 || path.len() < minimum || !path.iter().all(|p| valid(p.x) && valid(p.y)) {
+                return false;
+            }
+            let keys: Vec<_> = path.iter().map(|p| (p.x, p.y, &p.label)).collect();
+            let id = ui.make_persistent_id(("point editor", &style.tab, &style.group, keys));
+            let mut active = ui.data(|d| d.get_temp::<usize>(id)).filter(|&i| i < path.len()).unwrap_or(0);
+            let (_, rect) = ui.allocate_space(vec2(width, width.min(192.0)));
+            let mut response = ui.interact(rect, id, Sense::click_and_drag());
+            let enabled = response.enabled() && ui.is_visible();
+            let plot = rect.shrink(13.0);
+            let point = |x: f32, y: f32| plot.min + vec2(x * plot.width(), y * plot.height());
+            let position = |i: usize, v: &[f32]| point(v[path[i].x], v[path[i].y]);
+            let primary = PointerButton::Primary;
+            let drag_id = id.with("grab");
+            type Grab = (egui::Pos2, [f32; 2]);
+            let mut grab = ui.data(|d| d.get_temp::<Grab>(drag_id));
+            let mut target = None;
+            if enabled {
+                let pressed = response.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed());
+                if pressed || response.clicked_by(primary) {
+                    response.request_focus();
+                    grab = None;
+                    if let Some(cursor) = response.interact_pointer_pos().filter(|p| p.is_finite()) {
+                        let distance = |i| cursor.distance_sq(position(i, values));
+                        let mut best = distance(active);
+                        for i in 0..path.len() {
+                            let d = distance(i);
+                            if d < best {
+                                active = i;
+                                best = d;
+                            }
+                        }
+                        if pressed && best <= 12.0 * 12.0 {
+                            let p = path[active];
+                            grab = Some((cursor, [values[p.x], values[p.y]]));
+                        }
+                    }
+                }
+                if let Some((origin, [x, y])) = grab
+                    && (response.dragged_by(primary) || response.drag_stopped_by(primary))
+                    && let Some(cursor) = response.interact_pointer_pos().filter(|p| p.is_finite())
+                {
+                    let delta = cursor - origin;
+                    target = Some([x + delta.x / plot.width(), y + delta.y / plot.height()]);
+                }
+                if response.has_focus() {
+                    ui.memory_mut(|m| {
+                        m.set_focus_lock_filter(id, egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() })
+                    });
+                    if grab.is_none() {
+                        ui.ctx().input_mut(|i| {
+                            let mods = i.modifiers;
+                            if mods.alt || mods.command || mods.ctrl || mods.mac_cmd {
+                                return;
+                            }
+                            if i.consume_key(mods, Key::Space) {
+                                active = (active + 1) % path.len();
+                            }
+                            let mut count = |key| i.count_and_consume_key(mods, key) as f32;
+                            let dx = count(Key::ArrowRight) - count(Key::ArrowLeft);
+                            let dy = count(Key::ArrowDown) - count(Key::ArrowUp);
+                            if dx != 0.0 || dy != 0.0 {
+                                let p = path[active];
+                                let step = |axis: usize| controls[axis].style.nudge.unwrap_or(0.01) * if mods.shift { 0.1 } else { 1.0 };
+                                target = Some([values[p.x] + dx * step(p.x), values[p.y] + dy * step(p.y)]);
+                            }
+                        });
+                    }
+                }
+            }
+            ui.data_mut(|d| {
+                if enabled
+                    && response.is_pointer_button_down_on()
+                    && let Some(start) = grab
+                {
+                    d.insert_temp(drag_id, start);
+                } else {
+                    d.remove::<Grab>(drag_id);
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                for (i, p) in path.iter().enumerate() {
+                    if ui.selectable_label(active == i, format!("{}  {}", i + 1, p.label)).clicked() && enabled {
+                        active = i;
+                        target = None;
+                        response.request_focus();
+                    }
+                }
+            });
+            let p = path[active];
+            let defaults = [controls[p.x].default, controls[p.y].default];
+            let current = [values[p.x], values[p.y]];
+            if ui.add_enabled(current != defaults, egui::Button::new("Reset point")).on_hover_text(format!("Restore {} X and Y", p.label)).clicked()
+                && enabled
+            {
+                target = Some(defaults);
+            }
+            if let Some(coords) = target.filter(|v| v.iter().all(|f| f.is_finite())) {
+                let next = coords.map(|v| v.clamp(0.0, 1.0));
+                if current != next {
+                    [values[p.x], values[p.y]] = next;
+                    response.mark_changed();
+                }
+            }
+            ui.data_mut(|d| d.insert_temp(id, active));
+            let hint = "Drag a point. Space cycles points. Arrow keys move. Hold Shift for fine steps.";
+            let label = format!("{}  ·  {}   X {}   Y {}", style.group, p.label, values[p.x], values[p.y]);
+            ui.label(label.as_str());
+            ui.weak(hint);
+            response
+                .widget_info(|| WidgetInfo::labeled(egui::Role::Canvas, enabled, format!("{label}. Point {} of {}. {hint}", active + 1, path.len())));
+            if ui.is_rect_visible(rect) {
+                let painter = ui.painter_at(rect);
+                let paper = ui.visuals().extreme_bg_color;
+                let ink = ui.visuals().text_color();
+                let accent = ui.visuals().selection.stroke.color;
+                let grid = Stroke::new(1.0, ui.visuals().weak_text_color().gamma_multiply(0.4));
+                painter.rect_filled(rect, 6, paper);
+                for tick in 0..=4 {
+                    let t = tick as f32 / 4.0;
+                    painter.line_segment([point(t, 0.0), point(t, 1.0)], grid);
+                    painter.line_segment([point(0.0, t), point(1.0, t)], grid);
+                }
+                let mut line: Vec<_> = (0..path.len()).map(|i| position(i, values)).collect();
+                if closed {
+                    line.push(position(0, values));
+                }
+                painter.line(line, Stroke::new(2.0, accent));
+                for i in (0..path.len()).filter(|&i| i != active).chain([active]) {
+                    let center = position(i, values);
+                    if i == active {
+                        painter.circle_stroke(center, 11.5, Stroke::new(2.0, accent));
+                    }
+                    painter.circle(center, 8.5, if i == active { ink } else { paper }, Stroke::new(1.5, ink));
+                    painter.text(center, egui::Align2::CENTER_CENTER, i + 1, egui::FontId::proportional(11.0), if i == active { paper } else { ink });
+                }
+                if enabled && response.has_focus() {
+                    painter.rect_stroke(rect, 6, Stroke::new(1.5, ink), egui::StrokeKind::Inside);
+                }
+            }
+            response.on_hover_text(hint).changed()
+        }
+        draw_path($ui, $controls, $values, $points, $rows)
+    }};
     ($ui:expr, $view:expr, $controls:expr, $values:expr, $index:expr, $partner:expr $(,)?) => {{
         fn draw_canvas(
             ui: &mut egui::Ui,

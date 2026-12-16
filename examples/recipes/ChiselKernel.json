@@ -1,0 +1,62 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.local.chiselkernel",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1.0,
+      "saturation": 1.0,
+      "strength": 1.0
+    }
+  },
+  "program": [
+    "slider2 = slider 1 0 1 1 Amount",
+    "slider3 = slider 1 0 2 1 Gain",
+    "slider4 = slider 0 0 2 1 Lift",
+    "join5 = join slider2 slider3 slider4",
+    "vector6 = vector 1 0.5 0.5",
+    "mul7 = mul join5 vector6"
+  ],
+  "layout": {
+    "1 Amount": {
+      "section": "1 Kernel"
+    },
+    "1 Gain": {
+      "section": "1 Kernel"
+    },
+    "1 Lift": {
+      "section": "1 Kernel"
+    }
+  },
+  "optics": {
+    "version": 2,
+    "passes": [
+      {
+        "Kernel": {
+          "weights": [
+            0.0,
+            0.0,
+            0.0,
+            -0.5,
+            2.0,
+            -0.5,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "amount": 1.0,
+          "gain": 2.0,
+          "bias": 2.0
+        }
+      }
+    ]
+  }
+}

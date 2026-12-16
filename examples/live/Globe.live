@@ -1,0 +1,12 @@
+craft.live.1 Formation
+# Space objects evenly in height on a rotating sphere.
+fn shell(h, turns) = cartesian(join(ring(h), turns, h))
+fn ring(h) = sqrt(max(0, 1 - h * h))
+fn place(order, phase, wraps) = shell(2 * order - 1, wraps * order + phase)
+param radius = slider 0.4 0.1 0.49 Radius
+param wraps = slider 3.8 1 12 Wraps
+param speed = slider 1 0 3 Revolutions
+view radius dial | Globe
+view wraps dial | Globe
+view speed dial | Motion
+return 0.5 + radius * place(x(source()), time() * speed, wraps)

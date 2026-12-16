@@ -5,9 +5,12 @@ use super::{
     number,
 };
 use std::collections::BTreeMap;
+mod functions;
+use functions::{Functions, MAX_ARGS, identifier};
 
 #[derive(Default)]
 struct Lower {
+    functions: Functions,
     nodes: Vec<Block>,
     names: BTreeMap<String, u8>,
     steps: usize,
@@ -38,9 +41,11 @@ impl Draft {
         let (n, output) =
             lines.pop().and_then(|(i, l)| l.strip_prefix("return ").map(|e| (i, e))).ok_or("Finish with return and the output expression.")?;
         let mut lower = Lower::default();
-        lower.run(&lines, 0)?;
+        let body = lower.functions.declarations(&lines)?;
+        lower.run(&lines[body..], 0)?;
         let out = lower.expr(output).map_err(|e| format!("Line {n}. {e}"))?;
         let blocks = Block::branch(&lower.nodes, usize::from(out))?;
+        lower.check_unused()?;
         let mut draft = Draft::from(Recipe::new(id, [1, 0, 0], op.defaults())?).with_blocks(&blocks)?;
         draft.layout = lower.layout;
         draft.recipe()?.pack()?;
@@ -81,7 +86,9 @@ impl Lower {
     }
     fn parameter(&mut self, def: &str) -> Result<u8> {
         let (mut sliders, mut colors) = (vec![], vec![]);
-        let (_, Node::Constant(v)) = assignment(def, &[], &mut sliders, &mut colors)? else { return Err("Expected a control declaration.".into()) };
+        let (_, Node::Constant(v)) = assignment(def, &[], &mut sliders, &mut colors)? else {
+            return Err("Expected a control declaration.".into());
+        };
         let mut b = Block::new("", Op::Slider);
         if let Some(s) = sliders.pop() {
             b.label = s.label;
@@ -108,10 +115,11 @@ impl Lower {
                 .map_err(|_| "Choose auto, dial, pad, curve, meter, button or segments.")?,
             tab: parts.next().unwrap_or_default().into(),
             hint: parts.next().unwrap_or_default().into(),
+            group: parts.next().unwrap_or_default().into(),
             ..Default::default()
         };
         if words.next().is_some() || parts.next().is_some() || self.layout.contains_key(&block.label) {
-            return Err("Use one view per control with optional | tab | hint.".into());
+            return Err("Use one view per control with optional | tab | hint | group.".into());
         }
         self.layout.insert(block.label.clone(), style);
         Ok(())
@@ -159,10 +167,7 @@ impl Lower {
             let param = l.strip_prefix("param ");
             let (name, rhs) = param.unwrap_or(l).split_once('=').ok_or_else(|| format!("Line {n}. Expected name = expression."))?;
             let name = name.trim();
-            if name.len() > 32
-                || !name.starts_with(|c: char| c.is_ascii_alphabetic())
-                || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
-            {
+            if !identifier(name) {
                 return Err(format!("Line {n}. Use a short variable name beginning with a letter."));
             }
             let value = if let Some(def) = param {
@@ -179,8 +184,11 @@ impl Lower {
         Ok(())
     }
     fn expr(&mut self, s: &str) -> Result<u8> {
+        self.expression_at(s, 0)
+    }
+    fn expression_at(&mut self, s: &str, depth: usize) -> Result<u8> {
         let mut p = Parser { graph: self, rest: s };
-        let out = p.expression(0, 0)?;
+        let out = p.expression(0, depth)?;
         if !p.rest.trim().is_empty() {
             return Err("Unexpected text after expression.".into());
         }
@@ -249,9 +257,17 @@ impl Parser<'_, '_> {
         if !self.take('(') {
             return self.graph.names.get(name).copied().ok_or_else(|| format!("Define {name} first."));
         }
-        let op = Op::ALL.iter().copied().find(|o| o.name() == name).ok_or_else(|| format!("Unknown operation {name}."))?;
-        let mut args = [0; 3];
-        let count = op.ports().len();
+        let op = Op::ALL.iter().copied().find(|o| o.name() == name);
+        let count = match op {
+            Some(op) => {
+                if self.graph.functions.in_body() && (op.ports().is_empty() || matches!(op, Op::Offset | Op::Outputs)) {
+                    return Err(format!("Pass inputs explicitly and keep {name} outside functions."));
+                }
+                op.ports().len()
+            }
+            None => self.graph.functions.arity(name)?,
+        };
+        let mut args = [0; MAX_ARGS];
         for (i, slot) in args[..count].iter_mut().enumerate() {
             if i > 0 && !self.take(',') {
                 return Err(format!("Separate the {count} inputs to {name} with commas."));
@@ -259,7 +275,10 @@ impl Parser<'_, '_> {
             *slot = self.expression(0, depth + 1)?;
         }
         self.close()?;
-        self.graph.apply(op, &args[..count])
+        match op {
+            Some(op) => self.graph.apply(op, &args[..count]),
+            None => self.graph.inline(name, &args[..count], depth + 1),
+        }
     }
 }
 
@@ -307,12 +326,76 @@ mod tests {
         assert!(compile(&" ".repeat(Draft::MAX_LIVE_BYTES)).is_err());
     }
     #[test]
+    fn nested_calls_match_hand_inlining_and_preserve_controls() {
+        let defs = "fn pair(x, y) = shift(x, y) + shift(y, x)\nfn shift(v, by) = v * 2 + by";
+        let inputs = "param x = slider 0.25 0 1 Lift\nparam y = slider 0.25 0 1 Gain";
+        let actual = compile(&format!("{defs}\n{inputs}\nreturn pair(y, x) + x")).unwrap();
+        let manual = compile(&format!("{inputs}\nreturn (y * 2 + x) + (x * 2 + y) + x")).unwrap();
+        assert_eq!(actual.recipe().unwrap().pack().unwrap(), manual.recipe().unwrap().pack().unwrap());
+        assert!(compile("fn = 0.5\nreturn fn * source()").is_ok());
+    }
+
+    #[test]
+    fn repeated_calls_update_values_without_capturing_names() {
+        let draft = compile("fn half(a) = a / 2\na = source()\nrepeat 2\na = half(half(a))\nend\nreturn a").unwrap();
+        let field = draft.recipe().unwrap().field.unwrap();
+        let mut pixels = [[0.25, 0.5, 1.]];
+        field.prepare(1, 1).unwrap().row(0, &mut pixels).unwrap();
+        assert_eq!(pixels, [[0.015625, 0.03125, 0.0625]]);
+    }
+
+    #[test]
+    fn functions_are_closed_and_all_definitions_are_checked() {
+        for bad in [
+            "fn f(a) = f(a)\nreturn f(1)",
+            "fn f(a) = g(a)\nfn g(a) = f(a)\nreturn source()",
+            "fn f(a) = missing(a)\nreturn source()",
+            "fn f(a) = a + b\nb = 1\nreturn f(0)",
+            "fn f(a) = g(0)\nfn g(b) = a\nreturn f(1)",
+            "fn f() = source()\nreturn f()",
+            "fn f(a) = offset(a)\nreturn source()",
+            "fn f(a,a) = a\nreturn f(1,2)",
+            "fn f(a) = a\nfn f(b) = b\nreturn f(1)",
+            "fn sin(a) = a\nreturn sin(1)",
+            "fn f(a) = a\nreturn f(1,2)",
+            "fn f(a,b) = a\nreturn f(1)",
+            "fn f(a,b,c,d,e,f,g,h,i) = a\nreturn source()",
+            "repeat 2\nfn f(a) = a\nend\nreturn source()",
+        ] {
+            assert!(compile(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn expansion_is_bounded_even_when_calls_emit_no_new_nodes() {
+        let mut tree = String::from("fn f0(a) = a\n");
+        for i in 0..12 {
+            tree.push_str(&format!("fn f{}(a) = f{i}(f{i}(a))\n", i + 1));
+        }
+        assert!(compile(&format!("{tree}return f12(1)")).unwrap_err().contains("nested expressions"));
+        assert!(compile(&format!("{tree}b = f11(1)\nreturn f11(b)")).unwrap_err().contains("4096"));
+        let padded = format!("fn identity(a) = {}a\nrepeat 32\nb = identity(1)\nend\nreturn b", " ".repeat(9000));
+        assert!(compile(&padded).unwrap_err().contains("256 KiB"));
+        let mut chain = String::from("fn f0(a) = a\n");
+        for i in 0..25 {
+            chain.push_str(&format!("fn f{}(a) = f{i}(a)\n", i + 1));
+        }
+        assert!(compile(&format!("{chain}return f25(1)")).is_err());
+    }
+
+    #[test]
     fn editable_samples_round_trip() {
         for src in [
             include_bytes!("../../../../examples/live/Indigo.live").as_slice(),
             include_bytes!("../../../../examples/live/Ripples.live"),
             include_bytes!("../../../../examples/live/Coil.live"),
             include_bytes!("../../../../examples/live/Stabilize.live"),
+            include_bytes!("../../../../examples/live/Shoulder.live"),
+            include_bytes!("../../../../examples/live/EdgeSoft.live"),
+            include_bytes!("../../../../examples/live/Flicker.live"),
+            include_bytes!("../../../../examples/live/Globe.live"),
+            include_bytes!("../../../../examples/live/OrbitPath.live"),
+            include_bytes!("../../../../examples/live/SplitWash.live"),
         ] {
             let draft = Draft::from_live("studio.test.live", src).unwrap();
             let again = Draft::read(&draft.source().unwrap()).unwrap();

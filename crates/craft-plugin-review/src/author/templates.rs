@@ -22,6 +22,14 @@ impl Template {
     /// The first template for each operation supplies its default slider starter.
     pub const ALL: &'static [Self] = templates![
         Grade "Harbor" "Cool shadows and warm highlights.",
+        Grade "Shoulder" "Roll off highlights with a movable knee while preserving channel ratios.",
+        Grade "ChiselKernel" "Sharpen horizontal detail with signed weights computed on a synthetic grid.",
+        Grade "FeatherKernel" "Soften detail with a normalized separable tent filter.",
+        Formation "OrbitPath" "Move solids around a three-point route drawn on the Shape panel.",
+        Formation "Globe" "Rotate a sphere of evenly spaced levels with adjustable wraps.",
+        Portrait "SplitWash" "Drag a line to blend two approved reference layers into the selection.",
+        Portrait "EdgeSoft" "Smooth faint texture while preserving larger edges.",
+        Pulse "Flicker" "Adjust isolated peaks and dips with independent strengths.",
         Grade "Indigo" "Mix three rounds of gentle contrast with a custom shadow color.",
         Grade "ColorDeck" "Balance eight brightness ranges with per-band RGB trims, tabs and a master mix.",
         Grade "Chromapath" "Design a cubic color path with a draggable curve, tint pad and split-tone controls.",

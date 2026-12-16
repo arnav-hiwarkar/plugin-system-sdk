@@ -1,0 +1,22 @@
+craft.live.1 Formation
+# Animate an ordered chain of objects around a triangle with editable corners.
+fn side(a,b,t) = mix(a,b,min(max(t,0),1))
+fn circuit(a,b,c,t) = side(a,b,t) + side(b,c,t-1) - b + side(c,a,t-2) - c
+param ax = slider 0.12 0 1 First X
+param ay = slider 0.81 0 1 First Y
+param bx = slider 0.50 0 1 Second X
+param by = slider 0.14 0 1 Second Y
+param cx = slider 0.85 0 1 Third X
+param cy = slider 0.63 0 1 Third Y
+param speed = slider 1 0 2 Cycles
+view ax auto | Motion | Drag the three corners. | Shape Route
+view ay auto | Motion | | Shape Route
+view bx auto | Motion | | Shape Route
+view by auto | Motion | | Shape Route
+view cx auto | Motion | | Shape Route
+view cy auto | Motion | | Shape Route
+view speed dial | Motion
+a = join(ax,ay,0.25)
+b = join(bx,by,0.75)
+c = join(cx,cy,0.50)
+return circuit(a,b,c,3 * fract(x(source()) * 0.9 + speed * time()))

@@ -1,0 +1,67 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.local.flicker",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Pulse": {
+      "radius": 4,
+      "max_stops": 0.45,
+      "cut": 0.42,
+      "strength": 0.8
+    }
+  },
+  "program": [
+    "slider0 = slider 0.02 0.001 0.15 Threshold",
+    "slider1 = slider 0.65 0 1 Lift",
+    "slider2 = slider 0.8 0 1 Reduction",
+    "previous3 = previous",
+    "value4 = value 0.2126",
+    "value5 = value 0.7152",
+    "value6 = value 0.0722",
+    "join7 = join value4 value5 value6",
+    "dot8 = dot previous3 join7",
+    "meter9 = meter",
+    "dot10 = dot meter9 join7",
+    "next11 = next",
+    "dot12 = dot next11 join7",
+    "value13 = value 0",
+    "sub14 = sub value13 dot8",
+    "sub15 = sub value13 dot10",
+    "sub16 = sub value13 dot12",
+    "value17 = value 3",
+    "mul18 = mul slider0 value17",
+    "max19 = max sub14 sub16",
+    "sub20 = sub sub15 max19",
+    "smooth21 = smooth slider0 mul18 sub20",
+    "mul22 = mul slider1 smooth21",
+    "max23 = max dot8 dot12",
+    "sub24 = sub dot10 max23",
+    "smooth25 = smooth slider0 mul18 sub24",
+    "mul26 = mul slider2 smooth25",
+    "value27 = value 1",
+    "join28 = join mul22 mul26 value27"
+  ],
+  "layout": {
+    "Lift": {
+      "tab": "Flicker",
+      "view": "dial"
+    },
+    "Reduction": {
+      "tab": "Flicker",
+      "view": "dial"
+    },
+    "Threshold": {
+      "hint": "Ignore small changes in frame brightness.",
+      "tab": "Flicker",
+      "view": "dial"
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.local.edgesoft",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 3,
+      "detail_gain": 0.4,
+      "tone_gain": 1.0
+    }
+  },
+  "program": [
+    "slider0 = slider 0.14 0.01 0.6 Edge threshold",
+    "slider1 = slider 0.65 0 1 Softening",
+    "original2 = original",
+    "detail3 = detail",
+    "mul4 = mul slider1 detail3",
+    "value5 = value 1",
+    "value6 = value 0.25",
+    "mul7 = mul slider0 value6",
+    "length8 = length detail3",
+    "smooth9 = smooth mul7 slider0 length8",
+    "sub10 = sub value5 smooth9",
+    "mul11 = mul mul4 sub10",
+    "sub12 = sub original2 mul11"
+  ],
+  "layout": {
+    "Edge threshold": {
+      "hint": "Raise to soften stronger texture.",
+      "tab": "Texture",
+      "view": "dial"
+    },
+    "Softening": {
+      "tab": "Texture",
+      "view": "dial"
+    }
+  }
+}

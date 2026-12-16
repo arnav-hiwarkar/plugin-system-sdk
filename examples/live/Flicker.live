@@ -1,0 +1,15 @@
+craft.live.1 Pulse
+# Correct isolated dips and peaks independently. Leave sustained changes alone.
+fn spike(a, b, c, threshold) = smooth(threshold, threshold * 3, b - max(a, c))
+fn dip(a, b, c, threshold) = spike(-a, -b, -c, threshold)
+fn brightness(rgb) = dot(rgb, join(0.2126, 0.7152, 0.0722))
+param threshold = slider 0.02 0.001 0.15 Threshold
+param lift = slider 0.65 0 1 Lift
+param cut = slider 0.8 0 1 Reduction
+view threshold dial | Flicker | Ignore small changes in frame brightness.
+view lift dial | Flicker
+view cut dial | Flicker
+a = brightness(previous())
+b = brightness(meter())
+c = brightness(next())
+return join(lift * dip(a,b,c,threshold), cut * spike(a,b,c,threshold), 1)
