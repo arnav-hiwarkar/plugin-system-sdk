@@ -125,6 +125,40 @@ impl Simulation {
     /// Use a sphere proxy per instance. Integrate eight fixed substeps between each pair
     /// of native poses. Springs connect adjacent centers at their original separation.
     pub fn poses(&self, layout: &Formation, field: Option<&Field>, stopped: impl Fn() -> bool) -> Result<Vec<Instance>, &'static str> {
+        self.integrate(self.spheres(layout, field, &stopped)?, stopped)
+    }
+
+    /// Scale each collision diameter independently while preserving rendered sizes.
+    /// The factors follow formation order and must be positive and at most sixteen.
+    pub fn poses_with_scales(
+        &self,
+        layout: &Formation,
+        field: Option<&Field>,
+        diameter_scales: &[f32],
+        stopped: impl Fn() -> bool,
+    ) -> Result<Vec<Instance>, &'static str> {
+        if diameter_scales.len() != usize::from(layout.count) || !diameter_scales.iter().all(|&s| s > 0.0 && s <= 16.0) {
+            return Err("Supply one positive collision diameter scale up to 16 per solid.");
+        }
+        let mut bodies = self.spheres(layout, field, &stopped)?;
+        let mut sizes = [0.0; Formation::MOTION_LIMIT as usize];
+        for ((body, &scale), original) in bodies.iter_mut().zip(diameter_scales).zip(&mut sizes) {
+            *original = body.size;
+            body.size *= scale;
+            if body.size == 0.0 {
+                return Err("Collision diameter is too small.");
+            }
+        }
+        let mut poses = self.integrate(bodies, stopped)?;
+        for row in poses.chunks_exact_mut(diameter_scales.len()) {
+            for (pose, size) in row.iter_mut().zip(sizes.iter()) {
+                pose.size = *size;
+            }
+        }
+        Ok(poses)
+    }
+
+    fn spheres(&self, layout: &Formation, field: Option<&Field>, stopped: &impl Fn() -> bool) -> Result<Vec<Instance>, &'static str> {
         self.validate()?;
         if self.layer_radius.is_some() {
             return Err("A Formation needs sphere simulation v1.");
@@ -133,7 +167,7 @@ impl Simulation {
         if stopped() {
             return Err("Simulation cancelled.");
         }
-        self.integrate(layout.instances(field)?, stopped)
+        layout.instances(field)
     }
 
     fn integrate(&self, mut bodies: Vec<Instance>, stopped: impl Fn() -> bool) -> Result<Vec<Instance>, &'static str> {
@@ -296,5 +330,40 @@ impl Motion {
             }
         }
         Ok(tracks)
+    }
+}
+
+#[cfg(test)]
+mod collision_tests {
+    use super::*;
+
+    #[test]
+    fn proxy_diameters_drive_contacts_without_changing_native_sizes() {
+        let layout = Formation { count: 2, size: 0.1, ..Formation::default() };
+        let sim = Simulation { floor: -0.8, ..Simulation::default() };
+        let original = sim.poses(&layout, None, || false).unwrap();
+        assert_eq!(original, sim.poses_with_scales(&layout, None, &[1., 1.], || false).unwrap());
+        let scaled = sim.poses_with_scales(&layout, None, &[2., 0.5], || false).unwrap();
+        for (i, (a, b)) in original.iter().zip(&scaled).enumerate() {
+            assert_eq!(a.size, b.size);
+            assert_eq!(a.color, b.color);
+            let limit = sim.floor - a.size * [1.0, 0.25][i % 2];
+            assert!(b.center[1] <= limit);
+            if i < 2 {
+                assert_eq!(b.center[1], limit);
+            }
+        }
+        assert!(Simulation { pin_first: true, ..sim }.poses_with_scales(&layout, None, &[2., 1.], || false).is_err());
+    }
+
+    #[test]
+    fn proxy_limits_and_cancellation_precede_output() {
+        let layout = Formation { count: 1, ..Formation::default() };
+        let sim = Simulation::default();
+        for factors in [&[][..], &[0.0], &[-1.], &[f32::NAN], &[f32::INFINITY], &[16.1], &[1., 1.]] {
+            assert!(sim.poses_with_scales(&layout, None, factors, || false).is_err());
+        }
+        assert!(sim.poses_with_scales(&layout, None, &[16.], || false).is_ok());
+        assert!(sim.poses_with_scales(&layout, None, &[1.], || true).is_err());
     }
 }
