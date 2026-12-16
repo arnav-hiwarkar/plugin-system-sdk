@@ -12,7 +12,17 @@ impl Drop for Active {
 }
 
 pub fn start(mode: &str) -> Result<Active, &'static str> {
-    if !matches!(mode, "--kernel-worker" | "--iris-worker" | "--relief-worker" | "--rgb-worker" | "--curve-worker") {
+    if !matches!(
+        mode,
+        "--kernel-worker"
+            | "--kernel2-worker"
+            | "--kernel3-worker"
+            | "--kernel4-worker"
+            | "--iris-worker"
+            | "--relief-worker"
+            | "--rgb-worker"
+            | "--curve-worker"
+    ) {
         return Err("Unknown worker mode.");
     }
     let path = std::env::current_exe().and_then(|path| path.canonicalize()).map_err(|_| "Cannot locate the author worker.")?;

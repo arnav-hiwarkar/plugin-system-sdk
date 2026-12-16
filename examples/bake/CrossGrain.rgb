@@ -1,0 +1,13 @@
+craft.rgb.2
+# Two stages. Smooth vertically, then sharpen horizontally.
+let x = abs(r - 0.5)
+let y = abs(g - 0.5)
+if b == 0
+    r = (x == 0) * (1 - y) / 2
+    g = 0
+    b = 0
+else
+    r = (x == 0) * (y == 0)
+    g = (x > 0) * (y == 0) / 4
+    b = r / 30
+end

@@ -24,6 +24,22 @@ Each output triple encodes one signed weight as `(r - g) * (1 + 15 * b)`. Leave 
 
 [Feather](../examples/bake/Feather.rgb) softens detail with a separable tent. [Chisel](../examples/bake/Chisel.rgb) subtracts half of each horizontal neighbor from twice the center. Change the two coordinate tests in Chisel to sharpen vertically. Both formulas are original examples. Only the nine weights and ordinary Grade settings and controls enter the recipe. The editor applies the filter to RGB with repeated edge pixels and preserves alpha.
 
+## Bake two to four filters from one formula
+
+Review the source, then grant the exact stage count in the CLI. These original examples use two different ways to vary a kernel. [CrossGrain](../examples/bake/CrossGrain.rgb) branches to smooth vertically and then sharpen horizontally. [TurningBlur](../examples/bake/TurningBlur.rgb) rotates the sampling direction by 45° per stage with four stages. Try three stages to change the spacing.
+
+```sh
+craft-ext bake examples/bake/CrossGrain.rgb --allow-generated-kernel-stack 2 --id studio.example.crossgrain
+craft-ext bake examples/bake/TurningBlur.rgb --allow-generated-kernel-stack 4 --id studio.example.turning
+# Inspect the JSON before packaging.
+craft-ext pack studio.example.crossgrain.json
+craft-ext pack studio.example.turning.json
+```
+
+Each stage receives the same nine positions. Input `b` is the zero-based stage index divided by the final index, so three stages receive 0, 0.5 and 1. Save it before setting output `b`, which still controls weight scale. The formula runs afresh for each tap. In the editor the filters run in order, each reading the previous image with repeated edges. Each stage has its own Amount, Gain and Lift. The resulting `.craftplugin` contains the sampled kernels and ordinary recipe controls.
+
+One snapshot, worker, cancellation and deadline cover the whole stack. The per-sample assignment bound times the stage count must fit 512, allowing at most 256, 170 or 128 assignments respectively. Each stage must pass the single-kernel checks. At the authored defaults, take the sum of absolute weights for each stage. Both the running sum and running product of these norms must stay at or below 16. A failed stage discards the whole result. Press Enter in an interactive terminal to cancel.
+
 ## Write a program
 
 ```text

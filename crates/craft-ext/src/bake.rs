@@ -14,6 +14,7 @@ use legacy::{Op, REGISTERS};
 use program::Program;
 use std::{path::Path, time::Instant};
 use wire::Domain;
+pub use wire::Stages;
 
 type Result<T> = std::result::Result<T, &'static str>;
 
@@ -22,6 +23,7 @@ type Result<T> = std::result::Result<T, &'static str>;
 pub enum Target {
     Grid,
     Kernel,
+    KernelStack(Stages),
     Curve(Reference),
 }
 
@@ -30,6 +32,7 @@ impl Target {
         match self {
             Self::Grid => Domain::Grid,
             Self::Kernel => Domain::Kernel,
+            Self::KernelStack(n) => Domain::Stack(n),
             Self::Curve(_) => Domain::Curve,
         }
     }
@@ -66,7 +69,11 @@ impl Source {
     pub fn bake(&self, target: Target, id: &str, current: impl Fn() -> bool) -> std::result::Result<Draft, String> {
         let draft = match target {
             Target::Grid => Draft::from_cube(id, wire::bake(target.domain(), &self.bytes, &current)?.as_bytes())?,
-            Target::Kernel => kernel::draft(id, wire::request(Domain::Kernel, &self.bytes, &current, kernel::weights)?)?,
+            Target::Kernel | Target::KernelStack(_) => {
+                let domain = target.domain();
+                let taps = wire::request(domain, &self.bytes, &current, |reply| kernel::decode(domain, reply))?;
+                kernel::draft(id, taps)?
+            }
             Target::Curve(op) => SampledCurve::read(wire::bake(target.domain(), &self.bytes, &current)?.as_bytes())?.draft(id, op)?,
         };
         draft.recipe()?.pack()?;
@@ -80,6 +87,9 @@ pub fn worker_entry() -> Option<bool> {
     let domain = match args.next()?.to_str()? {
         "--rgb-worker" => Domain::Grid,
         "--kernel-worker" => Domain::Kernel,
+        "--kernel2-worker" => Domain::Stack(Stages::Two),
+        "--kernel3-worker" => Domain::Stack(Stages::Three),
+        "--kernel4-worker" => Domain::Stack(Stages::Four),
         "--curve-worker" => Domain::Curve,
         _ => return None,
     };
@@ -153,7 +163,16 @@ pub fn command(
         [file, "--allow-generated-grid", "--id", id] => run(file, id, Target::Grid),
         [file, "--allow-generated-curve", op, "--id", id] => run(file, id, Target::Curve(operation(op)?)),
         [file, "--allow-generated-kernel", "--id", id] => run(file, id, Target::Kernel),
-        _ => Err("Use bake <source.rgb> <--allow-generated-grid|--allow-generated-curve operation|--allow-generated-kernel> --id <owned-id>.".into()),
+        [file, "--allow-generated-kernel-stack", count, "--id", id] => {
+            let stages = match *count {
+                "2" => Stages::Two,
+                "3" => Stages::Three,
+                "4" => Stages::Four,
+                _ => return Err("Choose 2, 3 or 4 kernel stages.".into()),
+            };
+            run(file, id, Target::KernelStack(stages))
+        }
+        _ => Err("Use bake <source.rgb> <--allow-generated-grid|--allow-generated-curve operation|--allow-generated-kernel|--allow-generated-kernel-stack 2..4> --id <owned-id>.".into()),
     }
 }
 

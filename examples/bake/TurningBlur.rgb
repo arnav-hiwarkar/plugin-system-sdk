@@ -1,0 +1,13 @@
+craft.rgb.2
+# Rotate a normalized three-tap blur through a half-turn minus one step.
+# Four stages visit horizontal, diagonal, vertical and the other diagonal.
+let angle = b * 2.35619449
+let x = round(cos(angle))
+let y = round(sin(angle))
+let u = 2 * r - 1
+let v = 2 * g - 1
+let center = (u == 0) * (v == 0)
+let along = (u * y == v * x)
+r = (along + center) / 4
+g = 0
+b = 0

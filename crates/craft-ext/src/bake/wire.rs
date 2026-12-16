@@ -11,10 +11,18 @@ use std::{
 
 const EDGE: usize = 17;
 #[derive(Clone, Copy, PartialEq)]
+pub enum Stages {
+    Two = 2,
+    Three = 3,
+    Four = 4,
+}
+
+#[derive(Clone, Copy, PartialEq)]
 pub enum Domain {
     Grid,
     Curve,
     Kernel,
+    Stack(Stages),
 }
 impl Domain {
     fn dimensions(self) -> (usize, usize, usize) {
@@ -22,6 +30,7 @@ impl Domain {
             Self::Grid => (EDGE, EDGE, EDGE),
             Self::Curve => (EDGE, 1, 1),
             Self::Kernel => (3, 3, 1),
+            Self::Stack(n) => (3, 3, n as usize),
         }
     }
     pub fn count(self) -> usize {
@@ -29,11 +38,12 @@ impl Domain {
         width * height * depth
     }
     pub(super) fn plane(self, z: usize) -> Vec<[f32; 4]> {
-        let (width, height, _) = self.dimensions();
+        let (width, height, depth) = self.dimensions();
         let axis = |i: usize| i as f32 / (width - 1) as f32;
         (0..width * height)
             .map(|i| match self {
                 Self::Grid | Self::Kernel => [axis(i % width), axis(i / width), axis(z), 1.0],
+                Self::Stack(_) => [axis(i % width), axis(i / width), z as f32 / (depth - 1) as f32, 1.0],
                 Self::Curve => [axis(i), axis(i), axis(i), 1.0],
             })
             .collect()
@@ -43,6 +53,9 @@ impl Domain {
             Self::Grid => b"RGB17v01",
             Self::Curve => b"XYZ17v01",
             Self::Kernel => b"KRN03v01",
+            Self::Stack(Stages::Two) => b"STK02v01",
+            Self::Stack(Stages::Three) => b"STK03v01",
+            Self::Stack(Stages::Four) => b"STK04v01",
         }
     }
     fn ready(self) -> &'static [u8; 8] {
@@ -50,6 +63,7 @@ impl Domain {
             Self::Grid => b"RGBready",
             Self::Curve => b"XYZready",
             Self::Kernel => b"KRNready",
+            Self::Stack(_) => b"STKready",
         }
     }
     fn arg(self) -> &'static str {
@@ -57,7 +71,18 @@ impl Domain {
             Self::Grid => "--rgb-worker",
             Self::Curve => "--curve-worker",
             Self::Kernel => "--kernel-worker",
+            Self::Stack(Stages::Two) => "--kernel2-worker",
+            Self::Stack(Stages::Three) => "--kernel3-worker",
+            Self::Stack(Stages::Four) => "--kernel4-worker",
         }
+    }
+    // Share the original single-kernel work budget across all stages.
+    fn parse(self, source: &[u8]) -> Result<Program> {
+        let program = Program::parse(source)?;
+        if matches!(self, Self::Stack(n) if program.assignments() > 512 / n as usize) {
+            return Err("Use at most 512 assignments per tap across all kernel stages.");
+        }
+        Ok(program)
     }
     fn len(self) -> usize {
         self.count() * 12 + self.tag().len()
@@ -83,7 +108,7 @@ pub fn worker<K>(
     ready.write_all(domain.ready()).and_then(|()| ready.flush()).map_err(|_| "Parent left.")?;
     drop(ready);
     let until = Instant::now() + Duration::from_secs(4);
-    let program = Program::parse(&source(io::stdin().lock())?)?;
+    let program = domain.parse(&source(io::stdin().lock())?)?;
     let kernel = prepare(program)?;
     let mut reply = Vec::with_capacity(domain.len());
     reply.extend(domain.tag());
@@ -123,7 +148,7 @@ fn transfer(domain: Domain, mut input: impl Write, mut output: impl Read, source
 
 pub(super) fn request<T>(domain: Domain, source: &[u8], current: impl Fn() -> bool, decode: impl FnOnce(&[u8]) -> Result<T>) -> Result<T> {
     static SLOT: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    Program::parse(source)?;
+    domain.parse(source)?;
     if !current() {
         return Err("Cancelled before starting.");
     }
@@ -176,7 +201,7 @@ pub(super) fn sample(word: &[u8]) -> Result<f32> {
 }
 
 pub fn bake(domain: Domain, source: &[u8], current: impl Fn() -> bool) -> Result<String> {
-    if domain == Domain::Kernel {
+    if matches!(domain, Domain::Kernel | Domain::Stack(_)) {
         return Err("A kernel requires an optical recipe.");
     }
     request(domain, source, current, |reply| {

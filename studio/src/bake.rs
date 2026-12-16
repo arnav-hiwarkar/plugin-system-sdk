@@ -1,4 +1,4 @@
-use craft_ext::bake::{Source, Target};
+use craft_ext::bake::{Source, Stages, Target};
 use craft_plugin_review::{Draft, PreviewTask, reference::Reference};
 use eframe::egui::{self, Ui};
 use rfd::FileDialog;
@@ -83,6 +83,15 @@ impl Dialog {
             });
             ui.selectable_value(&mut self.target, Target::Grid, "Grade · 17³ SDR color table");
             ui.selectable_value(&mut self.target, Target::Kernel, "Optics · 3×3 signed filter");
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Signed filters");
+                for (n, title) in [(Stages::Two, "2 passes"), (Stages::Three, "3 passes"), (Stages::Four, "4 passes")] {
+                    ui.selectable_value(&mut self.target, Target::KernelStack(n), title);
+                }
+            });
+            if let Target::KernelStack(_) = self.target {
+                ui.label("Each pass samples a 3×3 grid. Use the blue input to choose the stage. Review the ordered filters before saving.");
+            }
             if self.target == Target::Kernel {
                 ui.label("Nine coordinates supply the weights. Red adds, green subtracts and blue sets the scale. Preview the filter before saving.");
             }
