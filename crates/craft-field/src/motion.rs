@@ -106,6 +106,8 @@ fn add(a: &mut V, b: V, k: f32) {
     }
 }
 
+type FloorSupport<'a> = dyn Fn(usize, &Instance) -> Result<f64, &'static str> + 'a;
+
 impl Simulation {
     pub fn validate(&self) -> Result<(), &'static str> {
         match (self.version, self.layer_radius) {
@@ -125,7 +127,7 @@ impl Simulation {
     /// Use a sphere proxy per instance. Integrate eight fixed substeps between each pair
     /// of native poses. Springs connect adjacent centers at their original separation.
     pub fn poses(&self, layout: &Formation, field: Option<&Field>, stopped: impl Fn() -> bool) -> Result<Vec<Instance>, &'static str> {
-        self.integrate(self.spheres(layout, field, &stopped)?, stopped)
+        self.integrate(self.spheres(layout, field, &stopped)?, None, stopped)
     }
 
     /// Scale each collision diameter independently while preserving rendered sizes.
@@ -137,10 +139,55 @@ impl Simulation {
         diameter_scales: &[f32],
         stopped: impl Fn() -> bool,
     ) -> Result<Vec<Instance>, &'static str> {
-        if diameter_scales.len() != usize::from(layout.count) || !diameter_scales.iter().all(|&s| s > 0.0 && s <= 16.0) {
+        self.contacts(layout, field, Some(diameter_scales), None, &stopped)
+    }
+
+    /// Measure signed reach toward +Y in multiples of original size, once per fixed
+    /// orientation (at most 48 calls). Negative reach places an off-center mesh
+    /// above its origin. Optional diameter scales affect only pairs and springs.
+    pub fn poses_with_floor_support(
+        &self,
+        layout: &Formation,
+        field: Option<&Field>,
+        diameter_scales: Option<&[f32]>,
+        support: impl Fn(usize, &Instance) -> Result<f64, &'static str>,
+        stopped: impl Fn() -> bool,
+    ) -> Result<Vec<Instance>, &'static str> {
+        self.contacts(layout, field, diameter_scales, Some(&support), &stopped)
+    }
+
+    fn contacts(
+        &self,
+        layout: &Formation,
+        field: Option<&Field>,
+        diameter_scales: Option<&[f32]>,
+        support: Option<&FloorSupport<'_>>,
+        stopped: &impl Fn() -> bool,
+    ) -> Result<Vec<Instance>, &'static str> {
+        if diameter_scales.is_some_and(|d| d.len() != usize::from(layout.count) || !d.iter().all(|&s| s > 0.0 && s <= 16.0)) {
             return Err("Supply one positive collision diameter scale up to 16 per solid.");
         }
-        let mut bodies = self.spheres(layout, field, &stopped)?;
+        let mut bodies = self.spheres(layout, field, stopped)?;
+        let mut limits = [0.0; Formation::MOTION_LIMIT as usize];
+        if let Some(measure) = support {
+            for (i, body) in bodies.iter().enumerate() {
+                if stopped() {
+                    return Err("Simulation cancelled.");
+                }
+                let reach = measure(i, body)?;
+                let limit = f64::from(self.floor) - reach * f64::from(body.size);
+                if !(-8.0..=8.0).contains(&reach) || !(-8.0..=8.0).contains(&limit) {
+                    return Err("Keep floor support within eight object sizes and contact within eight layout spans.");
+                }
+                // Round toward the free side of the plane at the solver boundary.
+                let rounded = limit as f32;
+                limits[i] = if f64::from(rounded) > limit { rounded.next_down() } else { rounded };
+            }
+        }
+        let floor_limits = support.map(|_| &limits[..bodies.len()]);
+        let Some(diameter_scales) = diameter_scales else {
+            return self.integrate(bodies, floor_limits, stopped);
+        };
         let mut sizes = [0.0; Formation::MOTION_LIMIT as usize];
         for ((body, &scale), original) in bodies.iter_mut().zip(diameter_scales).zip(&mut sizes) {
             *original = body.size;
@@ -149,7 +196,7 @@ impl Simulation {
                 return Err("Collision diameter is too small.");
             }
         }
-        let mut poses = self.integrate(bodies, stopped)?;
+        let mut poses = self.integrate(bodies, floor_limits, stopped)?;
         for row in poses.chunks_exact_mut(diameter_scales.len()) {
             for (pose, size) in row.iter_mut().zip(sizes.iter()) {
                 pose.size = *size;
@@ -170,7 +217,7 @@ impl Simulation {
         layout.instances(field)
     }
 
-    fn integrate(&self, mut bodies: Vec<Instance>, stopped: impl Fn() -> bool) -> Result<Vec<Instance>, &'static str> {
+    fn integrate(&self, mut bodies: Vec<Instance>, floor_limits: Option<&[f32]>, stopped: impl Fn() -> bool) -> Result<Vec<Instance>, &'static str> {
         let dimensions = if self.layer_radius.is_some() { 2 } else { 3 };
         let n = bodies.len();
         if self.pin_first && n == 1 {
@@ -182,7 +229,7 @@ impl Simulation {
             velocity[0] = [0.0; 3];
         }
         for (i, body) in bodies.iter_mut().enumerate() {
-            let limit = self.floor - body.size * 0.5;
+            let limit = floor_limits.map_or(self.floor - body.size * 0.5, |limits| limits[i]);
             if body.center[1] > limit {
                 if i < fixed {
                     return Err("The anchored body intersects the floor. Raise the first body or move the floor down.");
@@ -254,7 +301,7 @@ impl Simulation {
                     }
                 }
                 for i in fixed..n {
-                    let limit = self.floor - bodies[i].size * 0.5;
+                    let limit = floor_limits.map_or(self.floor - bodies[i].size * 0.5, |limits| limits[i]);
                     if bodies[i].center[1] > limit {
                         bodies[i].center[1] = limit;
                         if velocity[i][1] > 0.0 {
@@ -319,7 +366,7 @@ impl Motion {
             }
             bodies.push(Instance { center, size: 2.0 * radius, angles: [0.0; 3], color: [0.0; 3] });
         }
-        let poses = simulation.integrate(bodies, stopped)?;
+        let poses = simulation.integrate(bodies, None, stopped)?;
         let mut tracks = self.tracks(field, count)?;
         for (i, track) in tracks.iter_mut().enumerate() {
             for (pose, sample) in track.iter_mut().enumerate() {
@@ -365,5 +412,37 @@ mod collision_tests {
         }
         assert!(sim.poses_with_scales(&layout, None, &[16.], || false).is_ok());
         assert!(sim.poses_with_scales(&layout, None, &[1.], || true).is_err());
+    }
+
+    #[test]
+    fn signed_floor_support_is_independent_of_pair_scale() {
+        let layout = Formation { count: 2, size: 0.125, ..Default::default() };
+        let sim = Simulation { floor: -0.75, ..Default::default() };
+        let poses = sim
+            .poses_with_floor_support(
+                &layout,
+                None,
+                Some(&[2.0, 0.5]),
+                |i, body| {
+                    assert_eq!(body.size, layout.size);
+                    Ok([0.25, -0.125][i])
+                },
+                || false,
+            )
+            .unwrap();
+        for (i, p) in poses.iter().enumerate() {
+            let limit = [-0.78125, -0.734375][i % 2];
+            assert!(p.center[1] <= limit);
+            assert_eq!(p.size, layout.size);
+            if i < 2 {
+                assert_eq!(p.center[1], limit);
+            }
+        }
+        for invalid in [f64::NAN, f64::INFINITY, -8.01, 8.01] {
+            assert!(sim.poses_with_floor_support(&layout, None, None, |_, _| Ok(invalid), || false).is_err());
+        }
+        assert!(sim.poses_with_floor_support(&layout, None, None, |_, _| Ok(0.0), || true).is_err());
+        let pinned = Simulation { pin_first: true, floor: 0.0625, ..sim };
+        assert!(pinned.poses_with_floor_support(&layout, None, None, |_, _| Ok(1.0), || false).is_err());
     }
 }
