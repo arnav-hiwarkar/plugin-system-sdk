@@ -6,6 +6,13 @@ Use the kit and editors from the same local handoff. These are development inter
 The source and package pairs in [examples/recipes](../examples/recipes/) are ready for the
 editor workflow. The desktop builds are local development builds.
 
+For a first interactive tool try [SplitWash](../examples/live/SplitWash.live). Its two
+point pairs share one Path group. PhotoCraft uses those controls to blend two separately
+approved reference layers into the selection. [OrbitPath](../examples/live/OrbitPath.live)
+uses a closed Shape group to animate a 3D formation in EffectCraft. [Flicker](../examples/live/Flicker.live)
+uses neighboring brightness measurements within a shot in FilmCraft. For audio samples
+use a [version 1 processing chain](audio.md) in the CLI or FilmCraft.
+
 ## Start with an algorithm or a file
 
 [Write a formula](live.md) in Studio or a text editor. A loop expands to a finite graph at author time. [Place objects from an OBJ](mesh.md), [build a path](spatial.md) or [turn a palette into a Grade](portable.md). The optional --for flag checks the chosen editor before writing source and package together. Add --revision for a new pair named by digest. Keep input paths separate from outputs.

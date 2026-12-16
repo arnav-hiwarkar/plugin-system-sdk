@@ -9,7 +9,14 @@ craft-ext audio examples/audio/echo.json --input take.wav --output take-echo.wav
 
 [Voice](../examples/audio/voice.json) rolls off rumble, compresses peaks, adds makeup gain and hard clips at −1 dBFS. Reduce the gain if clipping sounds harsh. [Echo](../examples/audio/echo.json) softens the top end of the entire signal and repeats every quarter second. Add silence to the input to hear the tail beyond the last note.
 
-This is a local author tool. It has no editor, device or package integration. The JSON contains only ordered processing stages. The command reads regular files, refuses existing outputs and writes a fresh WAV with the same frame count, rate and channel count. Metadata, cue points and other ancillary chunks are dropped. Samples are rounded to signed 16-bit with saturation and no dithering.
+The same JSON opens in the local FilmCraft build under **Clip → Audio Chain…**. Select
+a normal-speed, file-backed audio clip on a mono or stereo track without Remix. Review
+the steps before allowing a two-second private waveform preview. Apply copies the stages
+into a native clip effect for playback and export. Undo removes the edit. A seek can
+rebuild up to ten seconds of history, so long tails can differ from uninterrupted playback.
+The chain is a separate data file, outside the .craftplugin package catalog.
+
+The command-line processor works directly on PCM16. The command reads regular files, refuses existing outputs and writes a fresh WAV with the same frame count, rate and channel count. Metadata, cue points and other ancillary chunks are dropped. Samples are rounded to signed 16-bit with saturation and no dithering.
 
 Use little-endian RIFF/WAVE with a single standard 16-byte PCM format chunk before a single nonempty data chunk. Mono and stereo at 8,000–192,000 Hz are accepted. Limits are 65 MiB per file, 1,024 chunks and 33,554,432 individual samples (about 5 min 49 s at 48 kHz stereo). The CLI holds the WAV in memory.
 
