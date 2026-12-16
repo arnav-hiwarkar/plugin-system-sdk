@@ -48,9 +48,21 @@ pub(super) fn decode(domain: wire::Domain, reply: &[u8]) -> Result<Vec<[f32; 9]>
 pub(super) fn draft(id: &str, kernels: Vec<[f32; 9]>) -> std::result::Result<Draft, String> {
     let grade = Settings::Grade { contrast: 1.0, saturation: 1.0, strength: 1.0 };
     let mut draft = Draft::from(Recipe::new(id, [1, 0, 0], grade)?);
+    let count = kernels.len();
     let passes = kernels.into_iter().map(|weights| Pass::Kernel { weights, amount: 1.0, gain: 1.0, bias: 0.0 }).collect();
     draft.optics = Some(Optics { version: 2, passes });
-    draft.with_optical_panel()
+    let mut panel = draft.with_optical_panel()?;
+    // Optical panel labels start with the one-based pass for stacked filters.
+    // Keep the controls together even on narrow editor inspectors.
+    if count > 1 {
+        for (label, style) in &mut panel.layout {
+            let (pass, _) = label.split_once(' ').ok_or("Missing generated kernel pass number.")?;
+            style.tab = format!("Pass {pass}");
+            style.section.clear();
+        }
+        panel.recipe()?;
+    }
+    Ok(panel)
 }
 
 #[cfg(test)]
@@ -168,6 +180,13 @@ mod stack_tests {
         let package = recipe.pack().unwrap();
         assert!(!craft_plugin_review::Review::default().import(&package).unwrap().enabled);
         assert_eq!(recipe.controls().unwrap().len(), 6);
+        for pass in 1..=2 {
+            for name in ["Amount", "Gain", "Lift"] {
+                let style = &recipe.layout[&format!("{pass} {name}")];
+                assert_eq!(style.tab, format!("Pass {pass}"));
+                assert!(style.section.is_empty());
+            }
+        }
         let stack = recipe.optics.as_ref().unwrap().bind(recipe.field.as_ref(), 1.0, 1.0, 1.0).unwrap();
         assert_eq!(stack.passes().len(), taps.len());
         for (pass, expected) in stack.passes().iter().zip(taps) {

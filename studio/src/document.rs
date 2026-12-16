@@ -44,7 +44,7 @@ impl Artifact {
             budget: offer.portrait_budget(),
             cost: recipe.field.as_ref().map(|f| f.plan_cost()).transpose()?,
             destinations: offer.destinations(),
-            field: offer.field_summary().map(str::to_owned),
+            field: offer.field_summary().map(|summary| summary.replace(" → ", " / ")),
             controls: offer.controls,
             colors: offer.colors,
             permission: offer.permission,
