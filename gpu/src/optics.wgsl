@@ -35,13 +35,20 @@ fn significand(bits:u32)->u32 {
 fn unit_ratio(numerator:f32, denominator:f32)->f32 {
     if numerator<=0.0 {return 0.0;}
     if numerator>=denominator {return 1.0;}
+    return positive_ratio(numerator,denominator);
+}
+
+// Diffusion also divides by alpha and by the edge normalization term.
+// These quotients need the same residual correction without clamping to one.
+fn positive_ratio(numerator:f32, denominator:f32)->f32 {
+    if numerator==0.0 || denominator==1.0 {return numerator;}
     let a=bitcast<u32>(numerator);
     let b=bitcast<u32>(denominator);
     let x=significand(a);
     let y=significand(b);
     let shift=select(0u,1u,x<y);
     let exponent=i32(a>>23u)-i32(b>>23u)+127-i32(shift);
-    if a<0x800000u || exponent<=0 {return rounded(numerator/denominator);}
+    if a<0x800000u || b<0x800000u || exponent<=0 || exponent>=255 {return rounded(numerator/denominator);}
     let scaled=x<<shift;
     var q=u32(rounded(f32(scaled)/f32(y))*8388608.0);
     for(var j=0u;j<8u;j++){
@@ -102,7 +109,8 @@ fn light(p:vec4f)->vec3f{
 fn curve(t:f32,offset:u32)->f32{
     let i=u32(t);
     let a=pattern[i+offset];
-    return a+(pattern[i+offset+1u]-a)*(t-f32(i));
+    let delta=rounded(pattern[i+offset+1u]-a);
+    return rounded(a+rounded(delta*rounded(t-f32(i))));
 }
 
 fn compress(x:f32)->f32{
@@ -121,6 +129,36 @@ fn untone(x:vec3f)->vec3f{
     return vec3f(expand_channel(x.r),expand_channel(x.g),expand_channel(x.b));
 }
 
+fn divide_rgb(v:vec3f,d:f32)->vec3f {
+    if d==1.0 {return v;}
+    return vec3f(positive_ratio(v.r,d),positive_ratio(v.g,d),positive_ratio(v.b,d));
+}
+
+// Match Diffusion::extract, including the CPU's left-to-right luma sum.
+// Keep the opaque path free of three alpha divisions per transfer.
+fn diffusion_light(p:vec4f,perceptual:bool)->vec3f {
+    if p.a==0.0 {return vec3f(0.0);}
+    var color=max(p.rgb,vec3f(0.0));
+    if perceptual {
+        color=rounded3(tone(min(divide_rgb(color,p.a),vec3f(65504.0)))*p.a);
+    }
+    let terms=rounded3(color*cfg.luma.rgb);
+    let level=rounded(rounded(terms.r+terms.g)+terms.b);
+    if level<=0.0 {return vec3f(0.0);}
+    let delta=rounded(level-rounded(cfg.args.x*p.a));
+    let soft=rounded(cfg.args.y*p.a);
+    var excess=max(delta,0.0);
+    if soft>0.0 && abs(delta)<soft {
+        let t=rounded(delta+soft);
+        excess=positive_ratio(rounded(t*t),rounded(4.0*soft));
+    }
+    return rounded3(color*unit_ratio(excess,level));
+}
+
+fn diffusion_scan(v:vec3f,prior:vec3f,feed:f32,q:f32)->vec3f {
+    return rounded3(rounded3(feed*v)+rounded3(q*prior));
+}
+
 // Each invocation owns an entire row or column. Only private work buffers
 // are writable. The caller orders the two directions in separate passes.
 fn diffuse(index:u32, horizontal:bool){
@@ -130,43 +168,38 @@ fn diffuse(index:u32, horizontal:bool){
     let baseIndex=select(index,index*w,horizontal);
     let stride=select(w,1u,horizontal);
     let q=cfg.args.z;
+    let feed=rounded(1.0-q);
     let perceptual=cfg.dims.w==1u;
     var state=vec3f(0.0);
     for(var j=0u;j<count;j++){
         let i=baseIndex+j*stride;
         let p=src[i];
         if horizontal{
-            var glow=vec3f(0.0);
-            if p.a>0.0 {
-                var positive=max(p.rgb,vec3f(0.0));
-                if perceptual { positive=tone(min(positive/p.a,vec3f(65504.0)))*p.a; }
-                glow=light(vec4f(positive,p.a));
-            }
-            state=(1.0-q)*glow+q*state;
+            state=diffusion_scan(diffusion_light(p,perceptual),state,feed,q);
             dst[i]=vec4f(state,p.a);
         }else{
-            state=(1.0-q)*p.rgb+q*state;
+            state=diffusion_scan(p.rgb,state,feed,q);
             src[i]=vec4f(state,p.a);
         }
     }
-    state=state/(1.0+q);
+    state=divide_rgb(state,rounded(1.0+q));
     for(var j=count;j>0u;j--){
         let i=baseIndex+(j-1u)*stride;
         if horizontal{
-            if j!=count {state=(1.0-q)*dst[i].rgb+q*state;}
+            if j!=count {state=diffusion_scan(dst[i].rgb,state,feed,q);}
             dst[i]=vec4f(state,dst[i].a);
         }else{
-            if j!=count {state=(1.0-q)*src[i].rgb+q*state;}
+            if j!=count {state=diffusion_scan(src[i].rgb,state,feed,q);}
             let base=dst[i];
             if base.a>0.0 {
-                var extra=state*cfg.tint.rgb;
+                var extra=rounded3(state*cfg.tint.rgb);
                 let lit=extra>vec3f(0.0);
                 if any(lit){
                     if perceptual{
-                        let x=min(max(base.rgb,vec3f(0.0))/base.a,vec3f(65504.0));
-                        extra=max(untone(tone(x)+extra)-x,vec3f(0.0));
+                        let x=min(divide_rgb(max(base.rgb,vec3f(0.0)),base.a),vec3f(65504.0));
+                        extra=max(rounded3(untone(rounded3(tone(x)+extra))-x),vec3f(0.0));
                     }
-                    dst[i]=vec4f(select(base.rgb,base.rgb+base.a*extra,lit),base.a);
+                    dst[i]=vec4f(select(base.rgb,rounded3(base.rgb+rounded3(base.a*extra)),lit),base.a);
                 }
             }
         }

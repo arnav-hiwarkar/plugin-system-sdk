@@ -853,6 +853,89 @@ mod tests {
         );
     }
 
+    fn check_diffusion(
+        size: [usize; 2],
+        scales: &[f32],
+        knee: f32,
+        perceptual: bool,
+        translucent: bool,
+    ) {
+        use craft_field::optics::Primaries;
+
+        let mut gpu = Renderer::open().expect("GPU adapter");
+        gpu.prepare(SHADER).expect("compile optics");
+        let device = gpu.device.clone();
+        let [w, h] = size;
+        // Saved Aureole at the three midpoint sliders. Unit Strength exposes
+        // the unblended proposal and a missing GPU result must fail the test.
+        let stack = Optics {
+            version: 4,
+            passes: vec![Pass::Diffusion {
+                radius: 12,
+                threshold: 0.5,
+                knee,
+                gain: 2.,
+                tint: [1.; 3],
+                perceptual,
+            }],
+        }
+        .bind(None, 1., 1., 1.)
+        .unwrap();
+        let read = |i: usize| {
+            let a = if translucent {
+                (i % 18) as f32 / 17.
+            } else {
+                1.
+            };
+            let sample = |step: usize| a * ((i * step + i / w) % 997) as f32 / 997.;
+            [sample(137), sample(43), sample(271), a]
+        };
+        for &scale in scales {
+            let expected = stack
+                .render(w, h, scale, Primaries::Rec709, read, || false)
+                .unwrap();
+            let (actual, used) = stack
+                .render_indexed_using(
+                    size,
+                    scale,
+                    Primaries::Rec709,
+                    read,
+                    || false,
+                    |passes, k, pixels| {
+                        checked(&device, || {
+                            gpu.run_optics(passes, k, size, scale, pixels, &|| false)
+                        })
+                        .flatten()
+                    },
+                )
+                .unwrap();
+            assert!(used, "no diffusion proposal at {size:?}, scale {scale}");
+            assert_eq!(actual.len(), expected.len());
+            assert!(expected.iter().enumerate().any(|(i, p)| p[0] > read(i)[0]));
+            for (i, (a, b)) in actual.iter().zip(expected).enumerate() {
+                assert_eq!(
+                    a.map(f32::to_bits),
+                    b.map(f32::to_bits),
+                    "{size:?}, scale {scale}, pixel {i}, GPU {a:?}, CPU {b:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a Metal or Vulkan adapter"]
+    fn aureole_nonuniform_previews_match_cpu_bits() {
+        check_diffusion([384, 216], &[0.2, 0.1, 1.], 0., true, false);
+    }
+
+    #[test]
+    #[ignore = "requires a Metal or Vulkan adapter"]
+    fn aureole_fractional_alpha_and_soft_knee_match_cpu_bits() {
+        check_diffusion([113, 97], &[1., 0.2], 0.17, true, true);
+        check_diffusion([1, 49], &[1.], 0.17, false, true);
+        check_diffusion([65, 1], &[1.], 0.17, true, true);
+    }
+
     // Explicit hardware check. Require a real proposal on each frame so
     // the CPU fallback cannot make an unavailable shader look correct.
     #[test]
