@@ -1,0 +1,45 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.local.indigo",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1.12,
+      "saturation": 0.8,
+      "strength": 1.0
+    }
+  },
+  "program": [
+    "slider0 = slider 0.68 0 1 Mix",
+    "color1 = color 0.06 0.1 0.22 Ink",
+    "source2 = source",
+    "value3 = value 0",
+    "value4 = value 1",
+    "smooth5 = smooth value3 value4 source2",
+    "value6 = value 0.42",
+    "mix7 = mix source2 smooth5 value6",
+    "smooth8 = smooth value3 value4 mix7",
+    "mix9 = mix mix7 smooth8 value6",
+    "smooth10 = smooth value3 value4 mix9",
+    "mix11 = mix mix9 smooth10 value6",
+    "sub12 = sub value4 mix11",
+    "mul13 = mul color1 sub12",
+    "add14 = add mix11 mul13",
+    "mix15 = mix source2 add14 slider0"
+  ],
+  "layout": {
+    "Mix": {
+      "hint": "Adjust how strongly the shadows take on the ink color.",
+      "tab": "Contrast",
+      "view": "dial"
+    }
+  }
+}

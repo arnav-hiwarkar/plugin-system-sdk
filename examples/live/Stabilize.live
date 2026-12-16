@@ -1,0 +1,7 @@
+craft.live.1 Pulse
+param amount = slider 0.65 0 1 Damping
+view amount dial | Correction | Reduce isolated flashes within the same shot.
+target = median(previous(),meter(),next())
+pulse = smooth(0.005, 0.12, distance(meter(), target))
+weight = amount * pulse
+return join(weight, weight, 1)

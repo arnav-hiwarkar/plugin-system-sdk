@@ -1,0 +1,42 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.local.stabilize",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Pulse": {
+      "radius": 4,
+      "max_stops": 0.45,
+      "cut": 0.42,
+      "strength": 0.8
+    }
+  },
+  "program": [
+    "slider0 = slider 0.65 0 1 Damping",
+    "previous1 = previous",
+    "meter2 = meter",
+    "next3 = next",
+    "median4 = median previous1 meter2 next3",
+    "value5 = value 0.005",
+    "value6 = value 0.12",
+    "distance7 = distance meter2 median4",
+    "smooth8 = smooth value5 value6 distance7",
+    "mul9 = mul slider0 smooth8",
+    "value10 = value 1",
+    "join11 = join mul9 mul9 value10"
+  ],
+  "layout": {
+    "Damping": {
+      "hint": "Reduce isolated flashes within the same shot.",
+      "tab": "Correction",
+      "view": "dial"
+    }
+  }
+}

@@ -8,6 +8,7 @@ pub mod curve;
 pub mod fragment;
 pub mod gradient;
 pub mod learn;
+mod live;
 pub mod mesh;
 mod panel;
 pub mod portable;

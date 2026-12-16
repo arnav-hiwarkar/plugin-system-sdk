@@ -1,0 +1,7 @@
+craft.live.1 Formation
+param radius = slider 0.31 0.02 0.45 Radius
+param turns = slider 2 1 4 Turns
+view radius dial | Coil
+view turns dial | Coil
+angle = x(source()) * 6.283185 * turns + time() * 3.14
+return join(0.5 + cos(angle) * radius, x(source()), 0.5 + sin(angle) * radius)

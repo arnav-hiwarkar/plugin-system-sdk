@@ -1,0 +1,10 @@
+craft.live.1 Grade
+# Iterated soft contrast, with editable mix and shadow color.
+param amount = slider 0.68 0 1 Mix
+param tint = color 0.06 0.10 0.22 Ink
+view amount dial | Contrast | Adjust how strongly the shadows take on the ink color.
+a = source()
+repeat 3
+  a = mix(a, smooth(0, 1, a), 0.42)
+end
+return mix(source(), a + tint * (1 - a), amount)

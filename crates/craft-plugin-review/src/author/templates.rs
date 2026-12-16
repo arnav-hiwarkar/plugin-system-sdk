@@ -22,6 +22,7 @@ impl Template {
     /// The first template for each operation supplies its default slider starter.
     pub const ALL: &'static [Self] = templates![
         Grade "Harbor" "Cool shadows and warm highlights.",
+        Grade "Indigo" "Mix three rounds of gentle contrast with a custom shadow color.",
         Grade "ColorDeck" "Balance eight brightness ranges with per-band RGB trims, tabs and a master mix.",
         Grade "Chromapath" "Design a cubic color path with a draggable curve, tint pad and split-tone controls.",
         Grade "Afterlight" "Extract bright regions and bloom in linear light.",
@@ -69,6 +70,9 @@ impl Template {
         Motion "Cascade" "Ease text layers in with an adjustable fade.",
         Motion "Curtain" "Key a horizontal entrance without fading.",
         Formation "Drop" "Launch a row of spheres under gravity.",
+        Formation "Coil" "Turn a helix of editable solids with time.",
+        Formation "WireLantern" "Place solids on edge midpoints from a faceted OBJ lantern.",
+        Formation "FanDrop" "Drop twenty-eight area-weighted samples from the faces of a fan.",
         Formation "Lanyard" "Anchor the first sphere and swing a spring chain.",
         Formation "Chime" "Drop a tethered chain onto a floor.",
         Grade "Marigold" "Recolor blooms using a two-class RGB classifier with eight editable centers.",
@@ -118,6 +122,7 @@ impl Template {
         Dialogue "Crest" "Suppress microphone votes during unusually loud windows.",
         Dialogue "Handover" "Gradually transfer camera priority between two microphones.",
         Pulse "Lantern" "Stabilize exposure with shadow protection.",
+        Pulse "Stabilize" "Dampen isolated flashes using neighboring frame measurements.",
         Pulse "Tape" "Ease into and out of flicker correction while shifting the balance from lift to reduction.",
         Pulse "Outlier" "Reject one-frame brightness spikes using the median of adjacent RGB measurements.",
         Pulse "Blink" "Correct isolated exposure jumps when neighboring frames agree.",
@@ -127,6 +132,7 @@ impl Template {
         Pulse "Rangefinder" "Adapt shadow lift, highlight rolloff and contrast to measured tonal regions.",
         Pulse "Refrain" "Repeat a color sweep on each shot while preserving exposure at the cut.",
         Portrait "Prism" "Split tones between ink and paper colors.",
+        Portrait "Ripples" "Center light ripples with a draggable XY control.",
         Portrait "Inkstone" "Tint a selection with five inks from deep violet to ivory.",
         Portrait "Trio" "Blend two read-only image layers through draggable soft circles with adjustable overlap.",
         Portrait "Vane" "Etch a radial foil pattern with folded polar coordinates and four octaves of noise.",

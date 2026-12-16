@@ -1,0 +1,11 @@
+craft.live.1 Portrait
+param px = slider 0.5 0 1 Light X
+param py = slider 0.5 0 1 Light Y
+param frequency = slider 42 4 96 Frequency
+param strength = slider 0.16 0 0.4 Strength
+view px pad | Light | Drag the light center.
+view py auto | Light
+view frequency dial | Waves
+view strength dial | Waves
+d = distance(uv(), join(px, py, 0))
+return original() + cos(frequency * d) * strength * (1 - smooth(0.12, 0.64, d))

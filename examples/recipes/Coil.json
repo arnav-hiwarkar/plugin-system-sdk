@@ -1,0 +1,66 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.local.coil",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Formation": {
+      "shape": "Cube",
+      "count": 12,
+      "size": 0.105,
+      "spread": 0.68,
+      "depth": 0.3,
+      "twist": 180.0,
+      "start": [
+        0.05,
+        0.72,
+        0.95
+      ],
+      "end": [
+        1.0,
+        0.32,
+        0.08
+      ],
+      "metallic": 0.25,
+      "roughness": 0.4
+    }
+  },
+  "program": [
+    "slider0 = slider 0.31 0.02 0.45 Radius",
+    "slider1 = slider 2 1 4 Turns",
+    "source2 = source",
+    "x3 = x source2",
+    "value4 = value 6.283185",
+    "mul5 = mul x3 value4",
+    "mul6 = mul mul5 slider1",
+    "time7 = time",
+    "value8 = value 3.14",
+    "mul9 = mul time7 value8",
+    "add10 = add mul6 mul9",
+    "value11 = value 0.5",
+    "cos12 = cos add10",
+    "mul13 = mul cos12 slider0",
+    "add14 = add value11 mul13",
+    "sin15 = sin add10",
+    "mul16 = mul sin15 slider0",
+    "add17 = add value11 mul16",
+    "join18 = join add14 x3 add17"
+  ],
+  "layout": {
+    "Radius": {
+      "tab": "Coil",
+      "view": "dial"
+    },
+    "Turns": {
+      "tab": "Coil",
+      "view": "dial"
+    }
+  }
+}

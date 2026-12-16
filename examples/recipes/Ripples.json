@@ -1,0 +1,59 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.local.ripples",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 3,
+      "detail_gain": 0.4,
+      "tone_gain": 1.0
+    }
+  },
+  "program": [
+    "slider0 = slider 0.5 0 1 Light X",
+    "slider1 = slider 0.5 0 1 Light Y",
+    "slider2 = slider 42 4 96 Frequency",
+    "slider3 = slider 0.16 0 0.4 Strength",
+    "uv4 = uv",
+    "value5 = value 0",
+    "join6 = join slider0 slider1 value5",
+    "distance7 = distance uv4 join6",
+    "original8 = original",
+    "mul9 = mul slider2 distance7",
+    "cos10 = cos mul9",
+    "mul11 = mul cos10 slider3",
+    "value12 = value 1",
+    "value13 = value 0.12",
+    "value14 = value 0.64",
+    "smooth15 = smooth value13 value14 distance7",
+    "sub16 = sub value12 smooth15",
+    "mul17 = mul mul11 sub16",
+    "add18 = add original8 mul17"
+  ],
+  "layout": {
+    "Frequency": {
+      "tab": "Waves",
+      "view": "dial"
+    },
+    "Light X": {
+      "hint": "Drag the light center.",
+      "tab": "Light",
+      "view": "pad"
+    },
+    "Light Y": {
+      "tab": "Light"
+    },
+    "Strength": {
+      "tab": "Waves",
+      "view": "dial"
+    }
+  }
+}

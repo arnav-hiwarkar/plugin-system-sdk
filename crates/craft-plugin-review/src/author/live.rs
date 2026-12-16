@@ -1,0 +1,322 @@
+//! Author-only expressions. Lower into ordinary Blocks, with no interpreter in a host.
+use super::{
+    Draft, Node, Recipe, Reference, assignment,
+    blocks::{Block, Op},
+    number,
+};
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+struct Lower {
+    nodes: Vec<Block>,
+    names: BTreeMap<String, u8>,
+    steps: usize,
+    layout: BTreeMap<String, crate::ControlStyle>,
+}
+type Result<T> = std::result::Result<T, String>;
+
+impl Draft {
+    pub const MAX_LIVE_BYTES: usize = 16384;
+
+    /// Expand a craft.live.1 file into editable blocks. Only the returned graph is packaged.
+    pub fn from_live(id: &str, source: &[u8]) -> Result<Self> {
+        if source.len() > Self::MAX_LIVE_BYTES {
+            return Err("Use up to 16 KiB of formula source.".into());
+        }
+        let source = std::str::from_utf8(source).map_err(|_| "Use UTF-8 source.")?;
+        let mut lines = source.lines().enumerate().filter_map(|(i, l)| {
+            let l = l.split('#').next()?.trim();
+            (!l.is_empty()).then_some((i + 1, l))
+        });
+        let header =
+            lines.next().and_then(|(_, l)| l.strip_prefix("craft.live.1 ")).ok_or("Start with craft.live.1 and an operation, for example Grade.")?;
+        let op = Reference::ALL
+            .iter()
+            .find(|op| op.name().eq_ignore_ascii_case(header.trim()))
+            .ok_or("Unknown operation. Try Grade, Portrait, Formation, Beacon, Pulse or Dialogue.")?;
+        let mut lines = lines.collect::<Vec<_>>();
+        let (n, output) =
+            lines.pop().and_then(|(i, l)| l.strip_prefix("return ").map(|e| (i, e))).ok_or("Finish with return and the output expression.")?;
+        let mut lower = Lower::default();
+        lower.run(&lines, 0)?;
+        let out = lower.expr(output).map_err(|e| format!("Line {n}. {e}"))?;
+        let blocks = Block::branch(&lower.nodes, usize::from(out))?;
+        let mut draft = Draft::from(Recipe::new(id, [1, 0, 0], op.defaults())?).with_blocks(&blocks)?;
+        draft.layout = lower.layout;
+        draft.recipe()?.pack()?;
+        Ok(draft)
+    }
+}
+
+impl Lower {
+    fn emit(&mut self, mut b: Block) -> Result<u8> {
+        // Identical pure inputs may share a register. Never merge separate artist controls.
+        if !matches!(b.op, Op::Slider | Op::Color) {
+            if let Some(i) =
+                self.nodes.iter().position(|x| x.op == b.op && x.inputs == b.inputs && x.value.map(f32::to_bits) == b.value.map(f32::to_bits))
+            {
+                return Ok(i as u8);
+            }
+        }
+        if self.nodes.len() >= Block::LIMIT {
+            return Err(format!("Reduce repetitions or operations to fit {} blocks.", Block::LIMIT));
+        }
+        let i = self.nodes.len() as u8;
+        b.name = format!("{}{i}", b.op.name());
+        self.nodes.push(b);
+        Ok(i)
+    }
+    fn scalar(&mut self, v: f32) -> Result<u8> {
+        let mut b = Block::new("", Op::Value);
+        b.value = [v; 3];
+        self.emit(b)
+    }
+    fn apply(&mut self, op: Op, args: &[u8]) -> Result<u8> {
+        let mut b = Block::new("", op);
+        if matches!(op, Op::Value | Op::Vector | Op::Slider | Op::Color) || args.len() != op.ports().len() {
+            return Err(format!("Check inputs to {}. Use literals, join or param for values.", op.name()));
+        }
+        b.inputs[..args.len()].copy_from_slice(args);
+        self.emit(b)
+    }
+    fn parameter(&mut self, def: &str) -> Result<u8> {
+        let (mut sliders, mut colors) = (vec![], vec![]);
+        let (_, Node::Constant(v)) = assignment(def, &[], &mut sliders, &mut colors)? else { return Err("Expected a control declaration.".into()) };
+        let mut b = Block::new("", Op::Slider);
+        if let Some(s) = sliders.pop() {
+            b.label = s.label;
+            b.kind = s.kind;
+            b.value = [v[0], s.min, s.max];
+        } else if let Some(c) = colors.pop() {
+            b.op = Op::Color;
+            b.label = c.label;
+            b.value = v
+        } else {
+            return Err("Use param with slider, integer, toggle, choice or color.".into());
+        }
+        self.emit(b)
+    }
+    fn view(&mut self, spec: &str) -> Result<()> {
+        let mut parts = spec.split('|').map(str::trim);
+        let mut words = parts.next().unwrap_or_default().split_whitespace();
+        let name = words.next().ok_or("Expected view name style.")?;
+        let view = words.next().ok_or("Choose a widget such as dial or pad.")?;
+        let block =
+            self.names.get(name).map(|i| &self.nodes[usize::from(*i)]).filter(|b| b.op == Op::Slider).ok_or("Name an earlier scalar parameter.")?;
+        let style = crate::ControlStyle {
+            view: serde_json::from_value(serde_json::Value::String(view.into()))
+                .map_err(|_| "Choose auto, dial, pad, curve, meter, button or segments.")?,
+            tab: parts.next().unwrap_or_default().into(),
+            hint: parts.next().unwrap_or_default().into(),
+            ..Default::default()
+        };
+        if words.next().is_some() || parts.next().is_some() || self.layout.contains_key(&block.label) {
+            return Err("Use one view per control with optional | tab | hint.".into());
+        }
+        self.layout.insert(block.label.clone(), style);
+        Ok(())
+    }
+    fn run(&mut self, mut lines: &[(usize, &str)], depth: usize) -> Result<()> {
+        while let Some((&(n, l), tail)) = lines.split_first() {
+            lines = tail;
+            self.steps += 1;
+            if self.steps > 256 {
+                return Err(format!("Line {n}. Exceeds 256 expanded statements."));
+            }
+            if let Some(count) = l.strip_prefix("repeat ") {
+                if depth >= 4 {
+                    return Err(format!("Line {n}. Nest at most four repeat blocks."));
+                }
+                let count =
+                    count.trim().parse::<usize>().ok().filter(|v| (1..=32).contains(v)).ok_or_else(|| format!("Line {n}. Repeat 1 to 32 times."))?;
+                let mut level = 1;
+                let end = lines
+                    .iter()
+                    .position(|(_, l)| {
+                        if l.starts_with("repeat ") {
+                            level += 1
+                        }
+                        if *l == "end" {
+                            level -= 1
+                        }
+                        level == 0
+                    })
+                    .filter(|i| *i > 0)
+                    .ok_or_else(|| format!("Line {n}. Add a repeat body and end."))?;
+                for _ in 0..count {
+                    self.run(&lines[..end], depth + 1)?;
+                }
+                lines = &lines[end + 1..];
+                continue;
+            }
+            if let Some(spec) = l.strip_prefix("view ") {
+                if depth != 0 {
+                    return Err(format!("Line {n}. Declare views outside repeat."));
+                }
+                self.view(spec).map_err(|e| format!("Line {n}. {e}"))?;
+                continue;
+            }
+            let param = l.strip_prefix("param ");
+            let (name, rhs) = param.unwrap_or(l).split_once('=').ok_or_else(|| format!("Line {n}. Expected name = expression."))?;
+            let name = name.trim();
+            if name.len() > 32
+                || !name.starts_with(|c: char| c.is_ascii_alphabetic())
+                || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            {
+                return Err(format!("Line {n}. Use a short variable name beginning with a letter."));
+            }
+            let value = if let Some(def) = param {
+                if depth > 0 || self.names.contains_key(name) {
+                    return Err(format!("Line {n}. Declare controls once outside repeat."));
+                }
+                self.parameter(def)
+            } else {
+                self.expr(rhs)
+            }
+            .map_err(|e| format!("Line {n}. {e}"))?;
+            self.names.insert(name.to_string(), value);
+        }
+        Ok(())
+    }
+    fn expr(&mut self, s: &str) -> Result<u8> {
+        let mut p = Parser { graph: self, rest: s };
+        let out = p.expression(0, 0)?;
+        if !p.rest.trim().is_empty() {
+            return Err("Unexpected text after expression.".into());
+        }
+        Ok(out)
+    }
+}
+struct Parser<'a, 's> {
+    graph: &'a mut Lower,
+    rest: &'s str,
+}
+impl Parser<'_, '_> {
+    fn take(&mut self, c: char) -> bool {
+        if let Some(rest) = self.rest.trim_start().strip_prefix(c) {
+            self.rest = rest;
+            true
+        } else {
+            false
+        }
+    }
+    fn close(&mut self) -> Result<()> {
+        if self.take(')') { Ok(()) } else { Err("Expected a closing parenthesis.".into()) }
+    }
+    fn expression(&mut self, min: u8, depth: usize) -> Result<u8> {
+        if depth > 24 {
+            return Err("Use fewer nested expressions.".into());
+        }
+        let mut left = if self.take('-') {
+            let x = self.expression(3, depth + 1)?;
+            let zero = self.graph.scalar(0.)?;
+            self.graph.apply(Op::Sub, &[zero, x])?
+        } else if self.take('(') {
+            let x = self.expression(0, depth + 1)?;
+            self.close()?;
+            x
+        } else {
+            self.atom(depth)?
+        };
+        loop {
+            let (op, prec) = match self.rest.trim_start().as_bytes().first() {
+                Some(b'+') => (Op::Add, 1),
+                Some(b'-') => (Op::Sub, 1),
+                Some(b'*') => (Op::Mul, 2),
+                Some(b'/') => (Op::Div, 2),
+                _ => break,
+            };
+            if prec < min {
+                break;
+            }
+            self.rest = &self.rest.trim_start()[1..];
+            let right = self.expression(prec + 1, depth + 1)?;
+            left = self.graph.apply(op, &[left, right])?;
+        }
+        Ok(left)
+    }
+    fn atom(&mut self, depth: usize) -> Result<u8> {
+        let s = self.rest.trim_start();
+        let n = s.bytes().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.')).count();
+        if n == 0 {
+            return Err("Expected a number, name or operation.".into());
+        }
+        let (name, rest) = s.split_at(n);
+        self.rest = rest;
+        if name.starts_with(|c: char| c.is_ascii_digit() || c == '.') {
+            return self.graph.scalar(number(name)?);
+        }
+        if !self.take('(') {
+            return self.graph.names.get(name).copied().ok_or_else(|| format!("Define {name} first."));
+        }
+        let op = Op::ALL.iter().copied().find(|o| o.name() == name).ok_or_else(|| format!("Unknown operation {name}."))?;
+        let mut args = [0; 3];
+        let count = op.ports().len();
+        for (i, slot) in args[..count].iter_mut().enumerate() {
+            if i > 0 && !self.take(',') {
+                return Err(format!("Separate the {count} inputs to {name} with commas."));
+            }
+            *slot = self.expression(0, depth + 1)?;
+        }
+        self.close()?;
+        self.graph.apply(op, &args[..count])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn compile(text: &str) -> Result<Draft> {
+        Draft::from_live("studio.test.live", format!("craft.live.1 Grade\n{text}").as_bytes())
+    }
+
+    #[test]
+    fn computes_real_channels_and_shares_constant_subexpressions() {
+        let draft = compile("a = source()\nrepeat 3\n a = a * 0.5 + 0.125\nend\nreturn a").unwrap();
+        let field = draft.recipe().unwrap().field.unwrap();
+        assert_eq!(field.nodes.len(), 9);
+        let mut pixels = [[0., 0.5, 1.]];
+        field.prepare(1, 1).unwrap().row(0, &mut pixels).unwrap();
+        assert_eq!(pixels, [[0.21875, 0.28125, 0.34375]]);
+    }
+    #[test]
+    fn separate_controls_and_drop_unused_reads() {
+        let draft = compile("unused = reference()\nparam a = slider 0.25 0 1 Lift\nparam b = slider 0.25 0 1 Gain\nreturn a + b * source()").unwrap();
+        let r = draft.recipe().unwrap();
+        assert_eq!(r.sliders.len(), 2);
+        assert!(!r.field.unwrap().uses_reference());
+        assert!(compile("return reference()").is_err());
+        assert!(compile("view missing dial\nreturn source()").is_err());
+        assert!(compile("param a = slider 0.5 0 1 Amount\nview a pad\nreturn a").is_err());
+    }
+    #[test]
+    fn limits_are_checked_during_lowering() {
+        for bad in [
+            "return sin(1,2)",
+            "return load(0)",
+            "return 1e9999",
+            "return 1 /",
+            "repeat 33\na = 0\nend\nreturn a",
+            "repeat 32\nrepeat 32\na = 0\nend\nend\nreturn a",
+            "a = 1\nrepeat 32\na = sin(sin(sin(sin(a))))\nend\nreturn a",
+        ] {
+            assert!(compile(bad).is_err(), "{bad}");
+        }
+        assert!(compile(&format!("return {}1", "-".repeat(4096))).is_err());
+        assert!(compile(&" ".repeat(Draft::MAX_LIVE_BYTES)).is_err());
+    }
+    #[test]
+    fn editable_samples_round_trip() {
+        for src in [
+            include_bytes!("../../../../examples/live/Indigo.live").as_slice(),
+            include_bytes!("../../../../examples/live/Ripples.live"),
+            include_bytes!("../../../../examples/live/Coil.live"),
+            include_bytes!("../../../../examples/live/Stabilize.live"),
+        ] {
+            let draft = Draft::from_live("studio.test.live", src).unwrap();
+            let again = Draft::read(&draft.source().unwrap()).unwrap();
+            assert_eq!(draft.recipe().unwrap().pack().unwrap(), again.recipe().unwrap().pack().unwrap());
+        }
+    }
+}
