@@ -261,3 +261,11 @@ In **Try panel**, expand **Review changes and hidden controls** to see changed d
 In a visual panel use Command or Control with 1 to design and 2 to try the controls. **Reuse layout…** previews a mapping from another recipe or package. Choose the matches before applying. Layout undo leaves trial values alone. **Dock preview** returns a separate window to the editor.
 
 **Save workspace…** writes a new .craftstudio file. It contains recipe source, applied layout, the selection size estimate and the current panel position. Reopen it with **Open workspace…** or --open. History starts fresh. It carries no local media, file accesses, editor grants or running jobs. Save your recipe and package separately for interchange.
+
+### Arrange a separate preview
+
+Open Chromapath with **Try panel** and choose **Separate preview window**. Under **Sample position**, choose **Above** to keep the image near the top, **Below** for controls first, or **Beside** for two columns. Widen the window until the columns appear. Narrowing it stacks them again without losing your choice. **Hide sample** leaves just the controls in the preview window. The main Studio sample stays available. Formula previews offer the same positions for the current session.
+
+In a panel window, turn on **Edit styles here**. Pick a control, change its group or guidance, then try its widget below. Both inspectors share the selection and style history. Use **Previous control** and **Next control**, or Command/Control with `[` and `]` outside text fields. Navigation wraps and moves focus to the control name. **Restore this style** returns that control to its entry layout while preserving its current value. **Undo style** in Studio can reverse the restore.
+
+Dock or close the preview to continue editing in Studio. **Save workspace…** remembers the sample position while the panel session is open, including when docked. A custom position uses workspace version 2. Choose **Below** for version 1 compatibility. Reopening starts with the window inspector closed. Window preferences stay out of recipes and packages.

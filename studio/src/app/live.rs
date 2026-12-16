@@ -18,6 +18,7 @@ pub(super) struct Session {
     result: Option<Result<Box<Trial>, String>>,
     retained: Option<(Inputs, SampleMedia)>,
     detached: bool,
+    layout: presentation::Layout,
     discard: bool,
 }
 
@@ -298,8 +299,11 @@ impl Session {
         };
         if self.detached {
             presentation::window(ui, id, "Formula preview", &mut self.detached, |ui| {
-                trial.controls(ui);
-                trial.preview.show(ui, &mut trial.view);
+                self.layout.choose(ui);
+                self.layout.show(ui, |ui, region| match region {
+                    presentation::Region::Controls => trial.controls(ui),
+                    presentation::Region::Sample => trial.preview.show(ui, &mut trial.view),
+                });
             });
         } else {
             trial.controls(ui);

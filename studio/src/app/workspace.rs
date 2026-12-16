@@ -1,12 +1,15 @@
 //! Explicit local snapshots. No auto-opened paths, media, grants or runtime state.
 use super::{Artifact, Draft, Studio};
-use crate::presentation::Editor;
+use crate::presentation::{Editor, Layout};
 use rfd::FileDialog;
 use std::path::Path;
 
 const SCHEMA: &str = "craft.studio.1";
+const WITH_LAYOUT: &str = "craft.studio.2";
 const LIMIT: usize = 256 * 1024;
-type Snapshot = (String, String, Option<(bool, bool, usize)>, [u32; 2]);
+type Position = (bool, bool, usize);
+type Snapshot = (String, String, Option<Position>, [u32; 2]);
+type WithLayout = (String, String, Position, [u32; 2], String);
 
 pub(super) struct Workspace {
     pub draft: Draft,
@@ -25,8 +28,12 @@ impl Workspace {
         let candidate = panel.map(|p| p.candidate(draft, &p.controls)).transpose()?;
         let artifact = Artifact::prepare(candidate.as_ref().unwrap_or(draft))?;
         let source = String::from_utf8(artifact.source).map_err(|e| e.to_string())?;
-        let snapshot: Snapshot = (SCHEMA.into(), source, panel.map(Editor::position), bounds);
-        let bytes = serde_json::to_vec(&snapshot).map_err(|e| e.to_string())?;
+        let bytes = if let Some(editor) = panel.filter(|p| p.layout != Layout::default()) {
+            serde_json::to_vec(&(WITH_LAYOUT, source, editor.position(), bounds, editor.layout.key()))
+        } else {
+            serde_json::to_vec(&(SCHEMA, source, panel.map(Editor::position), bounds))
+        }
+        .map_err(|e| e.to_string())?;
         if bytes.len() > LIMIT {
             return Err("Workspace exceeds 256 KiB.".into());
         }
@@ -37,13 +44,29 @@ impl Workspace {
         if bytes.len() > LIMIT {
             return Err("Workspace exceeds 256 KiB.".into());
         }
-        let (schema, source, position, bounds): Snapshot = serde_json::from_slice(bytes).map_err(|e| format!("Cannot read Studio workspace. {e}"))?;
-        if schema != SCHEMA || !bounds.iter().all(|v| (2..=65536).contains(v)) {
+        let (source, position, bounds, layout) = match serde_json::from_slice::<Snapshot>(bytes) {
+            Ok((schema, source, position, bounds)) if schema == SCHEMA => (source, position, bounds, Layout::default()),
+            _ => {
+                let (schema, source, position, bounds, key): WithLayout =
+                    serde_json::from_slice(bytes).map_err(|e| format!("Cannot read Studio workspace. {e}"))?;
+                if schema != WITH_LAYOUT {
+                    return Err("Unknown Studio workspace version.".into());
+                }
+                (source, Some(position), bounds, Layout::parse(&key)?)
+            }
+        };
+        if !bounds.iter().all(|v| (2..=65536).contains(v)) {
             return Err("Unknown workspace version or invalid selection size.".into());
         }
         let draft = Draft::read(source.as_bytes())?;
         let artifact = Artifact::prepare(&draft)?;
-        let panel = position.map(|pos| Editor::resume(&draft, &artifact, pos)).transpose()?;
+        let mut panel = position.map(|pos| Editor::resume(&draft, &artifact, pos)).transpose()?;
+        if let Some(editor) = &mut panel {
+            if matches!(draft.settings, craft_plugin_review::Settings::Dialogue { .. }) && layout != Layout::default() {
+                return Err("Dialogue has no sample window.".into());
+            }
+            editor.layout = layout;
+        }
         Ok(Self { draft, panel, bounds })
     }
 
@@ -90,6 +113,26 @@ mod tests {
         assert_eq!(editor.original.layout["First X"].group, "Highlights");
         assert_ne!(editor.original.layout, original.draft.layout);
         assert_eq!(editor.original.program, original.draft.program);
+    }
+
+    #[test]
+    fn sample_position_survives_docking_and_never_changes_package_source() {
+        let mut original = Workspace::example().unwrap();
+        let panel = original.panel.as_mut().unwrap();
+        for layout in [Layout::Above, Layout::Beside, Layout::Hidden, Layout::Below] {
+            panel.layout = layout;
+            let bytes = Workspace::encode(&original.draft, Some(panel), original.bounds).unwrap();
+            let restored = Workspace::decode(&bytes).unwrap();
+            assert_eq!(restored.draft.source().unwrap(), original.draft.source().unwrap());
+            let editor = restored.panel.unwrap();
+            assert_eq!(editor.layout, layout);
+            assert_eq!(editor.position(), panel.position());
+            if layout != Layout::Below {
+                let mut snapshot: WithLayout = serde_json::from_slice(&bytes).unwrap();
+                snapshot.4 = "unknown".into();
+                assert!(Workspace::decode(&serde_json::to_vec(&snapshot).unwrap()).is_err());
+            }
+        }
     }
 
     #[test]

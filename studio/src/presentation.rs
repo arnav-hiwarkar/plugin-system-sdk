@@ -1,7 +1,9 @@
+mod layout;
 mod reuse;
 use crate::document::Artifact;
 use craft_plugin_review::{Control, ControlKind, ControlStyle, ControlView, Draft, Settings};
 use eframe::egui::{self, Ui};
+pub(crate) use layout::{Layout, Region};
 
 pub struct Editor {
     pub original: Draft,
@@ -13,6 +15,8 @@ pub struct Editor {
     redo: Vec<Vec<ControlStyle>>,
     selected: usize,
     detached: bool,
+    pub(crate) layout: Layout,
+    inspect_window: bool,
     designing: bool,
     reset_values: Vec<f32>,
 }
@@ -75,6 +79,8 @@ impl Editor {
             undo: Default::default(),
             redo: Vec::new(),
             detached: false,
+            layout: Layout::default(),
+            inspect_window: false,
             designing: true,
             reset_values: artifact.controls.iter().map(|c| c.default).collect(),
         }
@@ -272,6 +278,60 @@ impl Editor {
         }
     }
 
+    fn inspector(&mut self, ui: &mut Ui, visual: bool) {
+        let count = self.controls.len();
+        if count == 0 {
+            return;
+        }
+        let mut step = 0;
+        if !ui.ctx().text_edit_focused() {
+            ui.ctx().input_mut(|input| {
+                if input.consume_key(egui::Modifiers::COMMAND, egui::Key::OpenBracket) {
+                    step = -1;
+                } else if input.consume_key(egui::Modifiers::COMMAND, egui::Key::CloseBracket) {
+                    step = 1;
+                }
+            });
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Previous control").on_hover_text("Cmd/Ctrl + [").clicked() {
+                step = -1;
+            }
+            if ui.button("Next control").on_hover_text("Cmd/Ctrl + ]").clicked() {
+                step = 1;
+            }
+            if step != 0 {
+                self.selected = if step < 0 { self.selected + count - 1 } else { self.selected + 1 } % count;
+            }
+            ui.label(format!("{} of {count}", self.selected + 1));
+        });
+        ui.horizontal_wrapped(|ui| {
+            for (i, c) in self.controls.iter().enumerate() {
+                let response = ui.selectable_value(&mut self.selected, i, c.label.as_str());
+                if step != 0 && i == self.selected {
+                    response.request_focus();
+                    response.scroll_to_me(None);
+                }
+            }
+        });
+        let previous = self.styles();
+        ui.group(|ui| {
+            ui.push_id(self.selected, |ui| {
+                let selected = &mut self.controls[self.selected];
+                let original = self.original.layout.get(&selected.label).cloned().unwrap_or_default();
+                if ui
+                    .add_enabled(selected.style != original, egui::Button::new("Restore this style"))
+                    .on_hover_text("Return this control to its entry style. Keep its trial value.")
+                    .clicked()
+                {
+                    selected.style = original;
+                }
+                fields(ui, &mut self.controls, self.selected, visual);
+            });
+        });
+        self.record(previous);
+    }
+
     pub fn edit(
         &mut self,
         ui: &mut Ui,
@@ -289,16 +349,7 @@ impl Editor {
             } else {
                 ui.weak("Dialogue uses its native form. Edit headings, guidance and visibility here.");
             }
-            ui.horizontal_wrapped(|ui| {
-                for (i, c) in self.controls.iter().enumerate() {
-                    ui.selectable_value(&mut self.selected, i, c.label.as_str());
-                }
-            });
-            let previous = self.styles();
-            ui.group(|ui| {
-                ui.push_id(self.selected, |ui| fields(ui, &mut self.controls, self.selected, visual));
-            });
-            self.record(previous);
+            self.inspector(ui, visual);
         }
         if !visual {
             return Ok(Action::Stay);
@@ -337,14 +388,20 @@ impl Editor {
                     }
                     reset |= ui.button("Restore original defaults").clicked();
                 });
-                if self.proposal.is_some() {
-                    ui.label("Finish reviewing the layout in Studio to resume the trial.");
-                } else {
-                    result = self.preview(ui, draft);
-                }
-                ui.separator();
-                ui.strong("Current sample");
-                sample.show(ui, view);
+                self.layout.choose(ui);
+                self.layout.show(ui, |ui, region| match region {
+                    Region::Sample => sample.show(ui, view),
+                    Region::Controls if self.proposal.is_some() => {
+                        ui.label("Finish reviewing the layout in Studio to resume the trial.");
+                    }
+                    Region::Controls => {
+                        ui.checkbox(&mut self.inspect_window, "Edit styles here");
+                        if self.inspect_window {
+                            self.inspector(ui, true);
+                        }
+                        result = self.preview(ui, draft);
+                    }
+                });
             });
             self.detached = detached;
             result?
@@ -401,6 +458,7 @@ pub(crate) fn window(ui: &Ui, id: egui::ViewportId, title: &str, detached: &mut 
         |ui, _| {
             egui::CentralPanel::default().show(ui, |ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(10., 8.);
+                ui.spacing_mut().interact_size.y = 24.;
                 if ui.input(|i| i.viewport().close_requested()) || ui.button("Dock preview").clicked() {
                     *detached = false;
                     focus_studio(ui);
@@ -643,6 +701,28 @@ mod tests {
         output.textures_delta.clear();
         assert_eq!(panel.position(), (false, false, 1));
         assert_eq!(panel.controls, before);
+    }
+
+    #[test]
+    fn inspector_shortcuts_wrap_and_focus_the_binding_without_changing_values() {
+        let draft = Draft::read(include_bytes!("../../examples/recipes/Chromapath.json")).unwrap();
+        let mut editor = Editor::new(&draft, &Artifact::prepare(&draft).unwrap());
+        let before = editor.controls.clone();
+        let ctx = egui::Context::default();
+        let mut focus = None;
+        for (key, expected) in [(egui::Key::OpenBracket, before.len() - 1), (egui::Key::CloseBracket, 0)] {
+            let event = egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND };
+            let mut output = ctx.run_ui(egui::RawInput { events: vec![event], ..Default::default() }, |ui| {
+                editor.inspector(ui, true);
+            });
+            output.textures_delta.clear();
+            let current = ctx.memory(|m| m.focused());
+            assert!(current.is_some());
+            assert_ne!(current, focus);
+            focus = current;
+            assert_eq!(editor.selected, expected);
+            assert_eq!(editor.controls, before);
+        }
     }
 
     #[test]
