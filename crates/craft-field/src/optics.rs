@@ -434,6 +434,36 @@ impl Stack {
         Ok(())
     }
 
+    /// Prepare a texture-resident screen chain for a linear compositor. Only row gains
+    /// and column masks cross the host boundary. Apply each mask in order, preserving
+    /// alpha and clearing RGB at zero alpha. The host must supply admitted pixels.
+    /// Other valid plans return None so the host can use the ordinary renderer.
+    pub fn screen_patterns(&self, size: [usize; 2], scale: f32) -> Result<Option<Vec<ScanPattern>>, &'static str> {
+        self.validate()?;
+        Self::admit(size[0], size[1])?;
+        if !scale.is_finite() || scale <= 0.0 {
+            return Err("Invalid optical scale.");
+        }
+        if self.contrast != 1.0
+            || self.saturation != 1.0
+            || self.strength != 1.0
+            || !self.passes().iter().all(|p| matches!(p, Pass::Raster { .. } | Pass::Crt { split: 0, .. }))
+        {
+            return Ok(None);
+        }
+        let mut patterns = Vec::with_capacity(self.passes().len());
+        for &pass in self.passes() {
+            patterns.push(match pass {
+                Pass::Raster { lines, depth, phase, gain } => {
+                    ScanPattern { columns: allocate(size[0], [1.0; 3])?, rows: ScanPattern::raster_rows(size, lines, depth, phase, gain)? }
+                }
+                Pass::Crt { pitch, scan, grille, split: 0 } => ScanPattern::new(size, pitch as usize, scan, grille, scale)?,
+                _ => return Ok(None),
+            });
+        }
+        Ok(Some(patterns))
+    }
+
     /// Budget a private RGBA plane, a row ring and column sums before reading any pixels.
     pub fn admit(width: usize, height: usize) -> Result<(), &'static str> {
         if !(1..=SIDE).contains(&width) || !(1..=SIDE).contains(&height) || width * height > LIMIT {
@@ -1369,6 +1399,36 @@ fn crt(
 #[cfg(test)]
 mod plane_tests {
     use super::*;
+    #[test]
+    fn screen_patterns_keep_pass_order_and_refuse_nonlocal_sampling() {
+        let mut plan = Optics {
+            version: 3,
+            passes: vec![Pass::Raster { lines: 3, depth: 0.65, phase: 0.1, gain: 1.1 }, Pass::Crt { pitch: 4, scan: 0.35, grille: 0.45, split: 0 }],
+        };
+        let stack = plan.bind(None, 1.0, 1.0, 1.0).unwrap();
+        let size = [31, 17];
+        for scale in [1.0, 0.375] {
+            let patterns = stack.screen_patterns(size, scale).unwrap().unwrap();
+            let mut pixels = vec![[1.1, 0.25, -0.2, 0.7]; 31 * 17];
+            let expected = stack.render_indexed_checked(size, scale, Primaries::Rec709, |i| pixels[i], || false, None).unwrap();
+            for pattern in patterns {
+                for (row, gain) in pixels.chunks_exact_mut(31).zip(pattern.rows) {
+                    for (p, col) in row.iter_mut().zip(&pattern.columns) {
+                        for i in 0..3 {
+                            p[i] *= gain * col[i];
+                        }
+                    }
+                }
+            }
+            assert_eq!(pixels, expected);
+        }
+        assert!(stack.with_strength(0.5).unwrap().screen_patterns(size, 1.0).unwrap().is_none());
+        if let Pass::Crt { split, .. } = &mut plan.passes[1] {
+            *split = 1;
+        }
+        assert!(plan.bind(None, 1.0, 1.0, 1.0).unwrap().screen_patterns(size, 1.0).unwrap().is_none());
+    }
+
     #[test]
     fn keyed_glow_preserves_pass_identity_and_rejects_invalid_changes_atomically() {
         let mut stack = Optics {
