@@ -139,7 +139,7 @@ cargo run --offline --locked -p craft-tile-preview --features embedded-iris --ex
 The example test checks the reviewed guest in a test process against a whole-image calculation,
 including narrow images and partial tiles. It does not qualify the OS sandbox. The preview uses
 the existing confined neighborhood worker. One byte before readiness selects Relief (1),
-Trail (2), Iris then Relief (3), or Relief then Iris (4). Each has a distinct response tag. No new worker command or host import is available.
+Trail (2), Iris then Relief (3), Relief then Iris (4), or a sequence (5) with the fixed payload below. Each has a distinct response tag. No new worker command or host import is available.
 Press Enter on a terminal to cancel. The parent discards the proposal and reaps the worker on
 cancellation, failed transfer or timeout. Retry with a fresh invocation. An empty redirected file
 can remain after failure.
@@ -178,9 +178,8 @@ reverse the light. Keep the command and its numbers to reproduce a study.
 The [recipe module](examples/isolated/reviewed.rs) binds each selection to its handshake,
 built-in guest and frame plan. The parent and confined worker independently check the embedded
 bytes against the reviewed copy. Neither accepts a recipe file, code, export name or media path.
-To design a different mapping in this experiment, change the unit-control mapping in the
-trusted Rust host, update its independent two-step reference test and rebuild the host. Leave
-the guest and reviewed copy alone.
+To change the order or set each operation independently, use the sequence mode below.
+Leave the guest and reviewed copy alone.
 
 `FramePlan::then` accepts two single passes of identical dimensions. The second reads the
 complete first result, including across tile seams. The combined plan counts both passes and
@@ -199,3 +198,43 @@ It cancels after readiness during synthetic source acquisition, then requests a 
 in the same parent and requires a changed, validated frame. It emits no image. A failed startup
 does not count as cancellation. This check does not exercise a blocked pipe or prove sandbox
 coverage. The example remains separate from editors and packages.
+
+## Author a synthetic sequence
+
+After the reviewed build steps above, give `--allow-synthetic-sequence` one or two
+space-separated passes in processing order. Each pass has its own phase and controls.
+The four operations allow 16 ordered pairs, including repeats. Save the command to
+repeat a result. All sequences use the same 181 × 157 diagonal chart, so changing
+the number of passes keeps the source fixed.
+
+| Pass argument | How to adjust it |
+| --- | --- |
+| `iris:phase:x:y:opening:depth` | Move the center from top left to bottom right with x and y. Phase scales the opening. Depth sets the shadow. |
+| `relief:phase:turn:contrast:depth:retain` | Add phase and turn for the light direction in turns. Retain controls how much source tint survives. |
+| `rows:phase:reach:split:mix` | Spread highlights horizontally. Reach 0, 0.5 and 1 select offsets of one, two and three pixels. |
+| `columns:phase:reach:split:mix` | Spread vertically. Both directions use split for color separation, phase to bias the sides and mix for strength. |
+
+Keep each argument within 128 bytes and each number finite in [0, 1].
+Try a vertical spread followed by a horizontal spread with the opposite color bias.
+Then isolate a single pass or swap the arguments to see how order affects the result.
+
+```sh
+cargo run --offline --locked -p craft-tile-preview --features embedded-iris --example isolated -- --allow-synthetic-sequence columns:1:0.5:1:1 rows:0:1:1:0.5 > cross.ppm
+cargo run --offline --locked -p craft-tile-preview --features embedded-iris --example isolated -- --allow-synthetic-sequence columns:1:0.5:1:1 > vertical.ppm
+cargo run --offline --locked -p craft-tile-preview --features embedded-iris --example isolated -- --allow-synthetic-sequence iris:1:0.3:0.6:0.24:0.9 relief:0.125:0:0.7:0.8:0.65 > edge.ppm
+```
+
+This composes the reviewed functions only. No guest path, media input, custom export,
+radius or extra permission is accepted. The parent and worker check the same embedded
+module and build one shared plan with the existing 36-tile, 81,920-sample and
+83,720,000-fuel ceilings. The worker uses four seconds and the parent five across the
+whole request. Enter cancels an interactive run. A failed second pass discards both.
+
+The existing neighborhood pipe carries tag 5 and two 21-byte slots. Each contains
+an operation byte (1 through 4 in table order), then phase and four little-endian
+binary32 controls. Rows leave vertical reach at positive zero and columns leave
+horizontal reach at positive zero. Only an absent second slot is entirely zero.
+The worker checks both slots and returns `SEQUok01` and the exact 42 bytes before
+the parent supplies pixels. The frame header must match the chart size and first pass.
+The example tests cover malformed slots, mismatched echoes, combined fuel, cancellation
+and a whole-image calculation for the first command with varying alpha.

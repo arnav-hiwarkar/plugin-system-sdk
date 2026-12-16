@@ -1,3 +1,4 @@
+use super::sequence::{self, Sequence};
 use super::wire::{Frame, Result};
 use craft_tile_preview::{FramePlan, Kernel, Sampling};
 
@@ -20,6 +21,7 @@ pub(super) enum Recipe {
     Trail,
     IrisRelief,
     ReliefIris,
+    Sequence(Sequence),
 }
 
 #[derive(Clone, Copy)]
@@ -51,6 +53,7 @@ impl Reviewed {
         let Frame { size, phase, controls } = frame;
         let stencil = Sampling::Stencil { radius: 1 };
         match self.0 {
+            Recipe::Sequence(sequence) => return sequence.plan(frame),
             Recipe::Iris => FramePlan::new(size, phase, controls, Sampling::Point),
             Recipe::Relief => FramePlan::new(size, phase, controls, stencil),
             Recipe::Trail => FramePlan::new(size, phase, controls, Sampling::Separable { radius: 3 }),
@@ -74,6 +77,7 @@ impl Reviewed {
 
     pub(super) fn selection(self) -> &'static [u8] {
         match self.0 {
+            Recipe::Sequence(_) => &[sequence::TAG],
             Recipe::Iris => &[],
             Recipe::Relief => &[1],
             Recipe::Trail => &[2],
@@ -82,8 +86,22 @@ impl Reviewed {
         }
     }
 
+    pub(super) fn payload(&self) -> &[u8] {
+        match &self.0 {
+            Recipe::Sequence(sequence) => sequence.bytes(),
+            _ => &[],
+        }
+    }
+
+    pub(super) fn accepts_ready(self, mut input: impl std::io::Read) -> bool {
+        let mut header = [0; 8];
+        let mut echo = vec![0; self.payload().len()];
+        input.read_exact(&mut header).is_ok() && &header == self.ready() && input.read_exact(&mut echo).is_ok() && echo.as_slice() == self.payload()
+    }
+
     pub(super) fn ready(self) -> &'static [u8; 8] {
         match self.0 {
+            Recipe::Sequence(_) => b"SEQUok01",
             Recipe::Iris => READY,
             Recipe::Relief => b"EDGEok02",
             Recipe::Trail => b"PAIRok03",

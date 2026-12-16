@@ -1,6 +1,7 @@
 //! Development host for exactly one embedded development module. Never linked by the package reader.
 #![forbid(unsafe_code)]
 
+mod sequence;
 mod wire;
 use craft_tile_preview::Pixel;
 use std::{
@@ -23,19 +24,25 @@ use limits::limit_worker;
 
 fn worker(demo: Recipe) -> Result<()> {
     limit_worker()?;
+    let until = Instant::now() + Duration::from_secs(4);
     let demo = match demo {
         Recipe::Iris => Recipe::Iris,
         _ => {
             let mut tag = [0; 1];
             io::stdin().lock().read_exact(&mut tag).map_err(|_| "Missing neighborhood selection.")?;
-            Recipe::neighborhood(tag[0])?
+            match tag[0] {
+                sequence::TAG => Recipe::Sequence(sequence::Sequence::receive(io::stdin().lock())?),
+                tag => Recipe::neighborhood(tag)?,
+            }
         }
     }
     .review()?;
-    let until = Instant::now() + Duration::from_secs(4);
     let kernel = demo.compile()?;
+    if Instant::now() >= until {
+        return Err("Worker expired before readiness.");
+    }
     let mut output = io::stdout().lock();
-    output.write_all(demo.ready()).and_then(|()| output.flush()).map_err(|_| "Parent left.")?;
+    output.write_all(demo.ready()).and_then(|()| output.write_all(demo.payload())).and_then(|()| output.flush()).map_err(|_| "Parent left.")?;
     drop(output);
     let (frame, pixels) = Frame::receive(io::stdin().lock())?;
     let result = demo.plan(frame)?.render(&kernel, || Instant::now() < until, || &pixels).map_err(|_| "Frame refused.")?;
@@ -66,11 +73,10 @@ fn isolated<'a>(demo: Recipe, frame: Frame, current: impl Fn() -> bool, source: 
         thread::Builder::new()
             .name("iris-pipes".into())
             .spawn_scoped(scope, move || {
-                if stdin.write_all(demo.selection()).is_err() {
+                if stdin.write_all(demo.selection()).and_then(|()| stdin.write_all(demo.payload())).is_err() {
                     return;
                 }
-                let mut header = [0; 8];
-                if stdout.read_exact(&mut header).is_err() || &header != demo.ready() || ready_tx.send(()).is_err() {
+                if !demo.accepts_ready(&mut stdout) || ready_tx.send(()).is_err() {
                     return;
                 }
                 if let Ok(input) = receive.recv() {
@@ -156,6 +162,10 @@ fn check_recovery() -> Result<()> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args.first().is_some_and(|s| s == "--allow-synthetic-sequence") {
+        let sequence = sequence::Sequence::parse(&args[1..])?;
+        return preview(Recipe::Sequence(sequence), sequence.frame()?);
+    }
     let [mode, phase, x, y, opening, depth] = args.as_slice() else {
         if args.as_slice() == ["--iris-worker"] {
             return worker(Recipe::Iris);
@@ -182,10 +192,14 @@ fn main() -> Result<()> {
         _ => [181, 157],
     };
     let frame = Frame { size, phase: unit(phase)?, controls: [unit(x)?, unit(y)?, unit(opening)?, unit(depth)?] };
+    preview(demo, frame)
+}
+
+fn preview(demo: Recipe, frame: Frame) -> Result<()> {
     let [w, h] = frame.size;
     let image: Vec<_> = (0..frame.len()?)
         .map(|i| {
-            if matches!(demo, Recipe::Trail | Recipe::IrisRelief | Recipe::ReliefIris) {
+            if !matches!(demo, Recipe::Iris | Recipe::Relief) {
                 let (x, y) = (i % w as usize, i / w as usize);
                 return if (x + 2 * y) % 29 < 2 || (x.abs_diff(58) + y.abs_diff(58)) < 7 {
                     [1.0, 0.84, 0.71, 1.0]

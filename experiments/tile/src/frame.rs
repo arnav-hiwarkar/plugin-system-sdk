@@ -6,6 +6,13 @@ pub enum Sampling {
     Stencil {
         radius: u8,
     },
+    /// One directional pass with overlap only along the active axis.
+    Horizontal {
+        radius: u8,
+    },
+    Vertical {
+        radius: u8,
+    },
     /// Run horizontal then vertical kernels over separate immutable inputs.
     Separable {
         radius: u8,
@@ -80,6 +87,8 @@ impl FramePlan {
         match sampling {
             Sampling::Point => add(Pass::Point, [0; 2])?,
             Sampling::Stencil { radius: r @ 1..=8 } => add(Pass::Stencil, [usize::from(r); 2])?,
+            Sampling::Horizontal { radius: r @ 1..=8 } => add(Pass::Horizontal, [usize::from(r), 0])?,
+            Sampling::Vertical { radius: r @ 1..=8 } => add(Pass::Vertical, [0, usize::from(r)])?,
             Sampling::Separable { radius: r @ 1..=8 } => {
                 add(Pass::Horizontal, [usize::from(r), 0])?;
                 add(Pass::Vertical, [0, usize::from(r)])?;
