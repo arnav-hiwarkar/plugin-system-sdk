@@ -27,6 +27,16 @@ pub fn available() -> bool {
     binary().is_some()
 }
 
+/// Preset 8 retains screen-content tools. Preset 9 prioritizes throughput.
+pub fn preset() -> io::Result<&'static str> {
+    match std::env::var("CRAFT_SVT_PRESET") {
+        Err(std::env::VarError::NotPresent) => Ok("9"),
+        Ok(s) if s == "8" => Ok("8"),
+        Ok(s) if s == "9" => Ok("9"),
+        _ => Err(io::Error::new(io::ErrorKind::InvalidInput, "CRAFT_SVT_PRESET must be 8 (graphics) or 9 (fast)")),
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum Rate {
     Kbps(u32),
@@ -171,7 +181,7 @@ impl Svt {
             "--lp",
             "2",
             "--preset",
-            "10",
+            preset()?,
             "--passes",
             "1",
             "-w",
