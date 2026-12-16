@@ -138,12 +138,19 @@ impl Diffusion {
         }
         for c in 0..3 {
             let t = light[c] * self.tint[c];
-            if t <= 0.0 {
+            // Metal may flush subnormal tails during a scan. Never send
+            // negligible light through a lossy round trip on just one device.
+            if t <= 1.0e-30 {
                 continue;
             }
             let extra = if self.perceptual {
                 let x = (p[c].max(0.0) / a).min(65504.0);
-                (decode(encode(x) + t) - x).max(0.0)
+                let encoded = encode(x);
+                let lit = encoded + t;
+                if lit == encoded {
+                    continue;
+                }
+                (decode(lit) - x).max(0.0)
             } else {
                 t
             };
@@ -297,6 +304,15 @@ mod tests {
             );
             assert!(result.is_err());
         }
+    }
+
+    #[test]
+    fn vanishing_light_does_not_reencode_the_background() {
+        let filter = Diffusion { decay: 0.2, k: [0.3, 0.6, 0.1], threshold: 0.5, knee: 0., tint: [2.; 3], perceptual: true };
+        let input = [0.1375, 0.1375, 0., 1.];
+        let mut p = input;
+        filter.add(&mut p, [1e-19, f32::from_bits(1), 1e-37]);
+        assert_eq!(p, input);
     }
 
     #[test]

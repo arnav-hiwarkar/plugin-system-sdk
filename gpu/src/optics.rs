@@ -863,12 +863,9 @@ mod tests {
         perceptual: bool,
         translucent: bool,
     ) {
-        use craft_field::optics::Primaries;
-
         let mut gpu = Renderer::open().expect("GPU adapter");
         gpu.prepare(SHADER).expect("compile optics");
         let device = gpu.device.clone();
-        let [w, h] = size;
         // Saved Aureole at the three midpoint sliders. Unit Strength exposes
         // the unblended proposal and a missing GPU result must fail the test.
         let stack = Optics {
@@ -884,7 +881,70 @@ mod tests {
         }
         .bind(None, 1., 1., 1.)
         .unwrap();
+        check_pixels(size, scales, translucent, &stack, &mut gpu, &device, false);
+        if perceptual && !translucent {
+            check_pixels(size, scales, translucent, &stack, &mut gpu, &device, true);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a real GPU adapter"]
+    fn signed_kernel_chain_matches_cpu_bits() {
+        let mut gpu = Renderer::open().expect("GPU adapter");
+        gpu.prepare(SHADER).expect("compile optics");
+        let device = gpu.device.clone();
+        let stack = Optics {
+            version: 2,
+            passes: vec![
+                Pass::Kernel {
+                    weights: [0., 0.25, 0., 0., 0.5, 0., 0., 0.25, 0.],
+                    amount: 1.,
+                    gain: 1.,
+                    bias: 0.,
+                },
+                Pass::Kernel {
+                    weights: [0., 0., 0., -0.25, 1.5, -0.25, 0., 0., 0.],
+                    amount: 1.,
+                    gain: 1.,
+                    bias: 0.,
+                },
+            ],
+        }
+        .bind(None, 1., 1., 1.)
+        .unwrap();
+        for translucent in [false, true] {
+            check_pixels(
+                [113, 97],
+                &[1.],
+                translucent,
+                &stack,
+                &mut gpu,
+                &device,
+                false,
+            );
+        }
+    }
+
+    fn check_pixels(
+        size: [usize; 2],
+        scales: &[f32],
+        translucent: bool,
+        stack: &craft_field::optics::Stack,
+        gpu: &mut Renderer,
+        device: &wgpu::Device,
+        sparse: bool,
+    ) {
+        use craft_field::optics::Primaries;
+        let [w, h] = size;
         let read = |i: usize| {
+            if sparse {
+                let value = if i == w * h / 2 + w / 2 {
+                    0.94
+                } else {
+                    ((i % 71) as f32) / 400.
+                };
+                return [value, value, value, 1.];
+            }
             let a = if translucent {
                 (i % 18) as f32 / 17.
             } else {
@@ -905,14 +965,14 @@ mod tests {
                     read,
                     || false,
                     |passes, k, pixels| {
-                        checked(&device, || {
+                        checked(device, || {
                             gpu.run_optics(passes, k, size, scale, pixels, &|| false)
                         })
                         .flatten()
                     },
                 )
                 .unwrap();
-            assert!(used, "no diffusion proposal at {size:?}, scale {scale}");
+            assert!(used, "no optical proposal at {size:?}, scale {scale}");
             assert_eq!(actual.len(), expected.len());
             assert!(expected.iter().enumerate().any(|(i, p)| p[0] > read(i)[0]));
             for (i, (a, b)) in actual.iter().zip(expected).enumerate() {

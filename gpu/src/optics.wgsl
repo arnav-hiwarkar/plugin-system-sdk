@@ -193,11 +193,13 @@ fn diffuse(index:u32, horizontal:bool){
             let base=dst[i];
             if base.a>0.0 {
                 var extra=rounded3(state*cfg.tint.rgb);
-                let lit=extra>vec3f(0.0);
+                let lit=extra>vec3f(1.0e-30);
                 if any(lit){
                     if perceptual{
                         let x=min(divide_rgb(max(base.rgb,vec3f(0.0)),base.a),vec3f(65504.0));
-                        extra=max(rounded3(untone(rounded3(tone(x)+extra))-x),vec3f(0.0));
+                        let encoded=tone(x);
+                        let raised=rounded3(encoded+extra);
+                        extra=select(vec3f(0.0),max(rounded3(untone(raised)-x),vec3f(0.0)),raised!=encoded);
                     }
                     dst[i]=vec4f(select(base.rgb,rounded3(base.rgb+rounded3(base.a*extra)),lit),base.a);
                 }
@@ -361,13 +363,16 @@ fn shade(@builtin(global_invocation_id) id:vec3u){
                 if weight==0.0 {continue;}
                 let q=src[yy[j]*w+xx[k]];
                 var sample_rgb=q.rgb;
-                if q.a>p.a {sample_rgb=q.rgb*(p.a/q.a);}
-                if q.a<p.a {sample_rgb=q.rgb+p.rgb*(1.0-q.a/p.a);}
-                sum+=weight*sample_rgb;
+                if q.a>p.a {sample_rgb=rounded3(q.rgb*unit_ratio(p.a,q.a));}
+                if q.a<p.a {
+                    let fill=rounded(1.0-unit_ratio(q.a,p.a));
+                    sample_rgb=rounded3(q.rgb+rounded3(p.rgb*fill));
+                }
+                sum=rounded3(sum+rounded3(weight*sample_rgb));
             }
         }
-        let filtered=sum*cfg.args.y+vec3f(cfg.args.z*p.a);
-        finish_pixel(x,y,vec4f(p.rgb+cfg.args.x*(filtered-p.rgb),p.a));
+        let filtered=rounded3(rounded3(sum*cfg.args.y)+vec3f(rounded(cfg.args.z*p.a)));
+        finish_pixel(x,y,vec4f(rounded3(p.rgb+rounded3(cfg.args.x*rounded3(filtered-p.rgb))),p.a));
     }else{
         let split=u32(cfg.args.z);
         let gain=pattern[3u*w+y];
