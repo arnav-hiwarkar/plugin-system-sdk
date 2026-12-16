@@ -6,6 +6,104 @@ use std::sync::atomic::Ordering;
 type Pixel = [f32; 4];
 const SHADER: &str = include_str!("optics.wgsl");
 
+// Seven vec4s of pass parameters and up to four exact grain records.
+// The fourth luma word stays zero, providing the shader rounding boundary.
+const CONFIG_BYTES: usize = 11 * 16;
+
+fn pointwise(pass: &Pass) -> bool {
+    matches!(
+        pass,
+        Pass::Grain { .. }
+            | Pass::Raster { .. }
+            | Pass::Crt { split: 0, .. }
+            | Pass::Lens {
+                bend: 0.,
+                fringe: 0.,
+                ..
+            }
+    )
+}
+
+// Grain only reads the pixel its invocation owns. Fold consecutive grains
+// into the final store, but keep recursive lines on their own schedule.
+fn groups(mut passes: &[Pass]) -> impl Iterator<Item = (&Pass, &[Pass])> {
+    std::iter::from_fn(move || {
+        let (head, rest) = passes.split_first()?;
+        let candidates = match head {
+            Pass::Diffusion { .. } => &rest[..0],
+            Pass::Grain { .. } => passes,
+            _ => rest,
+        };
+        let count = candidates
+            .iter()
+            .take_while(|p| matches!(p, Pass::Grain { .. }))
+            .count();
+        let grains = &candidates[..count];
+        passes = if matches!(head, Pass::Grain { .. }) {
+            &passes[count..]
+        } else {
+            &rest[count..]
+        };
+        Some((head, grains))
+    })
+}
+
+fn grain_words(pass: &Pass) -> Option<[u32; 4]> {
+    let &Pass::Grain {
+        amount,
+        chroma,
+        cell,
+        seed,
+    } = pass
+    else {
+        return None;
+    };
+    Some([seed, cell.into(), amount.to_bits(), chroma.to_bits()])
+}
+
+fn records(pass: &Pass) -> usize {
+    match pass {
+        Pass::Diffusion { .. } | Pass::Bloom { .. } | Pass::SoftGlow { .. } => 2,
+        _ => 1,
+    }
+}
+
+// Match the scalar three-stop ramp once per axis position, including
+// single-pixel axes. Device reciprocal approximations can move a stop.
+fn ramp(colors: [f32; 9], i: usize, n: usize) -> [f32; 3] {
+    if n == 1 {
+        return [colors[3], colors[4], colors[5]];
+    }
+    let t = (2 * i) as f32 / (n - 1) as f32;
+    let j = usize::from(t >= 1.);
+    let f = t - j as f32;
+    std::array::from_fn(|c| colors[j * 3 + c] * (1. - f) + colors[j * 3 + 3 + c] * f)
+}
+
+// Stream small host tables directly into a mapped buffer. In particular,
+// the contour ramp needs no heap allocation or intermediate frame.
+fn fill_table(
+    buffer: &wgpu::Buffer,
+    mut values: impl Iterator<Item = f32>,
+    stop: &dyn Fn() -> bool,
+) -> Option<()> {
+    let mut mapped = buffer.get_mapped_range_mut(..).ok()?;
+    let mut scratch = [0u8; 4096];
+    for start in (0..mapped.len()).step_by(scratch.len()) {
+        if stop() {
+            return None;
+        }
+        let len = scratch.len().min(mapped.len() - start);
+        for word in scratch[..len].chunks_exact_mut(4) {
+            word.copy_from_slice(&values.next()?.to_le_bytes());
+        }
+        mapped
+            .slice(start..start + len)
+            .copy_from_slice(&scratch[..len]);
+    }
+    values.next().is_none().then_some(())
+}
+
 fn active(pass: &Pass) -> bool {
     match *pass {
         Pass::Diffusion { gain, tint, .. }
@@ -13,18 +111,37 @@ fn active(pass: &Pass) -> bool {
         | Pass::SoftGlow { gain, tint, .. }
         | Pass::Outline { gain, tint, .. } => tint.map(|c| c * gain) != [0.; 3],
         Pass::Grain { amount, .. } | Pass::Kernel { amount, .. } => amount != 0.,
-        Pass::Lens { bend, fringe, shade } => [bend, fringe, shade] != [0.; 3],
+        Pass::Lens {
+            bend,
+            fringe,
+            shade,
+        } => [bend, fringe, shade] != [0.; 3],
         Pass::Contour { .. } | Pass::Crt { .. } | Pass::Raster { .. } => true,
     }
 }
 
-pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, scale: f32, linear: &[Pixel], stop: &dyn Fn() -> bool) -> Option<Vec<Pixel>> {
-    if width == 0 || linear.len() > 2_097_152 || !linear.len().is_multiple_of(width) || passes.len() > 4 || stop() {
+pub(super) fn dispatch(
+    passes: &[Pass],
+    luma: [f32; 3],
+    width: usize,
+    scale: f32,
+    linear: &[Pixel],
+    stop: &dyn Fn() -> bool,
+) -> Option<Vec<Pixel>> {
+    if width == 0
+        || linear.len() > 2_097_152
+        || !linear.len().is_multiple_of(width)
+        || passes.len() > 4
+        || stop()
+    {
         return None;
     }
     let height = linear.len() / width;
     Stack::admit(width, height).ok()?;
-    let mut plan = Optics { version: 6, passes: passes.to_vec() };
+    let mut plan = Optics {
+        version: 6,
+        passes: passes.to_vec(),
+    };
     plan.validate().ok()?;
     plan.passes.retain(active);
     let passes = plan.passes.as_slice();
@@ -41,7 +158,9 @@ pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, scale: f32
                     8
                 }
             }
-            Pass::SoftGlow { radius, .. } | Pass::Bloom { radius, .. } => 4 * usize::from(*radius) + 2,
+            Pass::SoftGlow { radius, .. } | Pass::Bloom { radius, .. } => {
+                4 * usize::from(*radius) + 2
+            }
             Pass::Lens { .. } => 12,
             Pass::Grain { .. } => 4,
             Pass::Kernel { .. } => 9,
@@ -50,7 +169,11 @@ pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, scale: f32
             Pass::Raster { .. } => 1,
         })
         .sum();
-    if passes.iter().any(|pass| matches!(pass, Pass::Diffusion { .. })) && width.max(height) > 4096 {
+    if passes
+        .iter()
+        .any(|pass| matches!(pass, Pass::Diffusion { .. }))
+        && width.max(height) > 4096
+    {
         return None;
     }
     if taps * linear.len() > 128 * 1024 * 1024 {
@@ -63,7 +186,9 @@ pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, scale: f32
     }
     gpu.prepare(SHADER)?;
     let device = gpu.device.clone();
-    let result = checked(&device, || gpu.run_optics(passes, luma, [width, height], scale, linear, stop));
+    let result = checked(&device, || {
+        gpu.run_optics(passes, luma, [width, height], scale, linear, stop)
+    });
     if result.is_none() || gpu.lost.load(Ordering::Acquire) {
         *state = None;
         return None;
@@ -86,12 +211,31 @@ impl Renderer {
         let (_, pipeline) = self.pipelines.front()?;
         let layout = pipeline.get_bind_group_layout(0);
         let create = |size: usize, usage, mapped_at_creation| {
-            device.create_buffer(&wgpu::BufferDescriptor { label: None, size: size as u64, usage, mapped_at_creation })
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: size as u64,
+                usage,
+                mapped_at_creation,
+            })
         };
         let usage = Usage::STORAGE | Usage::COPY_SRC;
-        let (scratch, reservation) = match self.optical_scratch.take().filter(|(buffer, _)| buffer.size() == bytes as u64) {
-            Some((buffer, claim)) => (buffer, Some(claim)),
-            None => (create(bytes, usage | Usage::COPY_DST, false), super::Reservation::claim(bytes)),
+        // Pointwise stacks write the private upload in place. The shared
+        // pipeline still needs a distinct, valid destination binding.
+        let in_place = passes.iter().all(pointwise);
+        let (scratch, reservation) = if in_place {
+            (create(16, usage, false), None)
+        } else {
+            match self
+                .optical_scratch
+                .take()
+                .filter(|(buffer, _)| buffer.size() >= bytes as u64)
+            {
+                Some((buffer, claim)) => (buffer, Some(claim)),
+                None => (
+                    create(bytes, usage | Usage::COPY_DST, false),
+                    super::Reservation::claim(bytes),
+                ),
+            }
         };
         let planes = [create(bytes, usage, true), scratch];
         {
@@ -109,173 +253,624 @@ impl Renderer {
                     dst.copy_from_slice(&v.to_le_bytes());
                 }
                 let start = i * scratch.len();
-                map.slice(start..start + values.len() * 16).copy_from_slice(&scratch[..values.len() * 16]);
+                map.slice(start..start + values.len() * 16)
+                    .copy_from_slice(&scratch[..values.len() * 16]);
             }
         }
-        planes[0].unmap();
-        let back = create(bytes, Usage::MAP_READ | Usage::COPY_DST, false);
+
         let mut encoder = device.create_command_encoder(&Default::default());
         let mut current = 0;
-        let unused = std::sync::OnceLock::new();
+        // One private table at most per logical pass. Keep them mapped
+        // until submission so cancellation leaves no queued private uploads.
+        let mut tables: [Option<wgpu::Buffer>; 4] = Default::default();
+
         let stride = device.limits().min_uniform_buffer_offset_alignment as usize;
-        let stride = 112_usize.next_multiple_of(stride.max(1));
-        let uniform = create(stride * passes.len() * 2, Usage::UNIFORM, true);
+        let stride = CONFIG_BYTES.next_multiple_of(stride.max(1));
+        let uniform = create(
+            stride * groups(passes).map(|(p, _)| records(p)).sum::<usize>(),
+            Usage::UNIFORM,
+            true,
+        );
         {
             let mut mapping = uniform.get_mapped_range_mut(..).ok()?;
             let mut offset = 0;
-            let mut record = |op: u32, radius: u32, args: [f32; 3], tint: [f32; 3], weights: [f32; 9]| -> Option<()> {
-                if stop() {
-                    return None;
-                }
-                let mut values = [0u32; 28];
-                values[..4].copy_from_slice(&[width as u32, height as u32, op, radius]);
-                for (i, data) in [args, tint, luma].into_iter().enumerate() {
-                    values[4 + i * 4..7 + i * 4].copy_from_slice(&data.map(f32::to_bits));
-                }
-                for (i, row) in weights.as_chunks::<3>().0.iter().enumerate() {
-                    values[16 + i * 4..19 + i * 4].copy_from_slice(&row.map(f32::to_bits));
-                }
-                mapping.slice(offset..offset + 112).copy_from_slice(values.map(u32::to_le_bytes).as_flattened());
-                let config =
-                    wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &uniform, offset: offset as u64, size: wgpu::BufferSize::new(112) });
-                offset += stride;
-                let pattern;
-                let mask = if (op == 8 || op == 9) && radius == 1 {
-                    if self.diffusion_response.get().is_none() {
-                        let table = craft_field::optics::diffusion_response();
-                        let buffer = create(table.len() * 4, Usage::STORAGE, true);
-                        {
-                            let mut mapped = buffer.get_mapped_range_mut(..).ok()?;
-                            let mut scratch = [0u8; 4096];
-                            for (i, chunk) in table.chunks(1024).enumerate() {
-                                let len = chunk.len() * 4;
-                                for (word, value) in scratch[..len].chunks_exact_mut(4).zip(chunk) {
-                                    word.copy_from_slice(&value.to_le_bytes());
-                                }
-                                let offset = i * scratch.len();
-                                mapped.slice(offset..offset + len).copy_from_slice(&scratch[..len]);
-                            }
-                        }
-                        buffer.unmap();
-                        self.diffusion_response.set(buffer).ok()?;
+            for (&pass, grains) in groups(passes) {
+                let mut record = |op: u32,
+                                  radius: u32,
+                                  args: [f32; 3],
+                                  tint: [f32; 3],
+                                  weights: [f32; 9]|
+                 -> Option<()> {
+                    if stop() {
+                        return None;
                     }
-                    self.diffusion_response.get()?
-                } else if op == 3 || op == 5 {
-                    use craft_field::optics::ScanPattern;
-                    let (columns, rows) = if op == 5 {
-                        (Vec::new(), ScanPattern::raster_rows([width, height], radius as u16, args[0], args[1], args[2]).ok()?)
+                    let mut values = [0u32; CONFIG_BYTES / 4];
+                    values[..4].copy_from_slice(&[width as u32, height as u32, op, radius]);
+                    for (i, data) in [args, tint, luma].into_iter().enumerate() {
+                        values[4 + i * 4..7 + i * 4].copy_from_slice(&data.map(f32::to_bits));
+                    }
+                    for (i, row) in weights.as_chunks::<3>().0.iter().enumerate() {
+                        values[16 + i * 4..19 + i * 4].copy_from_slice(&row.map(f32::to_bits));
+                    }
+                    values[7] = if in_place { 1.0f32.to_bits() } else { 0 };
+                    if !matches!(op, 0 | 6 | 8) {
+                        for (slot, grain) in values[28..].chunks_exact_mut(4).zip(grains) {
+                            slot.copy_from_slice(&grain_words(grain)?);
+                        }
+                    }
+                    mapping
+                        .slice(offset..offset + CONFIG_BYTES)
+                        .copy_from_slice(values.map(u32::to_le_bytes).as_flattened());
+                    let config = wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &uniform,
+                        offset: offset as u64,
+                        size: wgpu::BufferSize::new(CONFIG_BYTES as u64),
+                    });
+                    offset += stride;
+                    let mask = if (op == 8 || op == 9) && radius == 1 {
+                        if self.diffusion_response.get().is_none() {
+                            let table = craft_field::optics::diffusion_response();
+                            let buffer = create(table.len() * 4, Usage::STORAGE, true);
+                            fill_table(&buffer, table.iter().copied(), stop)?;
+                            buffer.unmap();
+                            self.diffusion_response.set(buffer).ok()?;
+                        }
+                        self.diffusion_response.get()?
+                    } else if matches!(op, 3 | 5 | 12) {
+                        use craft_field::optics::ScanPattern;
+                        let table = if op == 12 {
+                            let n = if radius & 1 == 0 { width } else { height };
+                            let buffer = create(n * 12, Usage::STORAGE, true);
+                            fill_table(&buffer, (0..n).flat_map(|i| ramp(weights, i, n)), stop)?;
+                            buffer
+                        } else if op == 5 {
+                            let rows = ScanPattern::raster_rows(
+                                [width, height],
+                                radius as u16,
+                                args[0],
+                                args[1],
+                                args[2],
+                            )
+                            .ok()?;
+                            let buffer = create(rows.len() * 4, Usage::STORAGE, true);
+                            fill_table(&buffer, rows.into_iter(), stop)?;
+                            buffer
+                        } else {
+                            let pattern = ScanPattern::new(
+                                [width, height],
+                                radius as usize,
+                                args[0],
+                                args[1],
+                                scale,
+                            )
+                            .ok()?;
+                            let buffer = create(
+                                (pattern.columns.len() * 3 + pattern.rows.len()) * 4,
+                                Usage::STORAGE,
+                                true,
+                            );
+                            fill_table(
+                                &buffer,
+                                pattern.columns.into_iter().flatten().chain(pattern.rows),
+                                stop,
+                            )?;
+                            buffer
+                        };
+                        let slot = tables.iter_mut().find(|slot| slot.is_none())?;
+                        &*slot.insert(table)
                     } else {
-                        let pattern = ScanPattern::new([width, height], radius as usize, args[0], args[1], scale).ok()?;
-                        (pattern.columns, pattern.rows)
+                        self.empty_pattern
+                            .get_or_init(|| create(4, Usage::STORAGE, false))
                     };
-                    pattern = create((columns.len() * 3 + rows.len()) * 4, Usage::STORAGE, true);
-                    {
-                        let mut mapped = pattern.get_mapped_range_mut(..).ok()?;
-                        let mut offset = 0;
-                        let mut scratch = [0u8; 4096];
-                        for axis in [columns.as_flattened(), rows.as_slice()] {
-                            for chunk in axis.chunks(1024) {
-                                if stop() {
-                                    return None;
-                                }
-                                let len = chunk.len() * 4;
-                                for (word, value) in scratch[..len].chunks_exact_mut(4).zip(chunk) {
-                                    word.copy_from_slice(&value.to_le_bytes());
-                                }
-                                mapped.slice(offset..offset + len).copy_from_slice(&scratch[..len]);
-                                offset += len;
-                            }
-                        }
+                    let plane = |index: usize| {
+                        wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &planes[index],
+                            offset: 0,
+                            size: wgpu::BufferSize::new(planes[index].size().min(bytes as u64)),
+                        })
+                    };
+                    let entries = [
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: plane(current),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: plane(1 - current),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: config,
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: mask.as_entire_binding(),
+                        },
+                    ];
+                    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: None,
+                        layout: &layout,
+                        entries: &entries,
+                    });
+                    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: None,
+                        timestamp_writes: None,
+                    });
+                    pass.set_pipeline(pipeline);
+                    pass.set_bind_group(0, &group, &[]);
+                    if op == 8 || op == 9 {
+                        let lines = if op == 8 { height } else { width };
+                        pass.dispatch_workgroups(1, lines.div_ceil(64) as u32, 1);
+                    } else {
+                        pass.dispatch_workgroups(
+                            width.div_ceil(8) as u32,
+                            height.div_ceil(8) as u32,
+                            1,
+                        );
                     }
-                    pattern.unmap();
-                    &pattern
-                } else {
-                    unused.get_or_init(|| create(4, Usage::STORAGE, false))
+                    if !in_place {
+                        current = 1 - current;
+                    }
+                    Some(())
                 };
-                let entries = [
-                    wgpu::BindGroupEntry { binding: 0, resource: planes[current].as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 1, resource: planes[1 - current].as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 2, resource: config },
-                    wgpu::BindGroupEntry { binding: 3, resource: mask.as_entire_binding() },
-                ];
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &layout, entries: &entries });
-                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
-                pass.set_pipeline(pipeline);
-                pass.set_bind_group(0, &group, &[]);
-                if op == 8 || op == 9 {
-                    let lines = if op == 8 { height } else { width };
-                    pass.dispatch_workgroups(1, lines.div_ceil(64) as u32, 1);
-                } else {
-                    pass.dispatch_workgroups(width.div_ceil(8) as u32, height.div_ceil(8) as u32, 1);
-                }
-                current = 1 - current;
-                Some(())
-            };
-            for &pass in passes {
+
                 match pass {
-                    Pass::Diffusion { radius, threshold, knee, gain, tint, perceptual } => {
-                        let args = [threshold, knee, craft_field::optics::diffusion_decay(radius)];
+                    Pass::Diffusion {
+                        radius,
+                        threshold,
+                        knee,
+                        gain,
+                        tint,
+                        perceptual,
+                    } => {
+                        let args = [
+                            threshold,
+                            knee,
+                            craft_field::optics::diffusion_decay(radius),
+                        ];
                         record(8, u32::from(perceptual), args, [0.0; 3], [0.0; 9])?;
-                        record(9, u32::from(perceptual), args, tint.map(|v| v * gain), [0.0; 9])?;
+                        record(
+                            9,
+                            u32::from(perceptual),
+                            args,
+                            tint.map(|v| v * gain),
+                            [0.0; 9],
+                        )?;
                     }
-                    Pass::SoftGlow { radius, threshold, knee, gain, tint } | Pass::Bloom { radius, threshold, knee, gain, tint } => {
-                        let op = if matches!(pass, Pass::SoftGlow { .. }) { 6 } else { 0 };
-                        record(op, radius.into(), [threshold, knee, 0.0], [0.0; 3], [0.0; 9])?;
-                        record(op + 1, radius.into(), [0.0; 3], tint.map(|v| v * gain), [0.0; 9])?;
+                    Pass::SoftGlow {
+                        radius,
+                        threshold,
+                        knee,
+                        gain,
+                        tint,
                     }
-                    Pass::Lens { bend, fringe, shade } => record(10, 0, [(bend * 2048.).round(), (fringe * 128.).round(), shade], [0.; 3], [0.; 9])?,
-                    Pass::Grain { amount, chroma, cell, seed } => record(11, seed, [amount, chroma, cell as f32], [0.; 3], [0.; 9])?,
-                    Pass::Contour { threshold, softness, gain, colors, vertical, alpha_edges, background } => {
+                    | Pass::Bloom {
+                        radius,
+                        threshold,
+                        knee,
+                        gain,
+                        tint,
+                    } => {
+                        let op = if matches!(pass, Pass::SoftGlow { .. }) {
+                            6
+                        } else {
+                            0
+                        };
+                        record(
+                            op,
+                            radius.into(),
+                            [threshold, knee, 0.0],
+                            [0.0; 3],
+                            [0.0; 9],
+                        )?;
+                        record(
+                            op + 1,
+                            radius.into(),
+                            [0.0; 3],
+                            tint.map(|v| v * gain),
+                            [0.0; 9],
+                        )?;
+                    }
+                    Pass::Lens {
+                        bend,
+                        fringe,
+                        shade,
+                    } => record(
+                        10,
+                        0,
+                        [(bend * 2048.).round(), (fringe * 128.).round(), shade],
+                        [0.; 3],
+                        [0.; 9],
+                    )?,
+                    Pass::Grain { .. } => record(11, 0, [0.; 3], [0.; 3], [0.; 9])?,
+                    Pass::Contour {
+                        threshold,
+                        softness,
+                        gain,
+                        colors,
+                        vertical,
+                        alpha_edges,
+                        background,
+                    } => {
                         let flags = u32::from(vertical) | (u32::from(alpha_edges) << 1);
                         let palette = std::array::from_fn(|i| colors[i / 3][i % 3] * gain);
-                        record(12, flags, [threshold, softness, background], [0.; 3], palette)?;
+                        record(
+                            12,
+                            flags,
+                            [threshold, softness, background],
+                            [0.; 3],
+                            palette,
+                        )?;
                     }
-                    Pass::Outline { threshold, softness, gain, tint } => record(2, 1, [threshold, softness, 0.0], tint.map(|v| v * gain), [0.0; 9])?,
-                    Pass::Raster { lines, depth, phase, gain } => record(5, lines.into(), [depth, phase, gain], [0.0; 3], [0.0; 9])?,
-                    Pass::Crt { pitch, scan, grille, split } => record(3, pitch.into(), [scan, grille, split as f32], [0.0; 3], [0.0; 9])?,
-                    Pass::Kernel { weights, amount, gain, bias } => record(4, 1, [amount, gain, bias], [0.0; 3], weights)?,
+                    Pass::Outline {
+                        threshold,
+                        softness,
+                        gain,
+                        tint,
+                    } => record(
+                        2,
+                        1,
+                        [threshold, softness, 0.0],
+                        tint.map(|v| v * gain),
+                        [0.0; 9],
+                    )?,
+                    Pass::Raster {
+                        lines,
+                        depth,
+                        phase,
+                        gain,
+                    } => record(5, lines.into(), [depth, phase, gain], [0.0; 3], [0.0; 9])?,
+                    Pass::Crt {
+                        pitch,
+                        scan,
+                        grille,
+                        split,
+                    } => record(
+                        3,
+                        pitch.into(),
+                        [scan, grille, split as f32],
+                        [0.0; 3],
+                        [0.0; 9],
+                    )?,
+                    Pass::Kernel {
+                        weights,
+                        amount,
+                        gain,
+                        bias,
+                    } => record(4, 1, [amount, gain, bias], [0.0; 3], weights)?,
                 }
             }
         }
-        uniform.unmap();
         if stop() {
             return None;
         }
+        let back = create(bytes, Usage::MAP_READ | Usage::COPY_DST, false);
         encoder.copy_buffer_to_buffer(&planes[current], 0, &back, 0, bytes as u64);
         if reservation.is_some() {
-            encoder.clear_buffer(&planes[1], 0, None);
+            // Only this prefix was bound. A larger tail was cleared on the
+            // previous submission and is still covered by its original claim.
+            encoder.clear_buffer(&planes[1], 0, Some(bytes as u64));
         }
+        // On discrete devices unmapping a mapped-at-creation buffer can
+        // enqueue a staging copy. Commit the private image only once the
+        // entire chain is ready, immediately before its single submission.
+        if stop() {
+            return None;
+        }
+        for table in tables.iter().flatten() {
+            table.unmap();
+        }
+        uniform.unmap();
+        planes[0].unmap();
         let output = self.submit_read(encoder, &back, bytes, stop, |data| {
-            let mut output = Vec::new();
-            output.try_reserve_exact(linear.len()).ok()?;
-            for chunk in data.chunks(16384) {
-                if stop() {
-                    return None;
-                }
-                for p in chunk.as_chunks::<16>().0 {
-                    let channels = p.as_chunks::<4>().0.first_chunk::<4>()?;
-                    output.push(channels.map(f32::from_le_bytes));
-                }
-            }
-            Some(output)
+            decode_plane(data, linear.len(), stop)
         })?;
         let [_, cleared] = planes;
-        self.optical_scratch = reservation.map(|claim| (cleared, claim));
+        if let Some(claim) = reservation {
+            self.optical_scratch = Some((cleared, claim));
+        }
         Some(output)
     }
+}
+
+fn decode_plane(data: &[u8], pixels: usize, stop: &dyn Fn() -> bool) -> Option<Vec<Pixel>> {
+    if data.len() != pixels.checked_mul(16)? {
+        return None;
+    }
+    let mut output = Vec::new();
+    output.try_reserve_exact(pixels).ok()?;
+    for chunk in data.chunks(16384) {
+        if stop() {
+            return None;
+        }
+        for p in chunk.as_chunks::<16>().0 {
+            let channels = p.as_chunks::<4>().0.first_chunk::<4>()?;
+            output.push(channels.map(f32::from_le_bytes));
+        }
+    }
+    Some(output)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn grain(seed: u32) -> Pass {
+        Pass::Grain {
+            amount: 0.173,
+            chroma: 0.41,
+            cell: 7,
+            seed,
+        }
+    }
+
+    #[test]
+    fn grain_groups_preserve_order_and_full_seed_bits() {
+        let passes = [grain(0), grain(1), grain(2), grain(u32::MAX)];
+        let mut plan = groups(&passes);
+        let (head, tail) = plan.next().unwrap();
+        assert_eq!(*head, passes[0]);
+        assert_eq!(tail, &passes);
+        assert!(plan.next().is_none());
+        assert_eq!(
+            grain_words(&tail[3]),
+            Some([u32::MAX, 7, 0.173f32.to_bits(), 0.41f32.to_bits()])
+        );
+        assert!(passes.iter().all(pointwise));
+    }
+
+    #[test]
+    fn neighbors_and_recursive_lines_keep_dispatch_boundaries() {
+        let lens = Pass::Lens {
+            bend: 0.3,
+            fringe: 0.2,
+            shade: 0.1,
+        };
+        let diffusion = Pass::Diffusion {
+            radius: 5,
+            threshold: 0.,
+            knee: 0.,
+            gain: 1.,
+            tint: [1.; 3],
+            perceptual: false,
+        };
+        let passes = [lens, grain(0), diffusion, grain(2)];
+        let plan: Vec<_> = groups(&passes).collect();
+        assert_eq!(
+            plan,
+            vec![
+                (&lens, &passes[1..2]),
+                (&diffusion, &passes[2..2]),
+                (&passes[3], &passes[3..])
+            ]
+        );
+        assert_eq!(plan.iter().map(|(p, _)| records(p)).sum::<usize>(), 4);
+        assert!(!pointwise(&lens));
+        assert!(pointwise(&Pass::Lens {
+            bend: 0.,
+            fringe: 0.,
+            shade: 0.7
+        }));
+        let crt = |split| Pass::Crt {
+            pitch: 3,
+            scan: 0.1,
+            grille: 0.5,
+            split,
+        };
+        assert!(pointwise(&crt(0)));
+        assert!(!pointwise(&crt(1)));
+    }
+
+    #[test]
+    fn bloom_then_grain_uses_two_records_and_one_final_store() {
+        let bloom = Pass::Bloom {
+            radius: 4,
+            threshold: 0.,
+            knee: 0.,
+            gain: 1.,
+            tint: [1.; 3],
+        };
+        let passes = [bloom, grain(2), grain(3)];
+        let plan: Vec<_> = groups(&passes).collect();
+        assert_eq!(plan, vec![(&bloom, &passes[1..])]);
+        assert_eq!(records(plan[0].0), 2);
+    }
+
+    #[test]
+    fn contour_ramp_preserves_stops_and_single_axis_center() {
+        let colors = [1., 0., 0., 0., 1., 0., 0., 0., 1.];
+        assert_eq!(ramp(colors, 0, 1), [0., 1., 0.]);
+        assert_eq!(ramp(colors, 0, 5), [1., 0., 0.]);
+        assert_eq!(ramp(colors, 2, 5), [0., 1., 0.]);
+        assert_eq!(ramp(colors, 3, 5), [0., 0.5, 0.5]);
+        assert_eq!(ramp(colors, 4, 5), [0., 0., 1.]);
+    }
+
+    #[test]
+    fn readback_is_bit_exact_or_discarded_in_full() {
+        let bits = [0x80000000u32, 1, 0x3f800001, 0x3f800000];
+        let data = bits.map(u32::to_le_bytes).as_flattened().repeat(1025);
+        let output = decode_plane(&data, 1025, &|| false).unwrap();
+        assert_eq!(output.len(), 1025);
+        assert!(output.iter().all(|p| p.map(f32::to_bits) == bits));
+        assert!(decode_plane(&data[1..], 1025, &|| false).is_none());
+        let calls = std::cell::Cell::new(0);
+        assert!(
+            decode_plane(&data, 1025, &|| {
+                calls.set(calls.get() + 1);
+                calls.get() == 2
+            })
+            .is_none()
+        );
+        assert_eq!(calls.get(), 2);
+    }
+
+    // Explicit hardware check. Require a real proposal on each frame so
+    // the CPU fallback cannot make an unavailable shader look correct.
+    #[test]
+    #[ignore = "requires a Metal or Vulkan adapter"]
+    fn resident_chain_matches_cpu_and_reused_scratch_is_clear() {
+        use craft_field::optics::Primaries;
+        let mut gpu = Renderer::open().expect("GPU adapter");
+        gpu.prepare(SHADER).expect("compile optics");
+        let device = gpu.device.clone();
+        let lens = Pass::Lens {
+            bend: 0.25,
+            fringe: 0.125,
+            shade: 0.37,
+        };
+        let contour = Pass::Contour {
+            threshold: 0.125,
+            softness: 0.5,
+            gain: 0.8,
+            colors: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+            vertical: false,
+            alpha_edges: true,
+            background: 0.62,
+        };
+        for (w, h, passes) in [
+            (37, 29, vec![lens, grain(1), grain(2)]),
+            (11, 9, vec![grain(0), grain(u32::MAX), grain(3), grain(4)]),
+            (14, 7, vec![contour, grain(17)]),
+            (
+                9,
+                11,
+                vec![
+                    Pass::Lens {
+                        bend: 0.,
+                        fringe: 0.,
+                        shade: 0.7,
+                    },
+                    grain(13),
+                    Pass::Raster {
+                        lines: 12,
+                        depth: 0.5,
+                        phase: 0.25,
+                        gain: 1.,
+                    },
+                    grain(5),
+                ],
+            ),
+        ] {
+            let stack = Optics { version: 6, passes }
+                .bind(None, 1., 1., 1.)
+                .unwrap();
+            let read = |i: usize| {
+                let a = if i / w < h / 2 { 0.5 } else { 0.75 };
+                [i as f32 * 0.003, -0.17, 0.4, a]
+            };
+            let expected = stack
+                .render(w, h, 1., Primaries::Rec709, read, || false)
+                .unwrap();
+            let (actual, used) = stack
+                .render_indexed_using(
+                    [w, h],
+                    1.,
+                    Primaries::Rec709,
+                    read,
+                    || false,
+                    |passes, k, pixels| {
+                        checked(&device, || {
+                            gpu.run_optics(passes, k, [w, h], 1., pixels, &|| false)
+                        })
+                        .flatten()
+                    },
+                )
+                .unwrap();
+            assert!(used);
+            assert_eq!(actual.len(), expected.len());
+            for (i, (a, b)) in actual.iter().zip(expected).enumerate() {
+                assert_eq!(
+                    a.map(f32::to_bits),
+                    b.map(f32::to_bits),
+                    "{w}x{h}, pixel {i}"
+                );
+            }
+        }
+        // Read the complete retained allocation, including the larger
+        // previous frame's tail. The intervening grain stack was in place.
+        let (scratch, _) = gpu.optical_scratch.as_ref().unwrap();
+        let size = scratch.size();
+        assert_eq!(size, 37 * 29 * 16);
+        let back = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size,
+            usage: Usage::MAP_READ | Usage::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(scratch, 0, &back, 0, size);
+        assert_eq!(
+            gpu.submit_read(encoder, &back, size as usize, &|| false, |bytes| Some(
+                bytes.iter().all(|&v| v == 0)
+            )),
+            Some(true)
+        );
+        // Cancellation during upload must never return the borrowed plane
+        // to the renderer, even when the previous submission was clean.
+        let input = [[0.25; 4]; 16];
+        assert!(
+            gpu.run_optics(&[lens], [1., 0., 0.], [4, 4], 1., &input, &|| true)
+                .is_none()
+        );
+        assert!(gpu.optical_scratch.is_none());
+
+        // Stop after submission, before the first poll. Do not consume
+        // the mapping, and require that a subsequent map still works.
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.clear_buffer(&back, 0, None);
+        let cancelled = checked(&device, || {
+            gpu.submit_read::<()>(encoder, &back, size as usize, &|| true, |_| {
+                panic!("cancelled read")
+            })
+        });
+        assert_eq!(cancelled, Some(None));
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(std::time::Duration::from_secs(2)),
+            })
+            .unwrap();
+        assert!(!gpu.busy.load(Ordering::Acquire));
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.clear_buffer(&back, 0, None);
+        assert_eq!(
+            gpu.submit_read(encoder, &back, size as usize, &|| false, |_| Some(())),
+            Some(())
+        );
+    }
+
     #[test]
     fn zero_gain_does_not_disable_contour_background() {
         let mut passes = vec![
-            Pass::Outline { threshold: 0., softness: 0.1, gain: 0., tint: [1.; 3] },
-            Pass::Grain { amount: 0., chroma: 1., cell: 2, seed: 1 },
-            Pass::Contour { threshold: 0., softness: 0.1, gain: 0., colors: [[1.; 3]; 3], vertical: false, alpha_edges: false, background: 0.5 },
-            Pass::Bloom { radius: 96, threshold: 0., knee: 0., gain: 1., tint: [0.; 3] },
+            Pass::Outline {
+                threshold: 0.,
+                softness: 0.1,
+                gain: 0.,
+                tint: [1.; 3],
+            },
+            Pass::Grain {
+                amount: 0.,
+                chroma: 1.,
+                cell: 2,
+                seed: 1,
+            },
+            Pass::Contour {
+                threshold: 0.,
+                softness: 0.1,
+                gain: 0.,
+                colors: [[1.; 3]; 3],
+                vertical: false,
+                alpha_edges: false,
+                background: 0.5,
+            },
+            Pass::Bloom {
+                radius: 96,
+                threshold: 0.,
+                knee: 0.,
+                gain: 1.,
+                tint: [0.; 3],
+            },
         ];
         passes.retain(active);
         assert!(matches!(passes.as_slice(), [Pass::Contour { .. }]));

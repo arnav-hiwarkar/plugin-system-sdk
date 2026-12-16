@@ -4,6 +4,7 @@ struct Config {
     tint: vec4f,
     luma: vec4f,
     weights: array<vec4f,3>,
+    grains: array<vec4u,4>,
 }
 @group(0) @binding(0) var<storage,read_write> src: array<vec4f>;
 @group(0) @binding(1) var<storage,read_write> dst: array<vec4f>;
@@ -14,9 +15,26 @@ fn luminance(rgb:vec3f)->f32{
     return rgb.r*cfg.luma.r+rgb.g*cfg.luma.g+rgb.b*cfg.luma.b;
 }
 
+// cfg.luma.w is a host-supplied zero bit mask. Observing intermediate
+// f32 bits prevents contraction across the CPU's separate rounding steps.
+// A plain let binding can still become a fused multiply-add on Metal.
+fn rounded(v:f32)->f32 {
+    return bitcast<f32>(bitcast<u32>(v)^bitcast<u32>(cfg.luma.w));
+}
+fn rounded3(v:vec3f)->vec3f {
+    return bitcast<vec3f>(bitcast<vec3u>(v)^vec3u(bitcast<u32>(cfg.luma.w)));
+}
+fn rounded4(v:vec4f)->vec4f {
+    return bitcast<vec4f>(bitcast<vec4u>(v)^vec4u(bitcast<u32>(cfg.luma.w)));
+}
+
 fn intensity(x:u32,y:u32)->f32{
     let pixel=src[y*cfg.dims.x+x];
     if cfg.dims.z==12u && (cfg.dims.w & 2u)!=0u { return pixel.a; }
+    if cfg.dims.z==12u {
+        let terms=rounded3(pixel.rgb*cfg.luma.rgb);
+        return rounded(rounded(terms.r+terms.g)+terms.b);
+    }
     return luminance(pixel.rgb);
 }
 
@@ -126,7 +144,7 @@ fn barrel(x:u32,y:u32,p:vec4f)->vec4f {
     let delta=xy*2+vec2i(1)-vec2i(cfg.dims.xy);
     let norm=(abs(delta)*4096)/vec2i(cfg.dims.xy);
     let r2=(norm.x*norm.x+norm.y*norm.y+4096)>>13u;
-    let gain=1.0-cfg.args.z*(f32(r2)*(1.0/4096.0));
+    let gain=rounded(1.0-rounded(cfg.args.z*(f32(r2)*(1.0/4096.0))));
     var color=p.rgb;
     var previous=0;
     var tap=p;
@@ -137,12 +155,12 @@ fn barrel(x:u32,y:u32,p:vec4f)->vec4f {
             let pos=xy*8192+delta*k;
             let base=pos>>vec2u(13u);
             let uv=vec2f(pos&vec2i(8191))*(1.0/8192.0);
-            let top=read_lens(base)*(1.0-uv.x)+read_lens(base+vec2i(1,0))*uv.x;
-            let bottom=read_lens(base+vec2i(0,1))*(1.0-uv.x)+read_lens(base+vec2i(1,1))*uv.x;
-            tap=top*(1.0-uv.y)+bottom*uv.y;
+            let top=rounded4(rounded4(read_lens(base)*(1.0-uv.x))+rounded4(read_lens(base+vec2i(1,0))*uv.x));
+            let bottom=rounded4(rounded4(read_lens(base+vec2i(0,1))*(1.0-uv.x))+rounded4(read_lens(base+vec2i(1,1))*uv.x));
+            tap=rounded4(rounded4(top*(1.0-uv.y))+rounded4(bottom*uv.y));
         }
         color[c]=tap[c];
-        if tap.a>p.a {color[c]*=p.a/tap.a;}
+        if tap.a>p.a {color[c]=rounded(color[c]*rounded(p.a/tap.a));}
     }
     return vec4f(color*gain,p.a);
 }
@@ -153,18 +171,34 @@ fn grain_noise(key:u32)->f32 {
     n=n^(n>>16u);
     return (f32(n>>16u)-32767.5)*(1.0/32768.0);
 }
-fn speckle(x:u32,y:u32,p:vec4f)->vec4f {
-    let cell=u32(cfg.args.z);
-    let key=cfg.dims.w^((x/cell)*0x9e3779b9u)^((y/cell)*0x85ebca6bu);
+fn speckle(x:u32,y:u32,p:vec4f,g:vec4u)->vec4f {
+    let key=g.x^((x/g.y)*0x9e3779b9u)^((y/g.y)*0x85ebca6bu);
+    let amount=bitcast<f32>(g.z);
+    let chroma=bitcast<f32>(g.w);
     let mono=grain_noise(key);
-    if cfg.args.y==0.0 {return vec4f(p.rgb+vec3f(p.a*(mono*cfg.args.x)),p.a);}
-    var color=p.rgb;
-    for(var c=0u;c<3u;c++){
-        let separate=grain_noise(key^((c+1u)*0xc2b2ae35u));
-        let delta=(mono+(separate-mono)*cfg.args.y)*cfg.args.x;
-        color[c]+=p.a*delta;
+    var noise=vec3f(mono);
+    if chroma!=0.0 {
+        for(var c=0u;c<3u;c++){
+            let separate=grain_noise(key^((c+1u)*0xc2b2ae35u));
+            noise[c]=rounded(mono+rounded((separate-mono)*chroma));
+        }
     }
-    return vec4f(color,p.a);
+    let delta=rounded3(noise*amount);
+    return vec4f(rounded3(p.rgb+rounded3(p.a*delta)),p.a);
+}
+
+// Grain is local to the completed pixel. No neighboring invocation can
+// observe these changes before the next dispatch. Cell zero ends the list.
+fn finish_pixel(x:u32,y:u32,p:vec4f) {
+    var result=p;
+    for(var j=0u;j<4u;j++){
+        let g=cfg.grains[j];
+        if g.y==0u {break;}
+        result=speckle(x,y,vec4f(rounded3(result.rgb),result.a),g);
+    }
+    let i=y*cfg.dims.x+x;
+    if cfg.args.w!=0.0 {src[i]=result;}
+    else {dst[i]=result;}
 }
 
 @compute @workgroup_size(8,8)
@@ -210,7 +244,7 @@ fn shade(@builtin(global_invocation_id) id:vec3u){
             sum+=weight*src[j*w+x].rgb;
             norm+=weight;
         }
-        dst[i]=vec4f(base.rgb+sum*(base.a/norm)*cfg.tint.rgb,base.a);
+        finish_pixel(x,y,vec4f(base.rgb+sum*(base.a/norm)*cfg.tint.rgb,base.a));
         return;
     }
     let p=src[i];
@@ -219,30 +253,31 @@ fn shade(@builtin(global_invocation_id) id:vec3u){
         let tr=intensity(r,t);
         let bl=intensity(l,b);
         let br=intensity(r,b);
-        let dx=(tr-tl)+2.0*(intensity(r,y)-intensity(l,y))+(br-bl);
-        let dy=(bl-tl)+2.0*(intensity(x,b)-intensity(x,t))+(br-tr);
-        let edge=saturate((sqrt(dx*dx+dy*dy)*0.25-cfg.args.x)/cfg.args.y);
-        var tint=cfg.tint.rgb;
-        var background=1.0;
+        let mx=intensity(r,y)-intensity(l,y);
+        let my=intensity(x,b)-intensity(x,t);
         if op==12u {
-            let vertical=(radius & 1u)!=0u;
-            let count=select(w,h,vertical);
-            let axis=select(x,y,vertical);
-            let s=select(2.0*f32(axis)/f32(max(1u,count-1u)),1.0,count==1u);
-            let j=select(0u,1u,s>=1.0);
-            let f=s-f32(j);
-            tint=cfg.weights[j].rgb*(1.0-f)+cfg.weights[j+1u].rgb*f;
-            background=cfg.args.z;
+            let dx=rounded(rounded(rounded(tr-tl)+2.0*rounded(mx))+rounded(br-bl));
+            let dy=rounded(rounded(rounded(bl-tl)+2.0*rounded(my))+rounded(br-tr));
+            let magnitude=sqrt(rounded(rounded(dx*dx)+rounded(dy*dy)));
+            let edge=saturate(rounded(magnitude*0.25-cfg.args.x)/cfg.args.y);
+            let amount=rounded(rounded(rounded(edge*edge)*rounded(3.0-2.0*edge))*p.a);
+            let axis=3u*select(x,y,(radius & 1u)!=0u);
+            let tint=vec3f(pattern[axis],pattern[axis+1u],pattern[axis+2u]);
+            finish_pixel(x,y,vec4f(rounded3(p.rgb*cfg.args.z)+rounded3(amount*tint),p.a));
+        }else{
+            let dx=(tr-tl)+2.0*mx+(br-bl);
+            let dy=(bl-tl)+2.0*my+(br-tr);
+            let edge=saturate((sqrt(dx*dx+dy*dy)*0.25-cfg.args.x)/cfg.args.y);
+            finish_pixel(x,y,vec4f(p.rgb+(edge*edge*(3.0-2.0*edge)*p.a)*cfg.tint.rgb,p.a));
         }
-        dst[i]=vec4f(p.rgb*background+(edge*edge*(3.0-2.0*edge)*p.a)*tint,p.a);
     }else if op==10u{
-        dst[i]=barrel(x,y,p);
+        finish_pixel(x,y,barrel(x,y,p));
     }else if op==11u{
-        dst[i]=speckle(x,y,p);
+        finish_pixel(x,y,p);
     }else if op==5u{
-        dst[i]=vec4f(p.rgb*pattern[y],p.a);
+        finish_pixel(x,y,vec4f(p.rgb*pattern[y],p.a));
     }else if op==4u{
-        if p.a==0.0 || cfg.args.x==0.0 { dst[i]=p; return; }
+        if p.a==0.0 || cfg.args.x==0.0 { finish_pixel(x,y,p); return; }
         let xx=vec3u(l,x,r);
         let yy=vec3u(t,y,b);
         var sum=vec3f(0.0);
@@ -258,7 +293,7 @@ fn shade(@builtin(global_invocation_id) id:vec3u){
             }
         }
         let filtered=sum*cfg.args.y+vec3f(cfg.args.z*p.a);
-        dst[i]=vec4f(p.rgb+cfg.args.x*(filtered-p.rgb),p.a);
+        finish_pixel(x,y,vec4f(p.rgb+cfg.args.x*(filtered-p.rgb),p.a));
     }else{
         let split=u32(cfg.args.z);
         let gain=pattern[3u*w+y];
@@ -271,6 +306,6 @@ fn shade(@builtin(global_invocation_id) id:vec3u){
             rgb.b=c.b*min(p.a,c.a)/max(c.a,1e-8);
         }
         let attenuation=clamp(gain*mask,vec3f(0.0),vec3f(1.0));
-        dst[i]=vec4f(rgb*attenuation,p.a);
+        finish_pixel(x,y,vec4f(rgb*attenuation,p.a));
     }
 }
