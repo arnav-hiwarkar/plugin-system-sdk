@@ -45,9 +45,17 @@ Put that object under `layout` at API `[1,36]`. The host draws it using its own 
 
 For offline authoring, start with [custom math](numeric-bake.md), [3D paths](spatial.md) or [palette import](portable.md). None grants access to editor documents.
 
+## Work with audio and time
+
+Open [DipGuard](../examples/workflows/DipGuard.json) with `--panel`. **Detection** picks a direction and **Response** sets the correction weight. It compares a frame's mean RGB with the median of that frame and its immediate neighbors in the shot. Only the part of the change in the chosen direction contributes. Set **Threshold** just above the ordinary frame-to-frame variation. Select a 3–360 frame Rec. 709 clip in FilmCraft, approve neighboring measurements and inspect the shot edges. A shot boundary duplicates the current reading on the missing side. This effect does not process arbitrary decoded frames.
+
+[HostBed](../examples/workflows/HostBed.json) pairs two microphones with an optional music envelope. Select a two-camera clip and a background clip with static Volume. Review each microphone separately. **Music follows** chooses both speakers or the starting microphone only. **Hold on overlap** controls camera voting. Both options share **Speech floor**. Approve Volume separately to review or change music keys. Volume and camera edits require separate applications. The Studio example uses generated inputs.
+
+Both examples come with a matching package in the same directory. Use `craft-ext verify examples/workflows/DipGuard.json examples/workflows/DipGuard.craftplugin --for filmcraft` and repeat for HostBed.
+
 ## Build a spatial effect, a panel or a motion rig
 
-This walkthrough covers recipe API 1.34. EffectLayerV14, FilmClipV14 and PhotoSelectionV14 accept inline panels and matrix filters. FilmDialogueV9 supports conditional panels, native radio groups, units, named values and steps. Each host still checks the actual selection, media, requested operations and working space. A template destination means the adapter understands the recipe.
+This walkthrough covers recipe API 1.36. EffectLayerV16, FilmClipV16 and PhotoSelectionV16 accept the shared tabbed panels and field v13. FilmDialogueV9 supports conditional panels, native radio groups, units, named values and steps. Each host still checks the actual selection, media, requested operations and working space. A template destination means the adapter understands the recipe.
 
 Start in a clean folder with an ID you own.
 

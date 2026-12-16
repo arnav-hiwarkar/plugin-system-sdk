@@ -551,7 +551,7 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use craft_plugin_review::Template;
+    use craft_plugin_review::{Draft, Template};
 
     #[test]
     fn inspection_changes_only_the_private_preview() {
@@ -669,6 +669,8 @@ mod tests {
             "Chisel",
             "Nightwire",
             "Harbor",
+            "Chromapath",
+            "ColorDeck",
             "Prism",
             "Portal",
             "Trio",
@@ -686,5 +688,64 @@ mod tests {
             };
             assert!(preview(false) == preview(true), "{name}");
         }
+    }
+
+    #[cfg(feature = "gpu-preview")]
+    #[test]
+    fn wide_field_uses_selection_pixels_and_matches_the_cpu_result() {
+        let mut draft = Template::named("ColorDeck").unwrap().create("org.example.raster").unwrap();
+        draft.settings = Settings::Portrait { radius: 2, detail_gain: 1., tone_gain: 1. };
+        let recipe = draft.recipe().unwrap();
+        assert!(recipe.field.as_ref().unwrap().nodes.len() > 64);
+        let stop = AtomicBool::new(false);
+        let picture = |gpu| {
+            let Output::Picture { after, caption, .. } = render(draft.recipe().unwrap(), View { gpu, ..View::default() }, None, &stop).unwrap()
+            else {
+                panic!()
+            };
+            eprintln!("Wide selection {caption}");
+            after
+        };
+        assert!(picture(false) == picture(true));
+    }
+
+    #[test]
+    fn pulse_panel_selects_isolated_dark_or_bright_frames() {
+        use craft_plugin_lab::pulse::{Pulse, Reading};
+        let mut draft = Draft::read(include_bytes!("../../examples/workflows/DipGuard.json")).unwrap();
+        assert_eq!(draft.recipe().unwrap().pack().unwrap(), include_bytes!("../../examples/workflows/DipGuard.craftplugin").as_slice());
+        let gray = |v| Reading::measure_signals(8, 6, &[v, v, v, 1.0].repeat(48)).unwrap();
+        for (mode, correct_dip, correct_peak) in [(0., true, false), (1., false, true), (2., true, true)] {
+            draft.set_default(0, mode).unwrap();
+            let recipe = draft.recipe().unwrap();
+            let Settings::Pulse { radius, max_stops, cut, strength } = recipe.settings else { panic!() };
+            let renderer = Pulse { radius, max_stops, cut, strength };
+            for (test, enabled) in [(0.15, correct_dip), (0.35, correct_peak)] {
+                let mut readings = [gray(0.25); 9];
+                readings[4] = gray(test);
+                let curve = renderer.correct(&readings, recipe.field.as_ref()).unwrap();
+                assert_eq!(curve.stops[4].abs() > 0.001, enabled);
+                assert!(curve.stops.iter().enumerate().all(|(i, v)| i == 4 || *v == 0.));
+            }
+        }
+    }
+
+    #[test]
+    fn music_follows_the_author_choice_without_changing_the_camera_rule() {
+        let mut draft = Draft::read(include_bytes!("../../examples/workflows/HostBed.json")).unwrap();
+        assert_eq!(draft.recipe().unwrap().pack().unwrap(), include_bytes!("../../examples/workflows/HostBed.craftplugin").as_slice());
+        let mut sample = |mode| {
+            draft.set_default(2, mode).unwrap();
+            let Output::Shots { cuts, volume: Some(keys), .. } =
+                render(draft.recipe().unwrap(), View::default(), None, &AtomicBool::new(false)).unwrap()
+            else {
+                panic!()
+            };
+            (cuts, keys.into_iter().map(|k| (k.sample, k.reduction_db.to_bits())).collect::<Vec<_>>())
+        };
+        let (both, a) = sample(0.);
+        let (host, b) = sample(1.);
+        assert_eq!(both, host);
+        assert_ne!(a, b);
     }
 }

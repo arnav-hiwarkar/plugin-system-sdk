@@ -1,0 +1,39 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.example.dip-guard",
+  "version": [1,0,0],
+  "api": [1,36],
+  "settings": {"Pulse":{"radius":4,"max_stops":1,"cut":0.55,"strength":1}},
+  "program": [
+    "past = previous",
+    "future = next",
+    "here = meter",
+    "typical = median past here future",
+    "delta = sub typical here",
+    "coeff = vector 0.2126 0.7152 0.0722",
+    "signed = dot delta coeff",
+    "zero = value 0",
+    "one = value 1",
+    "two = value 2",
+    "mode = choice 0 Correct | Dark dips | Bright peaks | Both",
+    "both = step two mode",
+    "up = step one mode",
+    "opposite = sub zero signed",
+    "direction = mix signed opposite up",
+    "magnitude = abs signed",
+    "distance = mix direction magnitude both",
+    "low = slider 0.02 0.001 0.08 Threshold",
+    "high = slider 0.16 0.09 0.5 Full response",
+    "power = smooth low high distance",
+    "amount = slider 0.9 0 1 Strength",
+    "result = mul power amount",
+    "out = join result result one"
+  ],
+  "layout": {
+    "Correct":{"tab":"Detection","view":"segments","hint":"Compare each frame with the median of its two neighbors and itself."},
+    "Threshold":{"tab":"Detection","group":"Luminance","nudge":0.005,"compact":true},
+    "Full response":{"tab":"Detection","group":"Luminance","nudge":0.01,"compact":true},
+    "Strength":{"tab":"Response","view":"dial","stops":[{"label":"Gentle","value":0.45},{"label":"Full","value":1}]}
+  },
+  "variations":[]
+}

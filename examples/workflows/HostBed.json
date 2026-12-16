@@ -1,0 +1,42 @@
+{
+  "schema":"craft.recipe.1",
+  "id":"studio.example.host-bed",
+  "version":[1,0,0],
+  "api":[1,29],
+  "settings":{"Dialogue":{"hold_windows":10,"confirm_windows":3,"margin_db":2}},
+  "program":[
+    "levels = source",
+    "a = x levels",
+    "b = y levels",
+    "floor = slider 0.025 0 0.25 Speech floor",
+    "host = step floor a",
+    "guest = step floor b",
+    "duet = mul host guest",
+    "one = value 1",
+    "speaking = max host guest",
+    "hold = toggle 1 Hold on overlap",
+    "blocked = mul hold duet",
+    "clear = sub one blocked",
+    "votes = join one one clear",
+    "lead = choice 0 Music follows | Both speakers | Host only",
+    "target = mix speaking host lead",
+    "mics = join one one target",
+    "normal = slider 0.5 0 1 Solo drop",
+    "shared = slider 0.85 0 1 Shared drop",
+    "drop = mix normal shared duet",
+    "attack = slider 0.1 0 1 Attack",
+    "release = slider 0.45 0 1 Release",
+    "fade = join drop attack release",
+    "result = outputs votes mics fade"
+  ],
+  "layout":{
+    "Speech floor":{"section":"Microphones","unit":"RMS","nudge":0.005},
+    "Hold on overlap":{"hint":"Keep the current angle when both speakers are above the floor."},
+    "Music follows":{"section":"Background audio","inline":true,"hint":"Host means the starting microphone. The optional Volume edit requires separate approval."},
+    "Solo drop":{"nudge":0.05},
+    "Shared drop":{"nudge":0.05},
+    "Attack":{"section":"Envelope","hint":"Zero means 100 ms. One means one second."},
+    "Release":{"stops":[{"label":"Fast","value":0.1},{"label":"Slow","value":0.8}]}
+  },
+  "variations":[]
+}
