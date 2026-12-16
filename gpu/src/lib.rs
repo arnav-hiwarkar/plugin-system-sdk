@@ -16,10 +16,16 @@ use std::{
 };
 use wgpu::{BufferUsages as Usage, Device, Queue};
 
+struct Program {
+    shader: String,
+    pipeline: wgpu::ComputePipeline,
+    layout: wgpu::BindGroupLayout,
+}
+
 struct Renderer {
     device: Device,
     queue: Queue,
-    pipelines: std::collections::VecDeque<(String, wgpu::ComputePipeline)>,
+    pipelines: std::collections::VecDeque<Program>,
     busy: Arc<AtomicBool>,
     lost: Arc<AtomicBool>,
     optical_scratch: Option<(wgpu::Buffer, Reservation)>,
@@ -57,6 +63,17 @@ struct Buffers {
     params: wgpu::Buffer,
     lut: Option<(Vec<u8>, wgpu::Buffer)>,
     reservation: Option<Reservation>,
+}
+
+// A held destination must be cleared in the same submission that copies
+// the result. Only one-shot previews may map their destination directly.
+#[cfg(feature = "raster")]
+fn raster_output_usage(features: wgpu::Features, retain: bool) -> Usage {
+    if !retain && features.contains(wgpu::Features::MAPPABLE_PRIMARY_BUFFERS) {
+        Usage::STORAGE | Usage::MAP_READ
+    } else {
+        Usage::STORAGE | Usage::COPY_SRC | Usage::COPY_DST
+    }
 }
 
 static RENDERER: Mutex<Option<Renderer>> = Mutex::new(None);
@@ -126,9 +143,29 @@ impl Renderer {
         state.as_mut()
     }
 
+    // Only integrated adapters opt into mapping primary resources in open().
+    // MAP_WRITE avoids wgpu's mapped-at-creation staging allocation and blit.
+    fn upload_usage(device: &Device, usage: Usage) -> Usage {
+        if device
+            .features()
+            .contains(wgpu::Features::MAPPABLE_PRIMARY_BUFFERS)
+        {
+            usage | Usage::MAP_WRITE
+        } else {
+            usage
+        }
+    }
+
     fn prepare(&mut self, shader: &str) -> Option<()> {
         let device = &self.device;
-        if let Some(i) = self.pipelines.iter().position(|(key, _)| key == shader) {
+        if let Some(i) = self
+            .pipelines
+            .iter()
+            .position(|program| program.shader == shader)
+        {
+            if i == 0 {
+                return Some(());
+            }
             let item = self.pipelines.remove(i)?;
             self.pipelines.push_front(item);
         } else {
@@ -148,10 +185,16 @@ impl Renderer {
                     cache: None,
                 })
             })?;
+            // An inferred layout belongs to this exact pipeline. Evict them together.
+            let layout = checked(device, || pipeline.get_bind_group_layout(0))?;
             if self.pipelines.len() >= 4 {
                 self.pipelines.pop_back();
             }
-            self.pipelines.push_front((shader.to_owned(), pipeline));
+            self.pipelines.push_front(Program {
+                shader: shader.to_owned(),
+                pipeline,
+                layout,
+            });
         }
         Some(())
     }
@@ -166,7 +209,7 @@ impl Renderer {
         let b = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: bytes as u64,
-            usage: Usage::STORAGE,
+            usage: Self::upload_usage(&self.device, Usage::STORAGE),
             mapped_at_creation: true,
         });
         {
@@ -261,7 +304,9 @@ impl Renderer {
         stop: &dyn Fn() -> bool,
     ) -> Option<Vec<u8>> {
         let (device, queue) = (&self.device, &self.queue);
-        let (_, pipeline) = self.pipelines.front()?;
+        let Program {
+            pipeline, layout, ..
+        } = self.pipelines.front()?;
         let bytes = plan.byte_len();
         let n = bytes as u64;
         let selected = |i: usize| input.selection[i] != 0 && input.source[i][3] != 0;
@@ -313,16 +358,19 @@ impl Renderer {
             })
         };
         let params_size = plan.uniforms().len() as u64;
+        let output_usage = raster_output_usage(device.features(), retain);
+        let direct = output_usage.contains(Usage::MAP_READ);
         let mut buffers = cache
             .take()
             .filter(|b| {
                 Arc::ptr_eq(&b.device, &self.identity)
                     && b.output.size() == n
+                    && b.output.usage() == output_usage
                     && b.params.size() == params_size
             })
             .unwrap_or_else(|| Buffers {
                 device: self.identity.clone(),
-                output: buffer(n, Usage::STORAGE | Usage::COPY_SRC | Usage::COPY_DST),
+                output: buffer(n, output_usage),
                 params: buffer(params_size, Usage::UNIFORM | Usage::COPY_DST),
                 lut: None,
                 reservation: None,
@@ -333,7 +381,7 @@ impl Renderer {
         }
         let dst = &buffers.output;
         let params = &buffers.params;
-        let readback = buffer(n, Usage::MAP_READ | Usage::COPY_DST);
+
         let mut update_lut = false;
         let lattice = if let Some(values) = plan.lattice() {
             if buffers
@@ -395,7 +443,7 @@ impl Renderer {
         }
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
-            layout: &pipeline.get_bind_group_layout(0),
+            layout,
             entries: &entries,
         });
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -409,7 +457,14 @@ impl Renderer {
             let [x, y] = plan.workgroups();
             pass.dispatch_workgroups(x, y, 1);
         }
-        encoder.copy_buffer_to_buffer(dst, 0, &readback, 0, n);
+        let staging;
+        let readback = if direct {
+            dst
+        } else {
+            staging = buffer(n, Usage::MAP_READ | Usage::COPY_DST);
+            encoder.copy_buffer_to_buffer(dst, 0, &staging, 0, n);
+            &staging
+        };
         if buffers.reservation.is_some() {
             encoder.clear_buffer(dst, 0, None);
         }
@@ -421,7 +476,7 @@ impl Renderer {
             let (values, buffer) = buffers.lut.as_ref()?;
             queue.write_buffer(buffer, 0, values);
         }
-        let output = self.submit_read(encoder, &readback, bytes, stop, |values| {
+        let output = self.submit_read(encoder, readback, bytes, stop, |values| {
             let mut output = Vec::new();
             output.try_reserve_exact(bytes).ok()?;
             for (block, chunk) in values.chunks(16384).enumerate() {
@@ -524,5 +579,21 @@ impl Gpu {
             return None;
         }
         result.flatten().filter(|_| !stop())
+    }
+}
+
+#[cfg(all(test, feature = "raster"))]
+#[test]
+fn direct_readback_never_aliases_a_retained_or_unmappable_output() {
+    let shared = wgpu::Features::MAPPABLE_PRIMARY_BUFFERS;
+    assert!(raster_output_usage(shared, false).contains(Usage::MAP_READ));
+    for (features, held) in [
+        (shared, true),
+        (wgpu::Features::empty(), false),
+        (wgpu::Features::empty(), true),
+    ] {
+        let usage = raster_output_usage(features, held);
+        assert!(!usage.contains(Usage::MAP_READ));
+        assert!(usage.contains(Usage::COPY_SRC | Usage::COPY_DST));
     }
 }

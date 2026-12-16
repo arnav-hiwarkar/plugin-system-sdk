@@ -211,13 +211,18 @@ impl Renderer {
     ) -> Option<Vec<Pixel>> {
         let bytes = linear.len() * 16;
         let device = &self.device;
-        let (_, pipeline) = self.pipelines.front()?;
-        let layout = pipeline.get_bind_group_layout(0);
+        let super::Program {
+            pipeline, layout, ..
+        } = self.pipelines.front()?;
         let create = |size: usize, usage, mapped_at_creation| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: None,
                 size: size as u64,
-                usage,
+                usage: if mapped_at_creation {
+                    Self::upload_usage(device, usage)
+                } else {
+                    usage
+                },
                 mapped_at_creation,
             })
         };
@@ -240,15 +245,7 @@ impl Renderer {
                 ),
             }
         };
-        let upload = if device
-            .features()
-            .contains(wgpu::Features::MAPPABLE_PRIMARY_BUFFERS)
-        {
-            usage | Usage::MAP_WRITE
-        } else {
-            usage
-        };
-        let planes = [create(bytes, upload, true), scratch];
+        let planes = [create(bytes, usage, true), scratch];
         {
             let mut map = planes[0].get_mapped_range_mut(..).ok()?;
             if map.len() != bytes {
@@ -284,6 +281,13 @@ impl Renderer {
         );
         {
             let mut mapping = uniform.get_mapped_range_mut(..).ok()?;
+            // Each dispatch remains a separate usage scope. Keep the pipeline
+            // bound across the chain, including both recursive line directions.
+            let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: None,
+                timestamp_writes: None,
+            });
+            compute.set_pipeline(pipeline);
             let mut offset = 0;
             for (&pass, grains) in groups(passes) {
                 let mut record = |op: u32,
@@ -400,20 +404,15 @@ impl Renderer {
                     ];
                     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                         label: None,
-                        layout: &layout,
+                        layout,
                         entries: &entries,
                     });
-                    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                        label: None,
-                        timestamp_writes: None,
-                    });
-                    pass.set_pipeline(pipeline);
-                    pass.set_bind_group(0, &group, &[]);
+                    compute.set_bind_group(0, &group, &[]);
                     if op == 8 || op == 9 {
                         let lines = if op == 8 { height } else { width };
-                        pass.dispatch_workgroups(1, lines.div_ceil(64) as u32, 1);
+                        compute.dispatch_workgroups(1, lines.div_ceil(64) as u32, 1);
                     } else {
-                        pass.dispatch_workgroups(
+                        compute.dispatch_workgroups(
                             width.div_ceil(8) as u32,
                             height.div_ceil(8) as u32,
                             1,
@@ -799,6 +798,61 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "raster")]
+    fn raster_layout_and_transfers(gpu: &mut Renderer) {
+        use craft_field::{Field, Node};
+        let device = gpu.device.clone();
+        let mut held = None;
+        let mut field = Field {
+            version: 1,
+            nodes: vec![Node::Constant([1., 0., 0.])],
+        };
+        let mut plan = field.rgba8_compute(3, 1).unwrap().unwrap();
+        for channel in [0, 1, 2] {
+            let mut rgb = [0.; 3];
+            rgb[channel] = 1.;
+            field.nodes[0] = Node::Constant(rgb);
+            assert!(plan.rebind(&field).unwrap());
+            gpu.prepare(plan.wgsl()).unwrap();
+            let mut expected = [0u8, 0, 0, 137];
+            expected[channel] = 255;
+            for retain in [false, true] {
+                let mut transient = None;
+                let cache = if retain { &mut held } else { &mut transient };
+                let inputs = super::super::PixelInputs {
+                    source: &[[15, 23, 47, 137], [123, 45, 67, 255], [42, 9, 11, 0]],
+                    selection: &[255, 0, 255],
+                    brush: None,
+                    reference: None,
+                    second_reference: None,
+                };
+                let output = checked(&device, || gpu.run(&plan, inputs, cache, retain, &|| false))
+                    .flatten()
+                    .unwrap();
+                assert_eq!(output, [expected, [0; 4], [0; 4]].as_flattened());
+                assert_eq!(cache.is_some(), retain);
+            }
+            // Promote the other pipeline between frames. Its inferred layout
+            // must never be paired with the raster program or vice versa.
+            gpu.prepare(SHADER).unwrap();
+        }
+        let dst = &held.as_ref().unwrap().output;
+        let back = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: dst.size(),
+            usage: Usage::MAP_READ | Usage::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(dst, 0, &back, 0, dst.size());
+        assert_eq!(
+            gpu.submit_read(encoder, &back, plan.byte_len(), &|| false, |bytes| Some(
+                bytes.iter().all(|&v| v == 0)
+            )),
+            Some(true)
+        );
+    }
+
     // Explicit hardware check. Require a real proposal on each frame so
     // the CPU fallback cannot make an unavailable shader look correct.
     #[test]
@@ -932,6 +986,8 @@ mod tests {
             gpu.submit_read(encoder, &back, size as usize, &|| false, |_| Some(())),
             Some(())
         );
+        #[cfg(feature = "raster")]
+        raster_layout_and_transfers(&mut gpu);
         signed_frames_match_before_strength(&mut gpu);
     }
 
