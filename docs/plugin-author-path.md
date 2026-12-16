@@ -1107,3 +1107,15 @@ Choose Timing in Studio, or run `craft-ext from RippleTime --id studio.example.m
 `Timing::steps` runs the bounded expression once per item. Source repeats selection rank from 0 to 1 across the three lanes. A single item gets 1. For a signed frame limit of ±600 or less, X scales the shift, trim or gap. Trims require a nonnegative limit. For easing, XY set influence from 1% to 100%. Reverse changes rank and sequencing order. The host keeps values and property identifiers private. Direct transfers disallow programs, reverse order and frame offsets. There is no system clipboard access.
 
 The editor limits one grant to 32 layers and 128 selected transform keys. It checks the key references, ordering and target again at preview and Apply. Check the change list before committing. Layer timing also affects any audio belonging to those layers. No hidden or locked layers, key collisions, crossings, roving keys or expression tracks. Save the project with ordinary layer times and native keys.
+
+### Find an expensive optical pass
+
+Run this locally with an editable Grade recipe or its packed file.
+
+```sh
+craft-ext profile Aureole.craftplugin 1920 1080 --allow-synthetic
+```
+
+The CLI binds the reviewed defaults and renders a generated linear Rec. 709 ramp with partial alpha and one HDR light. It opens no editor or project. The flag authorizes only this generated frame. Each row times the CPU through the indicated pass, starting at the beginning of the stack. Rows are cumulative. Do not sum them. First and repeat include input generation and the global grade. Hashing runs outside the timed section and a repeat mismatch stops the command. The byte count covers one float RGBA plane. A render can need several planes and scratch storage. Use an optimized build for performance work.
+
+The command checks the normal optical size limits and requests cancellation after 90 seconds. Start small for expensive filters. This probes the shared math only. Use the target editor to check masks, colour management, GPU fallback, encoding and whole-job timing.

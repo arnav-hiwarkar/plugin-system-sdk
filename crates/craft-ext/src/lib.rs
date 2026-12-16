@@ -1,5 +1,6 @@
 pub mod bake;
 pub mod pair;
+pub mod profile;
 
 use std::{
     fs::{self, File},
