@@ -4,14 +4,14 @@
 //!
 //! Ported from FilmCraft’s platform adapter. Every `unsafe` block has a
 //! `// SAFETY:` comment, no panic may unwind into VideoToolbox (the output callback runs under
-//! `catch_unwind`), and every failure is a `Result` the caller answers by using the built-in
-//! encoder instead.
+//! `catch_unwind`), and errors propagate to the caller for an explicit refusal or supported fallback.
 //!
 //! A compression session is created with a hardware encoder *required*, so a machine without one
 //! is declined up front. Frame reordering (B-frames) is off, so compressed frames come out in
 //! presentation order with decode time = presentation time.
 //!
-//! Pictures go in one of two ways ([`VtInput`]). On the RGB path ([`VtEncoder::with_rgba_input`],
+//! For 10-bit Rec.2020 use [`VtEncoder::with_p010_input`] and [`VtEncoder::encode_p010`].
+//! Eight-bit pictures go in one of two ways ([`VtInput`]). On the RGB path ([`VtEncoder::with_rgba_input`],
 //! [`VtEncoder::encode_rgba`]) the export's straight sRGB RGBA8 picture is copied into a `32BGRA`
 //! pixel buffer tagged BT.709, and VideoToolbox converts it to the encoder's 4:2:0 itself, off the
 //! export's encode thread: there the CPU conversion competed with the render of the next frames for
@@ -27,6 +27,8 @@
 //! for H.264, VPS / SPS / PPS and VideoToolbox's own `hvcC` record for HEVC) come with the first
 //! compressed frame, and the muxer asks for them after the first group of frames.
 
+mod hdr;
+
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::panic::AssertUnwindSafe;
 use std::ptr::NonNull;
@@ -39,11 +41,12 @@ use objc2_core_media::{
     kCMVideoCodecType_HEVC,
 };
 use objc2_core_video::{
-    CVAttachmentMode, CVImageBuffer, CVPixelBufferCreate, CVPixelBufferGetBaseAddress, CVPixelBufferGetBaseAddressOfPlane, CVPixelBufferGetBytesPerRow,
-    CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetHeight, CVPixelBufferGetHeightOfPlane, CVPixelBufferGetWidth, CVPixelBufferGetWidthOfPlane,
-    CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferPool, CVPixelBufferUnlockBaseAddress, kCVImageBufferColorPrimaries_ITU_R_709_2,
-    kCVImageBufferColorPrimariesKey, kCVImageBufferTransferFunction_ITU_R_709_2, kCVImageBufferTransferFunctionKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2,
-    kCVPixelBufferHeightKey, kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey,
+    CVAttachmentMode, CVImageBuffer, CVPixelBufferCreate, CVPixelBufferGetBaseAddress, CVPixelBufferGetBaseAddressOfPlane,
+    CVPixelBufferGetBytesPerRow, CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetHeight, CVPixelBufferGetHeightOfPlane, CVPixelBufferGetWidth,
+    CVPixelBufferGetWidthOfPlane, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferPool, CVPixelBufferUnlockBaseAddress,
+    kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferColorPrimariesKey, kCVImageBufferTransferFunction_ITU_R_709_2,
+    kCVImageBufferTransferFunctionKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVPixelBufferHeightKey, kCVPixelBufferIOSurfacePropertiesKey,
+    kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey,
 };
 use objc2_video_toolbox::{
     VTCompressionSession, VTEncodeInfoFlags, VTSessionCopyProperty, VTSessionSetProperty, kVTCompressionPropertyKey_AllowFrameReordering,
@@ -52,7 +55,7 @@ use objc2_video_toolbox::{
     kVTCompressionPropertyKey_ProfileLevel, kVTCompressionPropertyKey_RealTime, kVTCompressionPropertyKey_TransferFunction,
     kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder, kVTCompressionPropertyKey_YCbCrMatrix, kVTProfileLevel_H264_Baseline_AutoLevel,
     kVTProfileLevel_H264_High_AutoLevel, kVTProfileLevel_H264_Main_AutoLevel, kVTProfileLevel_HEVC_Main_AutoLevel,
-    kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder,
+    kVTProfileLevel_HEVC_Main10_AutoLevel, kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder,
 };
 
 /// The pixel format of the planar input path: biplanar Y + interleaved CbCr, video range.
@@ -79,13 +82,15 @@ pub enum VtProfile {
     High,
     /// HEVC Main: 8-bit 4:2:0.
     HevcMain,
+    /// HEVC Main 10, with PQ or HLG input.
+    HevcMain10,
 }
 
 impl VtProfile {
     pub fn codec(self) -> VtCodec {
         match self {
             VtProfile::Baseline | VtProfile::Main | VtProfile::High => VtCodec::H264,
-            VtProfile::HevcMain => VtCodec::Hevc,
+            VtProfile::HevcMain | VtProfile::HevcMain10 => VtCodec::Hevc,
         }
     }
 }
@@ -109,6 +114,18 @@ pub enum VtInput {
     /// 8-bit BGRA, filled from the export's straight RGBA8 picture by [`VtEncoder::encode_rgba`];
     /// VideoToolbox converts it to 4:2:0.
     Bgra,
+    /// Video-range 10-bit biplanar 4:2:0.
+    P010,
+}
+
+impl VtInput {
+    fn pixel_format(self) -> u32 {
+        match self {
+            Self::Nv12 => NV12_VIDEO,
+            Self::Bgra => BGRA_8,
+            Self::P010 => u32::from_be_bytes(*b"x420"),
+        }
+    }
 }
 
 /// What to encode and how. Times are in a timescale of `timescale` units per second, one frame
@@ -206,7 +223,11 @@ fn cm_time(value: i64, timescale: u32) -> CMTime {
 /// `t` in units of `1 / timescale` s, rounded to nearest; None for an invalid or non-numeric time.
 fn ticks(t: CMTime, timescale: i64) -> Option<i64> {
     let (value, scale, flags) = (t.value, t.timescale, t.flags);
-    if !flags.contains(CMTimeFlags::Valid) || flags.contains(CMTimeFlags::PositiveInfinity) || flags.contains(CMTimeFlags::NegativeInfinity) || scale <= 0 {
+    if !flags.contains(CMTimeFlags::Valid)
+        || flags.contains(CMTimeFlags::PositiveInfinity)
+        || flags.contains(CMTimeFlags::NegativeInfinity)
+        || scale <= 0
+    {
         return None;
     }
     let (num, den) = (i128::from(value) * i128::from(timescale), i128::from(scale));
@@ -463,6 +484,7 @@ pub struct VtEncoder {
     session: Session,
     config: VtConfig,
     input: VtInput,
+    hdr: Option<hdr::Transfer>,
     pool: Option<CFRetained<CVPixelBufferPool>>,
     attrs: CFRetained<CFDictionary<CFString, CFType>>,
     /// Pictures submitted so far.
@@ -516,7 +538,7 @@ impl VtEncoder {
     /// Create a session that takes planar Y'CbCr pictures ([`VtEncoder::encode`]), or say why
     /// hardware encoding is not used for this configuration.
     pub fn new(config: VtConfig) -> Result<VtEncoder, String> {
-        Self::with_input(config, VtInput::Nv12)
+        Self::with_input(config, VtInput::Nv12, None)
     }
 
     /// Create a session that takes the export's RGBA pictures as they are ([`VtEncoder::encode_rgba`]):
@@ -524,10 +546,13 @@ impl VtEncoder {
     /// this VideoToolbox converts RGB is known from the first picture, not from creating the session:
     /// `hardware_encode` replaces a session that refuses it with a planar one ([`VtEncoder::new`]).
     pub fn with_rgba_input(config: VtConfig) -> Result<VtEncoder, String> {
-        Self::with_input(config, VtInput::Bgra)
+        Self::with_input(config, VtInput::Bgra, None)
     }
 
-    fn with_input(config: VtConfig, input: VtInput) -> Result<VtEncoder, String> {
+    fn with_input(config: VtConfig, input: VtInput, hdr: Option<hdr::Transfer>) -> Result<VtEncoder, String> {
+        if (config.profile == VtProfile::HevcMain10) != hdr.is_some() || (input == VtInput::P010) != hdr.is_some() {
+            return Err("HEVC Main 10 requires P010 input and a matching HDR transfer".into());
+        }
         let (w, h) = (config.width, config.height);
         if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE {
             return Err(format!("picture size {w}x{h}"));
@@ -546,16 +571,14 @@ impl VtEncoder {
         let require_key: &CFString = unsafe { kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder };
         let spec = CFDictionary::<CFString, CFType>::from_slices(&[require_key], &[CFBoolean::new(true).as_ref()]);
 
-        let pixel_format = match input {
-            VtInput::Nv12 => NV12_VIDEO,
-            VtInput::Bgra => BGRA_8,
-        };
+        let pixel_format = input.pixel_format();
         let (pf, cw, ch) = (CFNumber::new_i32(pixel_format as i32), CFNumber::new_i32(w as i32), CFNumber::new_i32(h as i32));
         let io = CFDictionary::<CFString, CFType>::from_slices(&[], &[]);
         // SAFETY: reading immutable framework constants.
         let (pf_key, w_key, h_key, io_key): (&CFString, &CFString, &CFString, &CFString) =
             unsafe { (kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey, kCVPixelBufferHeightKey, kCVPixelBufferIOSurfacePropertiesKey) };
-        let attrs = CFDictionary::<CFString, CFType>::from_slices(&[pf_key, w_key, h_key, io_key], &[pf.as_ref(), cw.as_ref(), ch.as_ref(), io.as_ref()]);
+        let attrs =
+            CFDictionary::<CFString, CFType>::from_slices(&[pf_key, w_key, h_key, io_key], &[pf.as_ref(), cw.as_ref(), ch.as_ref(), io.as_ref()]);
 
         let mut out: *mut VTCompressionSession = std::ptr::null_mut();
         // SAFETY: every pointer is valid for the call (VideoToolbox copies what it keeps); the
@@ -581,16 +604,16 @@ impl VtEncoder {
         let session = NonNull::new(out).filter(|_| status == 0).ok_or_else(|| format!("VTCompressionSessionCreate failed ({status})"))?;
         // SAFETY: a created session is returned retained (+1); `CFRetained` takes that reference over.
         let session = Session { session: unsafe { CFRetained::from_raw(session) }, shared };
-        Self::configure(&session.session, &config)?;
+        Self::configure(&session.session, &config, hdr)?;
         // SAFETY: the session is valid. Preparing allocates the encoder's resources now, so a
         // configuration the hardware cannot take fails here and not on the first frame.
         require(unsafe { session.session.prepare_to_encode_frames() }, "to prepare the encoder")?;
         // SAFETY: the session is valid; the pool (if any) is returned retained.
         let pool = unsafe { session.session.pixel_buffer_pool() };
-        Ok(VtEncoder { session, config, input, pool, attrs, submitted: 0, delivered: 0 })
+        Ok(VtEncoder { session, config, input, hdr, pool, attrs, submitted: 0, delivered: 0 })
     }
 
-    fn configure(session: &VTCompressionSession, c: &VtConfig) -> Result<(), String> {
+    fn configure(session: &VTCompressionSession, c: &VtConfig, hdr: Option<hdr::Transfer>) -> Result<(), String> {
         // SAFETY: reading immutable framework constants.
         let (profile_key, profile) = unsafe {
             (
@@ -600,6 +623,7 @@ impl VtEncoder {
                     VtProfile::Main => kVTProfileLevel_H264_Main_AutoLevel,
                     VtProfile::High => kVTProfileLevel_H264_High_AutoLevel,
                     VtProfile::HevcMain => kVTProfileLevel_HEVC_Main_AutoLevel,
+                    VtProfile::HevcMain10 => kVTProfileLevel_HEVC_Main10_AutoLevel,
                 },
             )
         };
@@ -648,12 +672,17 @@ impl VtEncoder {
             }
             VtRate::Vbr { target_kbps, max_kbps } => {
                 require(set_value(session, avg_key, CFNumber::new_i32(bps(target_kbps)).as_ref()), "the bitrate")?;
-                let limits =
-                    CFArray::<CFType>::from_objects(&[CFNumber::new_i32(bps(max_kbps.max(target_kbps)) / 8).as_ref(), CFNumber::new_f64(1.0).as_ref()]);
+                let limits = CFArray::<CFType>::from_objects(&[
+                    CFNumber::new_i32(bps(max_kbps.max(target_kbps)) / 8).as_ref(),
+                    CFNumber::new_f64(1.0).as_ref(),
+                ]);
                 let _ = set_value(session, limits_key, limits.as_ref());
             }
         }
 
+        if let Some(transfer) = hdr {
+            return transfer.configure(session);
+        }
         // BT.709, like the pictures we convert: written to the stream's VUI
         // SAFETY: reading immutable framework constants.
         let (pk, tk, mk, pv, tv, mv): (&CFString, &CFString, &CFString, &CFString, &CFString, &CFString) = unsafe {
@@ -710,10 +739,7 @@ impl VtEncoder {
                     None,
                     self.config.width as usize,
                     self.config.height as usize,
-                    match self.input {
-                        VtInput::Nv12 => NV12_VIDEO,
-                        VtInput::Bgra => BGRA_8,
-                    },
+                    self.input.pixel_format(),
                     Some(self.attrs.as_ref()),
                     NonNull::from(&mut raw),
                 )
@@ -728,7 +754,7 @@ impl VtEncoder {
     /// planar session ([`VtEncoder::new`]) and return the compressed frames that came out meanwhile.
     pub fn encode(&mut self, index: u64, y: &[u8], u: &[u8], v: &[u8]) -> Result<Vec<VtPacket>, String> {
         if self.input != VtInput::Nv12 {
-            return Err("this session takes RGBA pictures, not Y'CbCr planes".into());
+            return Err("this session cannot take 8-bit planar input".into());
         }
         let buffer = self.new_buffer()?;
         fill(&buffer, self.config.width as usize, self.config.height as usize, y, u, v)?;
