@@ -32,6 +32,10 @@ fn search_explains_the_reachable_driver_and_preserves_section_context() {
     assert_eq!(nav.rows(&controls, &values), [2, 3]);
 }
 
+fn run_frame(ctx: &Context, input: RawInput, ui: impl FnMut(&mut egui::Ui)) {
+    ctx.run_ui(input, ui).textures_delta.clear();
+}
+
 fn press(key: Key, modifiers: Modifiers) -> Event {
     Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }
 }
@@ -53,7 +57,7 @@ fn focused_curve_keeps_the_second_handle_across_column_reflow() {
         let mut events = vec![Event::ModifiersChanged(modifiers)];
         events.extend(key.map(|k| press(k, modifiers)));
         let mut changed = false;
-        let _ = ctx.run_ui(RawInput { events, ..Default::default() }, |ui| {
+        run_frame(&ctx, RawInput { events, ..Default::default() }, |ui| {
             ui.set_width(width);
             let root = ui.make_persistent_id("case").with("bindings");
             let graphic = root.with((0usize, &controls[0].label)).with("graphic");
@@ -83,7 +87,7 @@ fn resize_during_a_pad_press_does_not_reinterpret_the_pointer() {
     let button = |pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
     let mut held = None;
     for (width, events) in [(300., vec![]), (300., vec![Event::PointerMoved(pos), button(true)]), (150., vec![button(false)])] {
-        let _ = ctx.run_ui(RawInput { events, ..Default::default() }, |ui| {
+        run_frame(&ctx, RawInput { events, ..Default::default() }, |ui| {
             ui.set_width(width);
             craft_plugin_review::control_canvas!(ui, ControlView::Pad, &controls, &mut values, 0, Some(1));
         });
@@ -112,7 +116,7 @@ fn individual_reset_only_restores_its_binding() {
             events.push(Event::PointerMoved(pos));
             events.push(Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
         }
-        let _ = ctx.run_ui(RawInput { events, ..Default::default() }, |ui| {
+        run_frame(&ctx, RawInput { events, ..Default::default() }, |ui| {
             ui.set_width(250.);
             let binding = ui.make_persistent_id("single").with("bindings").with((0usize, &controls[0].label));
             edited |= craft_plugin_review::control_panel!(ui, "single", &controls, &mut values);
@@ -142,14 +146,14 @@ fn rgb_panel_keeps_exact_channels_and_scalar_offsets_across_reflow() {
     let mut expected = values.clone();
     let ctx = Context::default();
     for width in [420.0, 140.0, 350.0] {
-        let _ = ctx.run_ui(RawInput::default(), |ui| {
+        run_frame(&ctx, RawInput::default(), |ui| {
             ui.set_width(width);
             assert!(!craft_plugin_review::color_panel!(ui, &offer, &mut values));
         });
         assert_eq!(values, expected);
     }
     let mut changed = false;
-    let _ = ctx.run_ui(RawInput::default(), |ui| {
+    run_frame(&ctx, RawInput::default(), |ui| {
         let mut index = 0;
         let pick = |_: &mut egui::Ui, rgb: &mut [f32; 3], _: egui::Id| {
             index += 1;
@@ -167,7 +171,7 @@ fn rgb_panel_keeps_exact_channels_and_scalar_offsets_across_reflow() {
     assert!(changed);
     assert_eq!(values, expected);
     values.pop();
-    let _ = ctx.run_ui(RawInput::default(), |ui| {
+    run_frame(&ctx, RawInput::default(), |ui| {
         assert!(!craft_plugin_review::color_panel!(ui, &offer, &mut values, |_, _, _| panic!("incomplete draft")));
     });
     assert_eq!(values, expected[..expected.len() - 1]);

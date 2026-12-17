@@ -34,7 +34,8 @@ fn escape_drops_the_proposal_and_stays_in_the_browser() {
         events: vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }],
         ..Default::default()
     };
-    let _ = egui::Context::default().run_ui(input, |ui| browser.show(ui));
+    let mut output = egui::Context::default().run_ui(input, |ui| browser.show(ui));
+    output.textures_delta.clear();
     assert!(browser.visible());
     assert!(browser.copy.is_none());
     assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 0);
