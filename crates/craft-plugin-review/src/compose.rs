@@ -84,7 +84,8 @@ impl Graph {
     }
 
     /// Resolve the unique path to the output. No native operation can fork or merge edits.
-    fn path(&self) -> Result<Vec<&Node>, String> {
+    /// Use this order to present the edit. Call `compile` to validate native settings and scope.
+    pub fn path(&self) -> Result<Vec<&Node>, String> {
         if self.schema != SCHEMA_ID {
             return Err(format!("Expected {SCHEMA_ID}."));
         }
