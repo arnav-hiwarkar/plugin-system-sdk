@@ -23,7 +23,13 @@ macro_rules! control_canvas {
             };
             let minimum = if closed { 3 } else { 2 };
             let width = ui.available_width().min(360.0);
-            if width < 88.0 || path.len() < minimum || !path.iter().all(|p| valid(p.x) && valid(p.y)) {
+            if width < 88.0 {
+                ui.weak("Widen the panel for the path editor or enter coordinates below.");
+                return false;
+            }
+            if path.len() < minimum || !path.iter().all(|p| valid(p.x) && valid(p.y)) {
+                ui.weak(format!("This editor needs at least {minimum} complete X/Y pairs with every coordinate visible and between 0 and 1."));
+
                 return false;
             }
             let keys: Vec<_> = path.iter().map(|p| (p.x, p.y, &p.label)).collect();
@@ -37,8 +43,8 @@ macro_rules! control_canvas {
             let position = |i: usize, v: &[f32]| point(v[path[i].x], v[path[i].y]);
             let primary = PointerButton::Primary;
             let drag_id = id.with("grab");
-            type Grab = (egui::Pos2, [f32; 2]);
-            let mut grab = ui.data(|d| d.get_temp::<Grab>(drag_id));
+            type Grab = (egui::Rect, egui::Pos2, [f32; 2]);
+            let mut grab = ui.data(|d| d.get_temp::<Grab>(drag_id)).filter(|g| g.0 == plot);
             let mut target = None;
             if enabled {
                 let pressed = response.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed());
@@ -57,11 +63,11 @@ macro_rules! control_canvas {
                         }
                         if pressed && best <= 12.0 * 12.0 {
                             let p = path[active];
-                            grab = Some((cursor, [values[p.x], values[p.y]]));
+                            grab = Some((plot, cursor, [values[p.x], values[p.y]]));
                         }
                     }
                 }
-                if let Some((origin, [x, y])) = grab
+                if let Some((_, origin, [x, y])) = grab
                     && (response.dragged_by(primary) || response.drag_stopped_by(primary))
                     && let Some(cursor) = response.interact_pointer_pos().filter(|p| p.is_finite())
                 {
@@ -185,7 +191,10 @@ macro_rules! control_canvas {
                 Dial => (egui::Vec2::splat(width.min(76.0)), [index; 4], "Turn the dial or use the arrow keys"),
                 Meter => (vec2(width, 14.0), [index; 4], "Current level"),
                 Pad => {
-                    let Some(y) = partner.filter(|&y| y != index) else { return false };
+                    let Some(y) = partner.filter(|&y| y != index) else {
+                        ui.weak("The pad needs a matching Y control. Enter X below.");
+                        return false;
+                    };
                     (vec2(width, width.min(144.0)), [index, y, index, y], "Drag to position or use the arrow keys")
                 }
                 Curve => {
@@ -210,7 +219,16 @@ macro_rules! control_canvas {
                     && c.kind.accepts(c.min, c.max, v)
                     && $crate::Control::visible(controls, i, values)
             };
-            if width < 40.0 || !axes.into_iter().all(valid) {
+            if width < 40.0 {
+                ui.weak("Widen the panel for the graphic or enter a number below.");
+                return false;
+            }
+            if !axes.into_iter().all(valid) {
+                ui.weak(if plane {
+                    "The canvas needs every linked coordinate visible and in the 0–1 range. Use the available numeric fields."
+                } else {
+                    "This graphic needs a continuous parameter within its range. Use the field below."
+                });
                 return false;
             }
 
@@ -226,9 +244,6 @@ macro_rules! control_canvas {
             };
             let id = ui.make_persistent_id(("control_canvas", index, &control.label));
             let mut response = ui.interact(rect, id, if meter { Sense::hover() } else { Sense::click_and_drag() });
-            if !ui.is_rect_visible(rect) {
-                return false;
-            }
             let plot = rect.shrink(9.0);
             let curve = matches!(view, Curve);
             let point = |x: f32, y: f32| plot.min + vec2(x * plot.width(), (if curve { 1.0 - y } else { y }) * plot.height());
@@ -243,13 +258,30 @@ macro_rules! control_canvas {
                 let primary = PointerButton::Primary;
                 let pressed = response.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed());
                 let clicked = response.clicked_by(primary);
-                if (pressed || clicked || response.dragged_by(primary) || response.drag_stopped_by(primary))
+                // A reflow under a stationary pointer must never write a new coordinate.
+                let gesture = id.with("press bounds");
+                let same_bounds = ui.data_mut(|data| {
+                    if pressed {
+                        data.insert_temp(gesture, rect);
+                    }
+                    let same = data.get_temp::<Rect>(gesture) == Some(rect);
+                    if !same || !response.is_pointer_button_down_on() {
+                        data.remove::<Rect>(gesture);
+                    }
+                    same
+                });
+                if same_bounds
+                    && (pressed || clicked || response.dragged_by(primary) || response.drag_stopped_by(primary))
                     && let Some(p) = response.interact_pointer_pos().filter(|p| p.is_finite())
                 {
-                    if pressed || clicked {
+                    if pressed {
                         response.request_focus();
                         if curve {
-                            second = p.distance_sq(point(next[2], next[3])) < p.distance_sq(point(next[0], next[1]));
+                            let a = p.distance_sq(point(next[0], next[1]));
+                            let b = p.distance_sq(point(next[2], next[3]));
+                            if a != b {
+                                second = b < a;
+                            }
                         }
                     }
                     if plane {
@@ -270,15 +302,25 @@ macro_rules! control_canvas {
                     ui.memory_mut(|m| {
                         m.set_focus_lock_filter(id, egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() })
                     });
-                    let (dx, dy, switch) = ui.input(|i| {
-                        let count = |key| i.num_presses(key) as f32;
-                        (count(Key::ArrowRight) - count(Key::ArrowLeft), count(Key::ArrowUp) - count(Key::ArrowDown), i.key_pressed(Key::Space))
+                    let (dx, dy, switch, scale) = ui.ctx().input_mut(|i| {
+                        let mods = i.modifiers;
+                        if mods.alt || mods.ctrl || mods.command || mods.mac_cmd {
+                            return (0., 0., false, 1.);
+                        }
+                        let switch = curve && i.consume_key(mods, Key::Space);
+                        let mut count = |key| i.count_and_consume_key(mods, key) as f32;
+                        (
+                            count(Key::ArrowRight) - count(Key::ArrowLeft),
+                            count(Key::ArrowUp) - count(Key::ArrowDown),
+                            switch,
+                            if mods.shift { 0.1 } else { 1. },
+                        )
                     });
                     if curve && switch {
                         second = !second;
                     }
                     let offset = if second { 2 } else { 0 };
-                    let step = |i: usize| controls[axes[i]].style.nudge.unwrap_or(range * 0.01);
+                    let step = |i: usize| controls[axes[i]].style.nudge.unwrap_or(range * 0.01) * scale;
                     if plane {
                         next[offset] += dx * step(offset);
                         next[offset + 1] += (if curve { dy } else { -dy }) * step(offset + 1);
@@ -286,9 +328,30 @@ macro_rules! control_canvas {
                         next[0] += (dx + dy) * step(0);
                     }
                 }
-                if curve {
-                    ui.data_mut(|d| d.insert_temp(handle_id, second));
-                }
+            }
+            if plane {
+                ui.horizontal_wrapped(|ui| {
+                    if curve {
+                        for (which, label) in [(false, "Handle 1"), (true, "Handle 2")] {
+                            if ui.selectable_label(second == which, label).clicked() && enabled {
+                                second = which;
+                                response.request_focus();
+                            }
+                        }
+                        ui.data_mut(|d| d.insert_temp(handle_id, second));
+                    }
+                    let offset = if second { 2 } else { 0 };
+                    let x = controls[axes[offset]].default;
+                    let y = controls[axes[offset + 1]].default;
+                    let reset = (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y) && (next[offset] != x || next[offset + 1] != y);
+                    let label = if curve { "Reset handle" } else { "Reset point" };
+                    if ui.add_enabled(reset, egui::Button::new(label)).clicked() && enabled {
+                        next[offset] = x;
+                        next[offset + 1] = y;
+                    }
+                });
+            }
+            if enabled && !meter {
                 let count = if curve {
                     4
                 } else if plane {
@@ -305,6 +368,9 @@ macro_rules! control_canvas {
                 }
             }
 
+            if !meter && response.has_focus() {
+                ui.weak("Arrow keys adjust the value. Hold Shift for fine steps.");
+            }
             let visuals = ui.visuals();
             let ink = ui.style().interact(&response).fg_stroke.color;
             let accent = visuals.selection.stroke.color;

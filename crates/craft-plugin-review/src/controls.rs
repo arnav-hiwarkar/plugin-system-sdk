@@ -465,7 +465,6 @@ macro_rules! control_widget {
         let ui = &mut *$ui;
         let control: &$crate::Control = $control;
         let value: &mut f32 = $value;
-        let label = control.label.as_str();
         if !control.style.section.is_empty() {
             ui.separator();
             ui.strong(control.style.section.as_str());
@@ -473,24 +472,52 @@ macro_rules! control_widget {
         if !control.style.hint.is_empty() {
             ui.weak(control.style.hint.as_str());
         }
+        $crate::control_widget!(@field ui, control, value)
+    }};
+    (@field $ui:expr, $control:expr, $value:expr) => {{
+        let ui = &mut *$ui;
+        let control: &$crate::Control = $control;
+        let value: &mut f32 = $value;
+        let label = control.label.as_str();
         let mut edited = match &control.kind {
-            $crate::ControlKind::Continuous => ui
-                .add(
-                    egui::Slider::new(value, control.min..=control.max)
-                        .logarithmic(control.style.logarithmic)
+            $crate::ControlKind::Continuous | $crate::ControlKind::Integer => {
+                let caption = ui.label(label);
+                let integer = matches!(control.kind, $crate::ControlKind::Integer);
+                let mut next = *value;
+                let speed = control.style.nudge.unwrap_or(if integer { 1.0 } else { (control.max - control.min) / 200.0 });
+                let mut touched = false;
+                ui.horizontal_wrapped(|ui| {
+                    let mut number = egui::DragValue::new(&mut next)
+                        .range(control.min..=control.max)
+                        .speed(speed)
                         .suffix(control.style.unit.as_str())
-                        .text(label),
-                )
-                .changed(),
-            $crate::ControlKind::Integer => {
-                let mut n = *value as i32;
-                let changed = ui
-                    .add(egui::Slider::new(&mut n, control.min as i32..=control.max as i32).suffix(control.style.unit.as_str()).text(label))
-                    .changed();
-                if changed {
-                    *value = n as f32;
+                        .clamp_existing_to_range(false);
+                    if integer {
+                        number = number.fixed_decimals(0);
+                    }
+                    touched = ui.add(number).labelled_by(caption.id).changed();
+                    if touched && integer {
+                        next = next.round();
+                    }
+                    let room = ui.available_width();
+                    if room >= 56.0 {
+                        ui.spacing_mut().slider_width = room.min(280.);
+                        let mut slider = egui::Slider::new(&mut next, control.min..=control.max)
+                            .clamping(egui::SliderClamping::Edits)
+                            .show_value(false)
+                            .logarithmic(control.style.logarithmic);
+                        if integer {
+                            slider = slider.integer();
+                        }
+                        touched |= ui.add(slider).labelled_by(caption.id).changed();
+                    }
+                });
+                if touched && next != *value && control.kind.accepts(control.min, control.max, next) {
+                    *value = next;
+                    true
+                } else {
+                    false
                 }
-                changed
             }
             $crate::ControlKind::Toggle if control.style.view == $crate::ControlView::Button => {
                 let mut on = *value == 1.0;
@@ -520,15 +547,17 @@ macro_rules! control_widget {
             }
             $crate::ControlKind::Choice(names) => {
                 let mut changed = false;
-                ui.horizontal(|ui| {
-                    ui.label(label);
+                ui.vertical(|ui| {
+                    let caption = ui.label(label);
                     egui::ComboBox::from_id_salt(("plugin-choice", label))
+                        .width(ui.available_width().min(240.0))
+                        .truncate()
                         .selected_text(names.get(*value as usize).map_or("", String::as_str))
                         .show_ui(ui, |ui| {
                             for (i, name) in names.iter().enumerate() {
                                 changed |= ui.selectable_value(value, i as f32, name.as_str()).changed();
                             }
-                        });
+                        }).response.labelled_by(caption.id);
                 });
                 changed
             }
