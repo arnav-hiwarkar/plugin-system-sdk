@@ -1,0 +1,15 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.branch-scene",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Branch Scene",
+  "command": {
+    "Duplicate": {
+      "depth": 8
+    }
+  }
+}

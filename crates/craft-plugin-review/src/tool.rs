@@ -31,6 +31,10 @@ pub struct Tool {
 #[non_exhaustive]
 pub enum Command {
     Audio(audio::Chain),
+    Spectrum(craft_field::spectrum::Spectrum),
+    Develop(crate::develop::Develop),
+    CloneKeys { offset_frames: i32 },
+    Duplicate { depth: u8 },
     Place { fit: bool },
     ReviewNotes { export: bool },
     Fusion(craft_field::fusion::Fusion),
@@ -95,6 +99,13 @@ impl Command {
             Self::Delivery(d) => d.validate(),
             Self::Guides(g) => g.validate(),
             Self::Mix(m) => m.validate(),
+            Self::Develop(d) => d.validate(),
+            Self::Spectrum(s) => s.validate(),
+            Self::Duplicate { depth } if !(1..=16).contains(depth) => Err("Choose a copy depth of 1 to 16 levels."),
+            Self::CloneKeys { offset_frames } if !(1..=3600).contains(&offset_frames.unsigned_abs()) => {
+                Err("Choose a nonzero key offset within 3600 frames.")
+            }
+            Self::Duplicate { .. } | Self::CloneKeys { .. } => Ok(()),
             Self::Place { .. } | Self::ReviewNotes { .. } => Ok(()),
             Self::Fusion(settings) => settings.validate(),
             Self::Beats(b) => b.validate(),
@@ -140,6 +151,10 @@ impl Command {
             Self::Delivery(_) => "Delivery settings",
             Self::Guides(_) => "Layout guides",
             Self::Mix(_) => "Layer blend",
+            Self::Duplicate { .. } => "Duplicate composition tree",
+            Self::CloneKeys { .. } => "Copy animation keys",
+            Self::Develop(_) => "Channel adjustments",
+            Self::Spectrum(_) => "Spectral cleanup",
             Self::Place { .. } => "Place artwork",
             Self::ReviewNotes { export: true } => "Export review comments",
             Self::ReviewNotes { export: false } => "Import review comments",
@@ -184,6 +199,10 @@ impl Command {
             Self::ReviewNotes { export: true } => "Read sequence comments inside the approved range and write one new local review file.",
             Self::ReviewNotes { export: false } => "Read one chosen review file and add approved comment markers in the selected range.",
             Self::Fusion(_) => "Read three approved exposure layers, hide the originals and insert a merged float layer.",
+            Self::Duplicate { .. } => "Review a composition and its dependencies. Create new compositions with shared media.",
+            Self::CloneKeys { .. } => "Copy selected keys onto the same properties at a reviewed frame offset.",
+            Self::Develop(_) => "Combine two approved alpha channels, save new coverage and add masked curve adjustments.",
+            Self::Spectrum(_) => "Process the approved audio range and keep the reviewed spectral cleanup on the clip.",
             Self::Mix(_) => "Read two approved layers. Apply changes their blend or replaces their visibility with one blended layer.",
             Self::Curves(_) => "Review an approved image area or clip and add one editable native curve adjustment.",
             Self::CurveStack(_) => "Use selection coverage to mask two to four editable curve layers. The editor previews the resulting composite.",
@@ -211,8 +230,9 @@ impl Command {
     pub(crate) fn targets(&self) -> Vec<Target> {
         use Host::*;
         let hosts: &[Host] = match self {
-            Self::ReviewNotes { .. } | Self::Audio(_) | Self::Quiet(_) | Self::Restore(_) => &[FilmCraft],
-            Self::Place { .. }
+            Self::ReviewNotes { .. } | Self::Spectrum(_) | Self::Audio(_) | Self::Quiet(_) | Self::Restore(_) => &[FilmCraft],
+            Self::Develop(_)
+            | Self::Place { .. }
             | Self::Fusion(_)
             | Self::CurveStack(_)
             | Self::Matte(_)
@@ -221,7 +241,14 @@ impl Command {
             | Self::Stroke { .. } => &[PhotoCraft],
             Self::Curves(_) => &[FilmCraft, PhotoCraft],
             Self::Art { .. } | Self::Guides(_) | Self::Mix(_) | Self::Filter(_) => &[EffectCraft, PhotoCraft],
-            Self::Surface(_) | Self::Shake(_) | Self::Emitter(_) | Self::Rig(_) | Self::Bodies(_) | Self::Track { .. } => &[EffectCraft],
+            Self::Duplicate { .. }
+            | Self::CloneKeys { .. }
+            | Self::Surface(_)
+            | Self::Shake(_)
+            | Self::Emitter(_)
+            | Self::Rig(_)
+            | Self::Bodies(_)
+            | Self::Track { .. } => &[EffectCraft],
             Self::Beats(_) | Self::Flow(_) | Self::Delivery(_) | Self::Wipe(_) | Self::Picture(_) | Self::Markers(_) | Self::Captions { .. } => {
                 &[EffectCraft, FilmCraft]
             }
@@ -303,7 +330,7 @@ impl Command {
                     host,
                     route: match (host, self) {
                         (FilmCraft, Self::Delivery(_)) => Route::Delivery,
-                        (FilmCraft, Self::Audio(_)) => Route::Audio,
+                        (FilmCraft, Self::Audio(_) | Self::Spectrum(_)) => Route::Audio,
                         (FilmCraft, Self::Quiet(_)) => Route::Pauses,
                         (FilmCraft, Self::Wipe(_)) => Route::Transition,
                         (FilmCraft, Self::Curves(_)) => Route::Curves,
@@ -477,6 +504,11 @@ mod tests {
             "HandheldShift",
             "ReviewMovie",
             "ChannelProof",
+            "BranchScene",
+            "RepeatKeys",
+            "ProtectSkies",
+            "RoomTone",
+            "MainsCut",
             "PlacePrint",
             "DayWindow",
             "SendNotes",

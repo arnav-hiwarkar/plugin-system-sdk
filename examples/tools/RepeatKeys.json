@@ -1,0 +1,15 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.repeat-keys",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Repeat Keys",
+  "command": {
+    "CloneKeys": {
+      "offset_frames": 24
+    }
+  }
+}

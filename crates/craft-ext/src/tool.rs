@@ -52,6 +52,10 @@ presets! {
     "place" => "PlacePrint", Command::Place { .. };
     "fusion" => "DayWindow", Command::Fusion(_);
     "notes" => "SendNotes", Command::ReviewNotes { .. };
+    "duplicate" => "BranchScene", Command::Duplicate { .. };
+    "clonekeys" => "RepeatKeys", Command::CloneKeys { .. };
+    "develop" => "ProtectSkies", Command::Develop(_);
+    "spectrum" => "RoomTone", Command::Spectrum(_);
     "beats" => "MeasureLine", Command::Beats(_);
     "flow" => "HalfStep", Command::Flow(_);
     "filter" => "GreenRoom", Command::Filter(_);

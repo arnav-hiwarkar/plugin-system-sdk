@@ -13,6 +13,9 @@ A tool packages one operation and its defaults. Choose a starter with `craft-ext
 | `place` | Fit a separately chosen PNG inside the canvas or place at native size |
 | `fusion` | Three ordered exposures, translation search, manual offsets and deghost tolerance |
 | `notes` | Choose export or import. [Sample sheet](../examples/notes/sequence.json) contains two comments at FilmCraft's tick rate. |
+| `clonekeys`, `duplicate` | Nonzero frame offset or nested composition depth |
+| `develop` | Channel combination and inversion followed by one to four ordered masked adjustments |
+| `spectrum` | Hum, selected noise interval and frequency bands. [MainsCut](../examples/tools/MainsCut.json) uses 60 Hz without a noise print. |
 | `flow` | Frame fraction, shutter and minimum motion |
 | `filter` | Chroma key, edge refinement and spill. Open [RibbonSort](../examples/tools/RibbonSort.json) for pixel sorting. |
 | `mix` | Linear two-layer blend mode and strength |

@@ -1,0 +1,21 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.mains-cut",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Mains Cut",
+  "command": {
+    "Spectrum": {
+      "hum": {
+        "hz": 60.0,
+        "harmonics": 4,
+        "reduction_db": 24.0
+      },
+      "noise_print": null,
+      "bands": []
+    }
+  }
+}

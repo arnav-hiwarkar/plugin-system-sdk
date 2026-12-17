@@ -251,6 +251,72 @@ fn delivery_fields(ui: &mut Ui, d: &mut craft_plugin_review::delivery::Delivery)
     ui.small("Use even dimensions. The editor asks you to choose a destination separately.");
 }
 
+fn adjustment_rows(ui: &mut Ui, rows: &mut Vec<craft_plugin_review::field::adjust::Curves>, minimum: usize) {
+    let mut remove = None;
+    for (i, curves) in rows.iter_mut().enumerate() {
+        ui.push_id(i, |ui| {
+            ui.strong(format!("Adjustment {}", i + 1));
+            point_curves(ui, curves);
+            if ui.small_button("Remove adjustment").clicked() {
+                remove = Some(i);
+            }
+        });
+    }
+    if let Some(index) = remove {
+        if rows.len() > minimum {
+            rows.remove(index);
+        } else {
+            ui.label(format!("Keep at least {minimum} adjustments."));
+        }
+    }
+    if rows.len() < 4 && ui.button("Add adjustment").clicked() {
+        rows.push(Default::default());
+    }
+}
+
+fn spectrum_fields(ui: &mut Ui, s: &mut craft_plugin_review::field::spectrum::Spectrum) {
+    use craft_plugin_review::field::spectrum::{Band, Hum, NoisePrint};
+    let mut hum = s.hum.is_some();
+    if ui.checkbox(&mut hum, "Reduce mains hum").changed() {
+        s.hum = hum.then_some(Hum { hz: 50.0, harmonics: 3, reduction_db: 18.0 });
+    }
+    if let Some(h) = &mut s.hum {
+        ui.add(egui::Slider::new(&mut h.hz, 40.0..=70.0).text("Mains frequency (Hz)"));
+        ui.add(egui::Slider::new(&mut h.harmonics, 1..=16).text("Harmonics"));
+        ui.add(egui::Slider::new(&mut h.reduction_db, 0.1..=60.0).text("Hum reduction (dB)"));
+    }
+    let mut noise = s.noise_print.is_some();
+    if ui.checkbox(&mut noise, "Learn room noise from the approved clip").changed() {
+        s.noise_print = noise.then_some(NoisePrint { start_ms: 0, end_ms: 500, reduction_db: 9.0 });
+    }
+    if let Some(p) = &mut s.noise_print {
+        ui.horizontal(|ui| {
+            ui.add(egui::DragValue::new(&mut p.start_ms).prefix("Start ").suffix(" ms"));
+            ui.add(egui::DragValue::new(&mut p.end_ms).prefix("End ").suffix(" ms"));
+        });
+        ui.add(egui::Slider::new(&mut p.reduction_db, 0.1..=60.0).text("Noise reduction (dB)"));
+    }
+    let mut remove = None;
+    for (i, b) in s.bands.iter_mut().enumerate() {
+        ui.push_id(i, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.add(egui::DragValue::new(&mut b.low_hz).range(0.0..=96000.0).prefix("From ").suffix(" Hz"));
+                ui.add(egui::DragValue::new(&mut b.high_hz).range(0.0..=96000.0).prefix("To ").suffix(" Hz"));
+                if ui.small_button("Remove band").clicked() {
+                    remove = Some(i);
+                }
+            });
+            ui.add(egui::Slider::new(&mut b.reduction_db, 0.1..=60.0).text("Band reduction (dB)"));
+        });
+    }
+    if let Some(i) = remove {
+        s.bands.remove(i);
+    }
+    if s.bands.len() < 32 && ui.button("Add band").clicked() {
+        s.bands.push(Band { low_hz: 3000.0, high_hz: 3600.0, reduction_db: 6.0 });
+    }
+}
+
 fn point_curves(ui: &mut Ui, curves: &mut craft_plugin_review::field::adjust::Curves) {
     use craft_plugin_review::field::adjust::{Channel, MAX_POINTS};
     for channel in Channel::ALL {
@@ -430,26 +496,25 @@ fn fields(ui: &mut Ui, tool: &mut Tool) {
         }
         Command::Filter(f) => filter_fields(ui, f),
         Command::Curves(curves) => point_curves(ui, curves),
-        Command::CurveStack(rows) => {
-            let mut remove = None;
-            for (i, curves) in rows.iter_mut().enumerate() {
-                ui.push_id(i, |ui| {
-                    ui.strong(format!("Adjustment {}", i + 1));
-                    point_curves(ui, curves);
-                    if ui.small_button("Remove adjustment").clicked() {
-                        remove = Some(i);
-                    }
-                });
-            }
-            if let Some(index) = remove {
-                if rows.len() > 2 {
-                    rows.remove(index);
-                } else {
-                    ui.label("A stack needs at least two adjustments.");
+        Command::CurveStack(rows) => adjustment_rows(ui, rows, 2),
+        Command::Develop(d) => {
+            use craft_plugin_review::develop::Combine;
+            ui.horizontal_wrapped(|ui| {
+                for mode in [Combine::Add, Combine::Subtract, Combine::Intersect, Combine::Exclude] {
+                    ui.radio_value(&mut d.blend, mode, format!("{mode:?}"));
                 }
-            }
-            if rows.len() < 4 && ui.button("Add adjustment").clicked() {
-                rows.push(Default::default());
+            });
+            ui.checkbox(&mut d.invert, "Invert the combined coverage");
+            adjustment_rows(ui, &mut d.adjustments, 1);
+        }
+        Command::Spectrum(s) => spectrum_fields(ui, s),
+        Command::Duplicate { depth } => {
+            ui.add(egui::Slider::new(depth, 1..=16).text("Copy depth"));
+        }
+        Command::CloneKeys { offset_frames } => {
+            ui.add(egui::DragValue::new(offset_frames).range(-3600..=3600).suffix(" frames"));
+            if *offset_frames == 0 {
+                ui.label("Move the copies before or after the originals.");
             }
         }
         Command::Beats(beats) => {
