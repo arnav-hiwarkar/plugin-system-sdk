@@ -58,6 +58,7 @@ fn run() -> Result<()> {
             line(USAGE)?;
             line(craft_ext::card::USAGE)?;
             line(craft_ext::tool::USAGE)?;
+            line(craft_ext::tool::compose::USAGE)?;
             line(craft_ext::suite::USAGE)?;
             line(compatibility::CAPABILITIES_USAGE)?;
             line(compatibility::USAGE)?;
@@ -86,6 +87,7 @@ fn run() -> Result<()> {
             write_recipe(id, &draft.source()?)
         }
         ["suite", args @ ..] => line(&craft_ext::suite::command(args)?),
+        ["compose", args @ ..] => line(&craft_ext::tool::compose::command(args)?),
         ["tool", args @ ..] => line(&craft_ext::tool::command(args)?),
         ["card", args @ ..] => line(&craft_ext::card::command(args)?),
         ["guide"] => line(include_str!("../../../docs/plugin-author-path.md")),

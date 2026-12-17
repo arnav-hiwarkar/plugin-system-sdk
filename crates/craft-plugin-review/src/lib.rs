@@ -21,6 +21,8 @@ pub use author::{
     transition::Transition,
 };
 mod adapter;
+#[cfg(feature = "author")]
+pub mod compose;
 pub use adapter::Adapter;
 pub use adapter::Destination;
 pub mod art;

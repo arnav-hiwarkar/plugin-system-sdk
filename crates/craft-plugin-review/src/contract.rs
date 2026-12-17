@@ -119,6 +119,10 @@ impl Contract {
         let mut contract = Self::new(reg.name, reg.work);
         use Command::*;
         match command {
+            Surface(craft_field::surfaces::Surface::Lathe { .. }) => {
+                contract.required.insert("scene.lathe", 1);
+                contract.saved_schema = Some((Host::EffectCraft, 2));
+            }
             Surface(_) => contract.saved_schema = Some((Host::EffectCraft, 1)),
             Pattern(_) => contract.saved_schema = Some((Host::PhotoCraft, 1)),
             Wipe(_) => contract.saved_schema = Some((Host::FilmCraft, 2)),

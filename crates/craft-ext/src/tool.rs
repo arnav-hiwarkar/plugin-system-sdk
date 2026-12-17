@@ -1,4 +1,5 @@
 //! Author typed tools offline. Inspection never requests an editor grant.
+pub mod compose;
 use crate::pair::{publish_pair, read, write};
 use craft_plugin_review::{
     Review,
