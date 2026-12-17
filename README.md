@@ -1,4 +1,8 @@
-# craft-extensions
+# Craft plugin SDK
+
+[Plugin project](https://github.com/arnav-hiwarkar/plugin-system) · [EffectCraft](https://github.com/arnav-hiwarkar/plugin-system-effectcraft) · [FilmCraft](https://github.com/arnav-hiwarkar/plugin-system-filmcraft) · [PhotoCraft](https://github.com/arnav-hiwarkar/plugin-system-photocraft)
+
+This independent development repository builds on [Storytold’s craft-extensions](https://github.com/storytold/craft-extensions). The default branch is `plugin-system`. Use an editor build from the linked repositories to try the packages.
 
 Start with the [30-plugin showcase](docs/showcase.md) for importable examples, matching sources and suggested controls in each editor.
 
