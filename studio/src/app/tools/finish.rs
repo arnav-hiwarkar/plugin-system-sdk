@@ -141,17 +141,17 @@ pub(super) fn fields(ui: &mut Ui, plan: &mut Finish) -> Option<Result<String, St
             plan.adjustments.push(Curves { master: vec![[0, 0], [128, 144], [255, 255]], ..Default::default() });
         }
     });
-    edit_rows(ui, &mut plan.adjustments);
+    edit_rows(ui, &mut plan.adjustments, plan.retouch.is_some());
     review(ui, plan);
     feedback
 }
 
-fn edit_rows(ui: &mut Ui, rows: &mut Vec<Curves>) {
+pub(super) fn edit_rows(ui: &mut Ui, rows: &mut Vec<Curves>, allow_empty: bool) {
     let count = rows.len();
     if count == 4 {
         ui.small("Four layers is the limit. Remove one to make room.");
-    } else if count == 1 {
-        ui.small("Keep one Curves layer. Use Replace all Curves to swap in another recipe.");
+    } else if count == 1 && !allow_empty {
+        ui.small("Keep one Curves layer. Reset to straight lines to remove its color changes.");
     }
     let mut swap = None;
     let mut remove = None;
@@ -166,7 +166,7 @@ fn edit_rows(ui: &mut Ui, rows: &mut Vec<Curves>) {
                 if ui.add_enabled(i + 1 < count, egui::Button::new("Move later")).clicked() {
                     swap = Some((i, i + 1));
                 }
-                if ui.add_enabled(count > 1, egui::Button::new("Remove layer")).clicked() {
+                if ui.add_enabled(count > 1 || allow_empty, egui::Button::new("Remove layer")).clicked() {
                     remove = Some(i);
                 }
                 if ui.button("Reset to straight lines").clicked() {

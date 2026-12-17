@@ -78,5 +78,18 @@ fn describe(op: &Op) -> String {
     }
 }
 
+/// Saving a graph copy is separate from the designer's source/package pair.
+pub(super) fn export(ui: &mut Ui, tool: &Tool) -> Option<Result<String, String>> {
+    if !Graph::supports(&tool.command) {
+        return None;
+    }
+    ui.small("Graph copies use generated step names. Keep the original for custom labels.");
+    if !ui.button("Save operation graph copy…").clicked() {
+        return None;
+    }
+    let path = super::FileDialog::new().add_filter("Operation graph", &["json"]).set_file_name(format!("{}.graph.json", tool.id)).save_file()?;
+    Some(craft_ext::tool::compose::save_graph(tool, &path))
+}
+
 #[cfg(test)]
 mod tests;

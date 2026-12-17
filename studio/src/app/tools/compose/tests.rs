@@ -143,3 +143,27 @@ fn loop_conversion_discloses_both_destinations_and_preserves_the_package() {
     assert!(proposal.steps[1].1.contains("solid") && proposal.steps[1].1.contains("bin"));
     assert_eq!(proposal.tool.pack().unwrap(), native.pack().unwrap());
 }
+
+#[test]
+fn exporting_an_edited_graph_copy_leaves_the_tool_unsaved_and_reimports_exactly() {
+    let mut editor = Designer::new();
+    editor.request(Change::ReviewGraph(Box::new(read(&selection()).unwrap())));
+    assert!(!editor.answer(true));
+    assert!(editor.dirty());
+    editor.tool.id = "org.example.edited".into();
+    let Command::CurveStack(rows) = &mut editor.tool.command else { panic!() };
+    rows[0].master[0][1] = 12;
+    let folder = std::env::temp_dir().join(format!(
+        "studio-graph-copy-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    fs::create_dir(&folder).unwrap();
+    let path = folder.join("edited.graph.json");
+    craft_ext::tool::compose::save_graph(&editor.tool, &path).unwrap();
+    let restored = Import::open(&path).unwrap();
+    assert_eq!(restored.tool.pack().unwrap(), editor.tool.pack().unwrap());
+    assert!(editor.dirty());
+    assert!(editor.pending.is_none());
+    fs::remove_dir_all(folder).unwrap();
+}

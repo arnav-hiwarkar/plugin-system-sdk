@@ -141,3 +141,44 @@ fn a_tile_stays_private_to_its_cycle_and_keeps_native_motion_limits() {
     graph.output = "tile".into();
     assert!(graph.compile().is_err());
 }
+
+#[test]
+fn export_preserves_every_native_command_including_retouch_without_curves() {
+    let mut g = curves();
+    let mut tool = g.compile().unwrap();
+    let check = |tool: &Tool| {
+        let graph = Graph::from_tool(tool).unwrap();
+        let saved = graph.editable_bytes().unwrap();
+        assert!(saved.len() <= MAX_BYTES);
+        let decoded = Graph::read(&saved).unwrap();
+        assert_eq!(decoded, graph);
+        assert_eq!(decoded.compile().unwrap().pack().unwrap(), tool.pack().unwrap());
+    };
+    check(&tool);
+    let labelled = Graph::read(&g.editable_bytes().unwrap()).unwrap();
+    assert_eq!(labelled, g);
+    assert_eq!(labelled.path().unwrap()[1].name, "lift");
+    g.nodes[0].op = Op::Channels { blend: Combine::Exclude, invert: true };
+    check(&g.compile().unwrap());
+    let matte = Matte { limit_to_selection: true, ..Default::default() };
+    tool.command = Command::Finish(Finish { matte, retouch: Some(Retouch::default()), adjustments: vec![] });
+    check(&tool);
+    let Command::Finish(f) = &mut tool.command else { unreachable!() };
+    f.adjustments.resize(4, Curves::default());
+    check(&tool);
+    tool.command = Command::CutNotes { quiet: Quiet::default(), prefix: "Join".into() };
+    check(&tool);
+    let pattern = serde_json::from_slice(include_bytes!("../../../../examples/pattern.json")).unwrap();
+    tool.command = Command::TileMotion(Motion { pattern, period: [256, 128], frames: 180, travel: [-1, 2] });
+    check(&tool);
+    tool.command = Command::Curves(Curves::default());
+    assert!(!Graph::supports(&tool.command));
+    assert!(Graph::from_tool(&tool).is_err());
+}
+
+#[test]
+fn authored_graph_export_refuses_invalid_connections_before_serializing() {
+    let mut g = curves();
+    g.edges[0].port = Port::Texture;
+    assert!(g.editable_bytes().is_err());
+}

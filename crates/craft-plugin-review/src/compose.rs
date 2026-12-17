@@ -1,4 +1,6 @@
 //! Author-only plans. Only the lowered Tool crosses the review boundary.
+mod export;
+
 use crate::{
     develop::{Combine, Develop},
     finish::Finish,

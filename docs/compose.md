@@ -48,3 +48,29 @@ A single selection curve requires `tool.curve_stack` level 2. Two to four layers
 Use the inner settings from `craft-ext tool new <kind> --id <owned-id>` for Quiet, Curves, Mask and Repair (kinds `quiet`, `curves`, `matte`, `retouch`). For Mask choose `alpha` or `luminance`, `replace_mask` and `limit_to_selection: true`. Finish allows one optional repair before up to four curves and requires at least one edit. Channels combines two editor-approved channels in host order using Add, Subtract, Intersect or Exclude, then applies inversion. Every subsequent Curves connection uses Layers.
 
 In Rust enable the `author` feature of `craft-plugin-review`. Use `craft_plugin_review::compose::Graph::read(bytes)?.compile()?` or construct the public graph types and call `compile()`. The returned Tool uses the ordinary validation and packaging API.
+
+## Go back from a tool to editable steps
+
+Studio can start from a supported tool or **Open operation graph…** in the
+Tool designer. Review the ordered steps and choose **Convert to editable tool**.
+Edit the settings. For Curves use **Move earlier** or **Move later** to change
+the layer order. **Save operation graph copy…** writes a separate JSON source.
+The draft stays open and its unsaved status is unchanged. Save the tool and
+package separately when ready.
+
+The same conversion works with an existing tool source in the CLI.
+
+```sh
+craft-ext compose --from-tool review.json --output revised.graph.json
+craft-ext compose revised.graph.json
+```
+
+The five combinations above have exact graph representations. A standalone
+Curves operation can have a wider scope than Selection → Curves, so it cannot
+be exported this way. The exporter rebuilds the package from the serialized
+graph and verifies identical bytes before creating a file. Choose a new path
+each time. The compiled tool retains step order and settings. It has no author
+labels, so the copy gets generated names. Keep the original graph if labels
+matter. Authors editing the graph directly in Rust can call
+`Graph::editable_bytes()` to keep the names or `Graph::from_tool(&tool)` to
+reconstruct the steps of a tool.

@@ -1,14 +1,32 @@
 //! Compile an author graph offline and inspect the exact package its editable output builds.
 use super::{inspect, source, summary};
 use crate::{Destination, bounded, publish_with};
-use craft_plugin_review::compose::{Graph, MAX_BYTES};
+use craft_plugin_review::{
+    compose::{Graph, MAX_BYTES},
+    tool::Tool,
+};
 use std::path::Path;
 
-pub const USAGE: &str = "craft-ext compose <graph.json> [--output <new.json>]";
+pub const USAGE: &str = "craft-ext compose <graph.json> [--output <new.json>]\ncraft-ext compose --from-tool <tool.json> --output <new.graph.json>";
+
+/// Write a separate editable graph. Never replace the tool, an existing graph or a package.
+pub fn save_graph(tool: &Tool, path: &Path) -> Result<String, String> {
+    let graph = Graph::from_tool(tool)?;
+    let bytes = graph.editable_bytes()?;
+    let package = tool.pack()?;
+    let report = summary(&inspect(&package)?);
+    publish_with(path, &bytes, Destination::New).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(format!("Saved {} steps to {} with generated node names.\n{report}", graph.nodes.len(), path.display()))
+}
 
 pub fn command(args: &[&str]) -> Result<String, String> {
     let (input, output) = match args {
         ["--help" | "-h"] => return Ok(USAGE.into()),
+        ["--from-tool", input, "--output", output] => {
+            let bytes = super::read_source(Path::new(input))?;
+            return save_graph(&Tool::read(&bytes)?, Path::new(output));
+        }
+        ["--from-tool", ..] => return Err(USAGE.into()),
         [input] => (input, None),
         [input, "--output", output] => (input, Some(Path::new(output))),
         _ => return Err(USAGE.into()),
@@ -27,8 +45,26 @@ pub fn command(args: &[&str]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use craft_plugin_review::tool::{Command, Tool};
+    use craft_plugin_review::tool::Command;
     use std::fs;
+
+    #[test]
+    fn graph_exports_preserve_custom_ids_and_refuse_every_existing_destination() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("owned.json");
+        let output = dir.path().join("steps.json");
+        let tool = crate::tool::starter("tile-motion", "org.example.animated").unwrap();
+        let original = source(&tool).unwrap();
+        fs::write(&input, &original).unwrap();
+        let export = ["--from-tool", input.to_str().unwrap(), "--output", output.to_str().unwrap()];
+        assert!(command(&export).unwrap().contains("Saved 2 steps"));
+        let graph = fs::read(&output).unwrap();
+        assert_eq!(Graph::read(&graph).unwrap().compile().unwrap().pack().unwrap(), tool.pack().unwrap());
+        assert!(command(&export).is_err());
+        assert!(command(&["--from-tool", export[1], "--output", export[1]]).is_err());
+        assert_eq!(fs::read(&output).unwrap(), graph);
+        assert_eq!(fs::read(&input).unwrap(), original);
+    }
 
     #[test]
     fn dense_curves_use_compact_source_for_inspection_and_export() {

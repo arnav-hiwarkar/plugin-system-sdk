@@ -243,6 +243,9 @@ impl Designer {
             match self.report.current(&self.tool) {
                 Ok(info) => {
                     inspection(ui, info);
+                    if let Some(result) = compose::export(ui, &self.tool) {
+                        self.notice = Some(result);
+                    }
                     if ui.button("Save JSON and .craftplugin…").clicked()
                         && let Some(folder) = FileDialog::new().pick_folder()
                     {
@@ -297,24 +300,9 @@ fn delivery_fields(ui: &mut Ui, d: &mut craft_plugin_review::delivery::Delivery)
     ui.small("Use even dimensions. The editor asks you to choose a destination separately.");
 }
 
-fn adjustment_rows(ui: &mut Ui, rows: &mut Vec<craft_plugin_review::field::adjust::Curves>, minimum: usize) {
-    let mut remove = None;
-    for (i, curves) in rows.iter_mut().enumerate() {
-        ui.push_id(i, |ui| {
-            ui.strong(format!("Adjustment {}", i + 1));
-            point_curves(ui, curves);
-            if ui.small_button("Remove adjustment").clicked() {
-                remove = Some(i);
-            }
-        });
-    }
-    if let Some(index) = remove {
-        if rows.len() > minimum {
-            rows.remove(index);
-        } else {
-            ui.label(format!("Keep at least {minimum} adjustments."));
-        }
-    }
+fn adjustment_rows(ui: &mut Ui, rows: &mut Vec<craft_plugin_review::field::adjust::Curves>) {
+    ui.small("Curves apply in order from bottom to top.");
+    finish::edit_rows(ui, rows, false);
     if rows.len() < 4 && ui.button("Add adjustment").clicked() {
         rows.push(Default::default());
     }
@@ -627,7 +615,7 @@ fn fields(ui: &mut Ui, tool: &mut Tool) -> Option<Result<String, String>> {
         }
         Command::Filter(f) => filter_fields(ui, f),
         Command::Curves(curves) => point_curves(ui, curves),
-        Command::CurveStack(rows) => adjustment_rows(ui, rows, 1),
+        Command::CurveStack(rows) => adjustment_rows(ui, rows),
         Command::Develop(d) => {
             use craft_plugin_review::develop::Combine;
             ui.horizontal_wrapped(|ui| {
@@ -636,7 +624,7 @@ fn fields(ui: &mut Ui, tool: &mut Tool) -> Option<Result<String, String>> {
                 }
             });
             ui.checkbox(&mut d.invert, "Invert the combined coverage");
-            adjustment_rows(ui, &mut d.adjustments, 1);
+            adjustment_rows(ui, &mut d.adjustments);
         }
         Command::Spectrum(s) => spectrum_fields(ui, s),
         Command::Duplicate { depth } => {
