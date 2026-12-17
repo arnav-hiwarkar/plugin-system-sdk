@@ -1,5 +1,6 @@
 //! Inspection owns no document, preview, grant or persistent review session.
 mod compare;
+mod copies;
 
 use craft_plugin_review::{
     Review, Template,
@@ -10,6 +11,7 @@ use eframe::egui::{self, Ui};
 #[derive(Default)]
 pub(super) struct Browser {
     library: Library,
+    copy: Option<copies::Page>,
     visible: bool,
     focus_back: bool,
     focus_button: bool,
@@ -94,6 +96,10 @@ impl Browser {
     }
 
     pub(super) fn show(&mut self, ui: &mut Ui) {
+        if let Some(page) = self.copy.take() {
+            self.copy = page.show(ui, &mut self.library, &mut self.focus_back);
+            return;
+        }
         let back = ui.button(if self.inspection.is_some() { "Back to library" } else { "Back to draft" });
         let entering = std::mem::take(&mut self.focus_back);
         if entering {
@@ -110,7 +116,7 @@ impl Browser {
             return;
         }
         ui.heading("Package library");
-        ui.label("Inspection only · Nothing runs or changes your draft.");
+        ui.label("Packages stay off. Your draft stays open and unchanged.");
         if let Some(result) = &mut self.inspection {
             let mut area = egui::ScrollArea::vertical().id_salt("inspection");
             if entering {
@@ -126,7 +132,15 @@ impl Browser {
         }
         let action = egui::ScrollArea::vertical()
             .id_salt("library")
-            .show(ui, |ui| craft_plugin_review::library_panel!(ui, &mut self.library, Host::Studio, &[]))
+            .show(ui, |ui| {
+                if let Some(page) = copies::choose(ui, self.library.folder()) {
+                    self.copy = Some(page);
+                    self.focus_back = true;
+                    ui.ctx().request_repaint();
+                    return None;
+                }
+                craft_plugin_review::library_panel!(ui, &mut self.library, Host::Studio, &[])
+            })
             .inner;
         match action {
             Some(Action::ChooseFolder) => {
