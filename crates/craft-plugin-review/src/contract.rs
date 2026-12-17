@@ -24,6 +24,8 @@ pub(crate) struct Registration {
     work: Work,
 }
 
+mod editing;
+pub use editing::{EditingDecision, EditingReport};
 mod profile;
 pub use profile::{MAX_PROFILE_BYTES, Profile};
 
@@ -112,13 +114,23 @@ pub struct Contract {
     pub recipe_api: Option<[u16; 2]>,
     /// Editors that can resume the package-specific editing session after fresh review.
     pub saved_schema: Option<(Host, u8)>,
+    #[serde(skip)]
+    record: Option<editing::Record>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub surface_kind: Option<SurfaceKind>,
 }
 
 impl Contract {
     fn new(name: &'static str, work: Work) -> Self {
-        Self { required: BTreeMap::from([(name, 1)]), optional: BTreeMap::new(), work, recipe_api: None, saved_schema: None, surface_kind: None }
+        Self {
+            required: BTreeMap::from([(name, 1)]),
+            optional: BTreeMap::new(),
+            work,
+            recipe_api: None,
+            saved_schema: None,
+            record: None,
+            surface_kind: None,
+        }
     }
     /// Add the suite reader requirement when previewing a single member in an authoring tool.
     pub fn in_suite(&mut self) {
@@ -139,23 +151,17 @@ impl Contract {
     pub(crate) fn tool(command: &Command) -> Self {
         let reg = command.registration();
         let mut contract = Self::new(reg.name, reg.work);
+        contract.record = editing::record(command);
+        contract.saved_schema = contract.record.map(|r| (r.host, r.version));
         use Command::*;
         match command {
             Surface(shape) => {
                 let kind = SurfaceKind::from(shape);
-                let schema = match kind {
-                    SurfaceKind::WaveSheet | SurfaceKind::TwistedRibbon => 1,
-                    SurfaceKind::Lathe => {
-                        contract.required.insert("scene.lathe", 1);
-                        2
-                    }
-                };
+                if kind == SurfaceKind::Lathe {
+                    contract.required.insert("scene.lathe", 1);
+                }
                 contract.surface_kind = Some(kind);
-                contract.saved_schema = Some((Host::EffectCraft, schema));
             }
-            Pattern(_) => contract.saved_schema = Some((Host::PhotoCraft, 1)),
-            Wipe(_) => contract.saved_schema = Some((Host::FilmCraft, 2)),
-            Audio(_) | Spectrum(_) => contract.saved_schema = Some((Host::FilmCraft, 1)),
             Finish(f) => {
                 contract.required.insert("tool.matte", 1);
                 if f.retouch.is_some() {

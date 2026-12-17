@@ -90,6 +90,9 @@ impl Profile {
         for reg in TOOLS.iter().filter(|reg| reg.hosts.contains(&host)) {
             available.insert(reg.name.into(), 1);
         }
+        for record in super::editing::RECORDS.iter().filter(|r| r.host == host) {
+            available.insert(record.key.into(), u16::from(record.version));
+        }
         if host == Host::PhotoCraft {
             available.insert("tool.curve_stack".into(), 2);
         }

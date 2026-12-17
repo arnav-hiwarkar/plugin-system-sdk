@@ -148,3 +148,21 @@ fn invalid_profiles_stop_before_any_report() {
     fs::write(&file, run(dir, &["capabilities", "--for", "effectcraft", "--json"], true)).unwrap();
     run(dir, &[args.as_slice(), &["--profile", "saved.json"]].concat(), false);
 }
+
+#[test]
+fn limiting_the_wipe_record_reader_leaves_new_transitions_available() {
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(dir.join(CHECK[1]), include_bytes!("../../../../examples/tools/WindowSweep.craftplugin")).unwrap();
+    let args = ["compatibility", CHECK[1], "--for", "filmcraft", "--limit", "state.wipe=1"];
+    let json = run(dir, &[&args[..], &["--json"]].concat(), true);
+    let report: Value = serde_json::from_str(&json).unwrap();
+    let entry = &report["entries"][0];
+    assert_eq!(entry["decision"], "compatible");
+    assert_eq!(entry["editing"]["key"], "state.wipe");
+    assert_eq!(entry["editing"]["schema"], 2);
+    assert_eq!(entry["editing"]["reader"], 1);
+    assert_eq!(entry["editing"]["decision"], "incompatible");
+    let human = run(dir, &args, true);
+    assert!(human.contains("Saved editing · state.wipe v2") && human.contains("reader v1"));
+}

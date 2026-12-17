@@ -50,3 +50,16 @@ The host constructs a temporary list of labels, visibility and lock states. The 
 5. Implement the native handler only in the target editors. Check the request identity, permission, stale target and resource limits before preview and adoption. Add a cancellation case, failure and recovery cases, and a project round trip for edits. Keep read-only reports out of undo history.
 
 An entirely new primitive needs a new SDK and the corresponding editor build. An author can change data, controls and supported combinations within existing contracts independently. A package cannot insert executable code, invent new permissions or override the registry.
+
+### Register saved editing independently
+
+If an operation persists an optional editing record, register its command
+pattern, editor, stable `state.*` key and exact schema in
+[the editing registry](../crates/craft-plugin-review/src/contract/editing.rs).
+Place a specific shape before a catch-all pattern. The registry feeds the
+descriptor, exported profiles, CLI and Studio. A change to the record schema
+alone leaves the operation minimum and package bytes unchanged. Preserve
+unknown records and native output in the project reader. Require a separate
+review for migration and ensure Undo restores both the old record and result.
+Check an older snapshot, a missing reader and an unknown future schema with
+[the offline profile workflow](host-profiles.md).

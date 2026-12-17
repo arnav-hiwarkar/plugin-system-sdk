@@ -2,7 +2,7 @@
 use super::{Result, line};
 use craft_plugin_review::{
     Review,
-    contract::{MAX_PROFILE_BYTES, Profile},
+    contract::{EditingReport, MAX_PROFILE_BYTES, Profile},
     glow::MAX_PACKAGE_BYTES,
     library::{Descriptor, Host, Route},
     suite::Suite,
@@ -37,6 +37,8 @@ struct Entry<'a> {
     menu: Option<&'a str>,
     selection: Option<&'a str>,
     requirements: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    editing: Option<EditingReport>,
     #[serde(flatten)]
     decision: Decision,
 }
@@ -60,6 +62,10 @@ fn check<'a>(descriptor: &'a Descriptor, host: Host, profile: Option<&Profile>, 
         menu: target.map(|t| t.menu.as_str()),
         selection: target.map(|t| t.selection.as_str()),
         requirements: descriptor.contract.summary(),
+        editing: match profile {
+            Some(profile) => descriptor.editing_with(profile, limits),
+            None => descriptor.editing(host, limits),
+        },
         decision,
     }
 }
@@ -89,6 +95,9 @@ fn report(package: Package<'_>, descriptors: &[Descriptor], host: Host, profile:
         let [a, b, c] = d.status.version;
         line(&format!("{} ({}) {a}.{b}.{c} · {} · {}", d.title, d.status.id, d.operation, d.status.digest))?;
         line(&format!("  Requirements · {}", entry.requirements))?;
+        if let Some(editing) = entry.editing {
+            line(&format!("  Saved editing · {}", editing.summary()))?;
+        }
         line(&format!("  Requested access · {}", d.permission))?;
         if let (Some(role), Some(menu), Some(selection)) = (entry.role, entry.menu, entry.selection) {
             line(&format!("  {role:?} · {menu} · {selection}"))?;

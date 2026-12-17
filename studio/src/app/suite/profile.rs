@@ -77,7 +77,9 @@ impl Simulation {
             requirements.push_str(&format!(" · Recipe API {major}.{minor}"));
         }
         ui.label(format!("Requirements · {requirements}"));
-        if info.contract.saved_schema.is_none() {
+        if let Some(editing) = info.editing_with(profile, &Default::default()) {
+            ui.label(format!("Saved editing · {}", editing.summary()));
+        } else if info.contract.saved_schema.is_none() {
             ui.label("No saved-state editor declared.");
         }
     }
