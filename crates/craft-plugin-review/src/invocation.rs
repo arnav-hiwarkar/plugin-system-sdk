@@ -792,11 +792,15 @@ impl<T: PartialEq> Scope<T> {
         Self { target, cancellation: Cancellation { import, grant: Arc::new(signals), request: None } }
     }
 
-    pub(super) fn finish(&self, review: &Review, current: &T) -> Result<(), String> {
+    pub(super) fn revalidate(&self, review: &Review, current: &T) -> Result<(), String> {
         self.check(review, current)?;
         review.verify_source()?;
         // A worker may cancel during the bounded source read.
-        self.check(review, current)?;
+        self.check(review, current)
+    }
+
+    pub(super) fn finish(&self, review: &Review, current: &T) -> Result<(), String> {
+        self.revalidate(review, current)?;
         self.cancellation.grant.end(crate::events::Kind::Consumed).then_some(()).ok_or_else(|| STALE.into())
     }
 

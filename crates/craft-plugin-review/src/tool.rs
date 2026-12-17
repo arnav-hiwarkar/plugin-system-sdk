@@ -479,6 +479,12 @@ impl<T: PartialEq> ToolGrant<T> {
         self.scope.cancellation.cancel()
     }
 
+    /// Recheck the package file and target at a separate host-authorized file operation.
+    /// Never call on repaint. This does not authorize a file or consume the document edit.
+    pub fn revalidate(&self, review: &Review, current: &T) -> Result<(), String> {
+        self.scope.revalidate(review, current)
+    }
+
     /// Begin before staging. Failure or replacement leaves no earlier ticket current.
     pub fn begin(&self, review: &Review, current: &T) -> Result<Ticket, String> {
         let mut latest = self.latest.lock().map_err(|_| "Interrupted tool review.")?;
