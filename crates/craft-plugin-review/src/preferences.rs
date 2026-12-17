@@ -1,5 +1,7 @@
 //! Portable numeric defaults for the current package draft.
 
+pub mod files;
+
 use crate::{Control, Status};
 use serde::{Deserialize, Serialize};
 

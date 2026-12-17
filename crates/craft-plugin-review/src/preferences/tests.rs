@@ -116,3 +116,119 @@ fn color_only_and_scalar_only_drafts_are_portable() {
         assert_eq!(draft.as_slice(), values);
     }
 }
+
+mod local_files {
+    use super::*;
+    use crate::preferences::files::Files;
+    use std::{
+        fs,
+        path::PathBuf,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
+
+    struct Folder(PathBuf);
+    impl Folder {
+        fn new() -> Self {
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
+            let root = std::env::temp_dir().join(format!("craft-presets-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+            fs::create_dir(&root).unwrap();
+            Self(root)
+        }
+        fn file(&self) -> PathBuf {
+            self.0.join("draft.json")
+        }
+    }
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    #[test]
+    fn choice_and_read_do_not_change_values_or_publish_without_confirmation() {
+        let dir = Folder::new();
+        let path = dir.file();
+        let mut files = Files::default();
+        let status = package();
+        let controls = controls();
+        let mut draft = MIX;
+        let first = files.request(true, &status, &controls, &draft).unwrap();
+        let retry = files.retry().unwrap();
+        assert!(files.pending() && first.live() && retry.saving());
+        files.selected(retry, &path).unwrap();
+        assert!(!first.live());
+        assert!(files.selected(first, &path).is_err());
+        assert!(!path.exists());
+        assert!(!files.confirm(&status, &controls, &mut draft).unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), encode(&status, &controls, &draft).unwrap());
+        assert!(!files.pending() && files.message().is_some());
+        draft.fill(0.0);
+        files.display(&status, &draft);
+        assert!(files.message().is_none());
+        let read = files.request(false, &status, &controls, &draft).unwrap();
+        files.selected(read, &path).unwrap();
+        assert!(!files.confirm(&status, &controls, &mut draft).unwrap());
+        assert_eq!(draft, [0.; 10]);
+        let edits = files.display(&status, &draft).2;
+        assert!(edits.iter().any(|s| s.starts_with("Gain ")));
+        assert!(edits.iter().any(|s| s.starts_with("Color 1 R ")));
+        fs::remove_file(path).unwrap();
+        assert!(files.confirm(&status, &controls, &mut draft).unwrap());
+        assert_eq!(draft, MIX);
+        assert!(files.confirm(&status, &controls, &mut draft).is_err());
+    }
+
+    #[test]
+    fn cancellation_replacement_and_draft_edits_reject_stale_decisions() {
+        let dir = Folder::new();
+        let path = dir.file();
+        let mut files = Files::default();
+        let status = package();
+        let controls = controls();
+        let old = files.request(true, &status, &controls, &MIX).unwrap();
+        files.reset();
+        let fresh = files.request(true, &status, &controls, &MIX).unwrap();
+        assert!(files.selected(old, &path).is_err());
+        assert!(fresh.live());
+        files.selected(fresh, &path).unwrap();
+        let mut draft = MIX;
+        draft[0] = 0.5;
+        assert!(files.confirm(&status, &controls, &mut draft).is_err());
+        assert!(!path.exists());
+        let ticket = files.request(true, &status, &controls, &draft).unwrap();
+        files.selected(ticket, &path).unwrap();
+        fs::write(&path, b"another writer").unwrap();
+        assert!(files.confirm(&status, &controls, &mut draft).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"another writer");
+        let ticket = files.request(false, &status, &controls, &draft).unwrap();
+        files.selected(ticket, &path).unwrap();
+        fs::write(&path, encode(&status, &controls, &MIX).unwrap()).unwrap();
+        assert!(files.confirm(&status, &controls, &mut draft).is_err());
+        assert_eq!(draft[0], 0.5);
+        let ticket = files.request(false, &status, &controls, &draft).unwrap();
+        files.selected(ticket, &path).unwrap();
+        files.confirm(&status, &controls, &mut draft).unwrap();
+        let mut changed = controls.clone();
+        changed.swap(0, 1);
+        assert!(files.confirm(&status, &changed, &mut draft).is_err());
+        assert_eq!(draft[0], 0.5);
+    }
+
+    #[test]
+    fn oversize_and_cross_window_replies_are_refused() {
+        let dir = Folder::new();
+        let path = dir.file();
+        fs::write(&path, vec![b' '; MAX_BYTES + 1]).unwrap();
+        let mut left = Files::default();
+        let mut right = Files::default();
+        let offer = package();
+        let controls = controls();
+        let picker = left.request(false, &offer, &controls, &MIX).unwrap();
+        let other = right.request(false, &offer, &controls, &MIX).unwrap();
+        assert!(right.selected(picker.clone(), &path).is_err());
+        assert!(other.live() && picker.live());
+        assert!(left.selected(picker, &path).is_err());
+        drop(right);
+        assert!(!other.live());
+    }
+}
