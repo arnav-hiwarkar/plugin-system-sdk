@@ -112,7 +112,7 @@ impl Ticket {
             return Err("Choose a reviewed package build.".into());
         }
         history().begin(digest)?;
-        Ok(Self { digest: digest.to_owned(), outcome: Outcome::Cancelled })
+        Ok(Self { digest: digest.to_owned(), outcome: Outcome::Refused })
     }
 }
 

@@ -37,7 +37,15 @@ impl Drop for PreviewSlot {
 #[derive(Debug)]
 pub struct PreviewTask<T> {
     result: Receiver<Result<T, String>>,
-    interrupt: Option<Arc<AtomicBool>>,
+    interrupt: Option<Arc<Interrupt>>,
+}
+
+// A linked grant can set the decoder flag as it unwinds. Only the task owner
+// can abandon a result, so grant teardown cannot mask a worker panic.
+#[derive(Debug, Default)]
+struct Interrupt {
+    abandoned: AtomicBool,
+    stop: Arc<AtomicBool>,
 }
 
 impl<T> Drop for PreviewTask<T> {
@@ -51,7 +59,8 @@ impl<T> PreviewTask<T> {
     /// The caller must still discard any previously queued result.
     pub fn interrupt(&self) {
         if let Some(signal) = &self.interrupt {
-            signal.store(true, Ordering::Release);
+            signal.abandoned.store(true, Ordering::Release);
+            signal.stop.store(true, Ordering::Release);
         }
     }
 }
@@ -115,8 +124,8 @@ impl<T: Send + 'static> PreviewTask<T> {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let signal = Arc::new(AtomicBool::new(false));
-            let worker = signal.clone();
+            let signal = Arc::new(Interrupt::default());
+            let worker = signal.stop.clone();
             let mut task = Self::start(
                 move || {
                     let mut ticket = ticket;
@@ -144,7 +153,7 @@ impl<T: Send + 'static> PreviewTask<T> {
         wake: impl FnOnce() + Send + 'static,
         remaining: impl FnMut() -> Duration + Send + 'static,
     ) -> Result<Self, String> {
-        let signal = Arc::new(AtomicBool::new(false));
+        let signal = Arc::new(Interrupt::default());
         let worker = signal.clone();
         let mut task = Self::launch(PreviewSlot::acquire(active)?, move |slot| supervise(slot, worker, work, remaining, ticket), wake)?;
         task.interrupt = Some(signal);
@@ -164,7 +173,7 @@ impl<T: Send + 'static> PreviewTask<T> {
 #[cfg(not(target_arch = "wasm32"))]
 fn supervise<T: Send + 'static>(
     slot: &Arc<PreviewSlot>,
-    signal: Arc<AtomicBool>,
+    signal: Arc<Interrupt>,
     work: impl FnOnce(Arc<AtomicBool>) -> Result<T, String> + Send + 'static,
     mut remaining: impl FnMut() -> Duration,
     mut ticket: Option<Ticket>,
@@ -172,10 +181,9 @@ fn supervise<T: Send + 'static>(
     use std::sync::mpsc::RecvTimeoutError;
 
     let expired = |ticket: &mut Option<Ticket>| {
-        if !signal.swap(true, Ordering::AcqRel)
-            && let Some(t) = ticket
-        {
-            t.outcome = Outcome::Timeout;
+        let stopped = signal.stop.swap(true, Ordering::AcqRel);
+        if let Some(t) = ticket {
+            t.outcome = if stopped { Outcome::Cancelled } else { Outcome::Timeout };
         }
         Err("Preview timed out. Try a smaller selection or preview again.".into())
     };
@@ -184,7 +192,7 @@ fn supervise<T: Send + 'static>(
     }
     let (tx, rx) = sync_channel(1);
     let lease = slot.clone();
-    let worker = signal.clone();
+    let worker = signal.stop.clone();
     std::thread::Builder::new()
         .name("craft-preview-work".into())
         .spawn(move || {
@@ -203,10 +211,8 @@ fn supervise<T: Send + 'static>(
         Err(RecvTimeoutError::Timeout) => return expired(&mut ticket),
         Err(RecvTimeoutError::Disconnected) => (Outcome::Failed, Err("Preview failed. No result was applied.".into())),
     };
-    if !signal.load(Ordering::Acquire)
-        && let Some(t) = &mut ticket
-    {
-        t.outcome = outcome;
+    if let Some(t) = &mut ticket {
+        t.outcome = if signal.abandoned.load(Ordering::Acquire) { Outcome::Cancelled } else { outcome };
     }
     value
 }
@@ -347,5 +353,35 @@ mod tests {
         assert!(crate::health::check(&"43".repeat(32)).is_ok());
         assert!(crate::health::allow_retry(&digest));
         assert_eq!(crate::health::activity(&digest), None);
+    }
+
+    #[test]
+    fn unwinding_a_linked_grant_is_a_failure_and_slot_pressure_is_a_refusal() {
+        static JOBS: AtomicUsize = AtomicUsize::new(0);
+        let digest = "af".repeat(32);
+        let mut review = crate::Review::default();
+        review.import(include_bytes!("../../../examples/recipes/Aureole.craftplugin")).unwrap();
+        let offer = review.offer_for(crate::Adapter::EffectLayerV17).unwrap();
+        let grant = review.enable(&offer, ()).unwrap();
+        let (wake, awake) = sync_channel(1);
+        let task = PreviewTask::<()>::start_timed(
+            &JOBS,
+            Some(Ticket::begin(&digest).unwrap()),
+            move |stop| {
+                let _request = grant.cancellation().for_request(stop).unwrap();
+                panic!("failure while holding a linked grant");
+            },
+            move || wake.send(()).unwrap(),
+            || OPEN,
+        )
+        .unwrap();
+        awake.recv().unwrap();
+        assert!(task.poll().unwrap().is_err());
+        let _first = PreviewSlot::acquire(&JOBS).unwrap();
+        let _second = PreviewSlot::acquire(&JOBS).unwrap();
+        assert!(PreviewTask::start_timed(&JOBS, Some(Ticket::begin(&digest).unwrap()), |_| Ok(()), || {}, || OPEN).is_err());
+        let a = crate::health::activity(&digest).unwrap();
+        assert_eq!((a.failed, a.refused, a.cancelled, a.pending), (1, 1, 0, 0));
+        assert!(!a.paused());
     }
 }
