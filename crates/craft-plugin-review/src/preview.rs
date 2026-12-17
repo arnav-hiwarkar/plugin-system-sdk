@@ -27,6 +27,7 @@ impl Drop for PreviewSlot {
 }
 
 /// Keep one in-flight task per dialog. Grant lifetime controls cancellation and each editor validates adoption.
+#[derive(Debug)]
 pub struct PreviewTask<T> {
     result: Receiver<Result<T, String>>,
     interrupt: Option<Arc<AtomicBool>>,

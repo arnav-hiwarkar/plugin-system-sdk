@@ -22,12 +22,12 @@ pub use author::{
 };
 mod adapter;
 pub use adapter::Adapter;
-#[cfg(feature = "author")]
 pub use adapter::Destination;
 mod canvas;
 pub mod card;
 mod carrier;
 mod controls;
+pub mod library;
 pub mod panel;
 mod variation;
 pub use controls::{ColorBinding, ColorControl, Condition, Control, ControlKind, ControlPoint, ControlStyle, ControlView, PanelStop, Slider};
@@ -94,16 +94,7 @@ impl Review {
     /// Read one file chosen in the native picker. Automation must supply bytes through its own permitted reader.
     pub fn import_file(&mut self, path: &Path) -> Result<Status, String> {
         self.clear();
-        let info = fs::symlink_metadata(path).map_err(|e| format!("Cannot open package. {e}"))?;
-        if !info.is_file() || info.len() > glow::MAX_PACKAGE_BYTES as u64 {
-            return Err(format!("Choose a regular .craftplugin file up to {} bytes.", glow::MAX_PACKAGE_BYTES));
-        }
-        let file = fs::File::open(path).map_err(|e| format!("Cannot open package. {e}"))?;
-        let mut bytes = Vec::with_capacity(info.len() as usize);
-        file.take(info.len() + 1).read_to_end(&mut bytes).map_err(|e| format!("Cannot read package. {e}"))?;
-        if bytes.len() as u64 != info.len() {
-            return Err("The file changed. Choose the package again.".into());
-        }
+        let bytes = read_package(path)?;
         self.import(&bytes)
     }
 
@@ -127,6 +118,20 @@ impl Review {
     pub fn clear(&mut self) {
         self.0 = None;
     }
+}
+
+fn read_package(path: &Path) -> Result<Vec<u8>, String> {
+    let info = fs::symlink_metadata(path).map_err(|e| format!("Cannot open package. {e}"))?;
+    if !info.is_file() || info.len() > glow::MAX_PACKAGE_BYTES as u64 {
+        return Err(format!("Choose a regular .craftplugin file up to {} bytes.", glow::MAX_PACKAGE_BYTES));
+    }
+    let file = fs::File::open(path).map_err(|e| format!("Cannot open package. {e}"))?;
+    let mut bytes = Vec::with_capacity(info.len() as usize);
+    file.take(info.len() + 1).read_to_end(&mut bytes).map_err(|e| format!("Cannot read package. {e}"))?;
+    if bytes.len() as u64 != info.len() {
+        return Err("The file changed. Choose the package again.".into());
+    }
+    Ok(bytes)
 }
 
 impl Import {

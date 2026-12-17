@@ -63,7 +63,7 @@ pub enum Adapter {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Surface {
+pub(super) enum Surface {
     Layer,
     Clip,
     DialoguePicker,
@@ -134,7 +134,7 @@ impl Adapter {
             PhotoSelectionV5 => (Surface::Selection, 5),
         }
     }
-    fn surface(self) -> Surface {
+    pub(super) fn surface(self) -> Surface {
         self.contract().0
     }
 
@@ -207,7 +207,6 @@ impl Review {
 }
 
 /// A static package compatibility result. Native target conditions are evaluated only in the editor.
-#[cfg(feature = "author")]
 #[derive(Clone, Debug)]
 pub struct Destination {
     pub adapter: Adapter,
@@ -217,7 +216,6 @@ pub struct Destination {
     pub compatible: Result<(), String>,
 }
 
-#[cfg(feature = "author")]
 impl Offer {
     pub fn destinations(&self) -> Vec<Destination> {
         use Adapter::*;
