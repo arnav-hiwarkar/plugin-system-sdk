@@ -52,6 +52,38 @@ fn hash(pixels: &[[f32; 4]]) -> String {
     result
 }
 
+/// Resolve default controls on a dimension-only target. Does not read or allocate a source frame.
+pub fn regions(bytes: &[u8], size: [usize; 2], origin: [usize; 2], extent: [usize; 2], scale: f32) -> Result<serde_json::Value, String> {
+    use craft_plugin_review::recipe::optics::{FullFrameReason, Region, RegionPlan};
+    use serde_json::json;
+    fn describe(plan: RegionPlan) -> serde_json::Value {
+        let fallback = plan.fallback.map(|reason| match reason {
+            FullFrameReason::RecursiveDiffusion(index) => json!({"pass": index + 1, "reason": "recursive diffusion"}),
+            FullFrameReason::LensDisplacement(index) => json!({"pass": index + 1, "reason": "lens displacement"}),
+        });
+        json!({
+            "geometry": [plan.bounds.min, plan.bounds.end],
+            "cpu_history": [plan.with_history.min, plan.with_history.end],
+            "full_frame_reason": fallback,
+        })
+    }
+    Stack::admit(size[0], size[1])?;
+    let tile = Region::new(origin, extent).ok_or("Use a nonempty rectangle within the render grid.")?;
+    let mut review = Review::default();
+    let status = review.import(bytes)?;
+    let offer = review.offer_for(Adapter::EffectLayerV17)?;
+    let grant = review.enable(&offer, size)?;
+    let program = grant.program(&review, &size, &offer.defaults(), offer.settings)?;
+    let stack = program.optics().ok_or("Choose a Grade package with an optical stack.")?;
+    let input = stack.required_input(size, scale, tile)?;
+    let output = stack.affected_output(size, scale, tile)?;
+    grant.finish(&review, &size)?;
+    Ok(json!({
+        "schema": "craft.regions.1", "id": status.id, "digest": status.digest, "size": size, "scale": scale,
+        "tile": [tile.min, tile.end], "required_input": describe(input), "affected_output": describe(output)
+    }))
+}
+
 /// Profile default controls on a private generated frame. The caller must request this
 /// explicitly. Host documents, user media, device queues and external code are never used.
 pub fn synthetic(bytes: &[u8], size: [usize; 2], stop: impl Fn() -> bool) -> Result<Report, String> {
@@ -99,6 +131,17 @@ pub fn synthetic(bytes: &[u8], size: [usize; 2], stop: impl Fn() -> bool) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn region_report_bounds_the_default_glow_and_rejects_empty_requests() {
+        let bytes = include_bytes!("../../../examples/recipes/Aureole.craftplugin");
+        let info = regions(bytes, [320, 180], [100, 90], [1, 1], 1.).unwrap();
+        assert_eq!(info["tile"], serde_json::json!([[100, 90], [101, 91]]));
+        assert!(info["required_input"]["geometry"][0][0].as_u64().unwrap() < 100);
+        assert!(info["affected_output"]["geometry"][1][0].as_u64().unwrap() > 101);
+        assert!(regions(bytes, [32, 32], [32, 0], [1, 1], 1.).is_err());
+        assert!(regions(bytes, [32, 32], [0, 0], [1, 1], f32::NAN).is_err());
+    }
+
     #[test]
     fn reviewed_optical_defaults_repeat_and_cancel() {
         let draft = craft_plugin_review::Template::named("Aureole").unwrap().create("studio.example.profile").unwrap();
