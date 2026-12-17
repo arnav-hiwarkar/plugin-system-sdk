@@ -96,7 +96,8 @@ impl Contract {
     fn new(name: &'static str, work: Work) -> Self {
         Self { required: BTreeMap::from([(name, 1)]), optional: BTreeMap::new(), work, recipe_api: None, saved_schema: None }
     }
-    pub(crate) fn in_suite(&mut self) {
+    /// Add the suite reader requirement when previewing a single member in an authoring tool.
+    pub fn in_suite(&mut self) {
         self.required.insert("package.suite", 1);
     }
     pub fn required(&self) -> &BTreeMap<&'static str, u16> {

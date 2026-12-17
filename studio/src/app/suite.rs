@@ -78,7 +78,9 @@ impl Designer {
             if self.members.iter().chain(&staged).any(|m| m.info.status.id == status.id) {
                 return Err(format!("Package {} is already in the selection.", status.id));
             }
-            staged.push(Member { bytes, info: review.descriptor()? });
+            let mut info = review.descriptor()?;
+            info.contract.in_suite();
+            staged.push(Member { bytes, info });
         }
         self.members.extend(staged);
         self.changed();

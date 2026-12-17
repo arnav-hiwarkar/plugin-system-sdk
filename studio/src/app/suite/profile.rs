@@ -126,6 +126,9 @@ mod tests {
             designer.prepared = None;
             assert_eq!(designer.prepare().unwrap(), fs::read(&output).unwrap().as_slice());
         }
+        let mut older = Profile::current(Host::FilmCraft);
+        older.capabilities.remove("package.suite");
+        assert!(verdict(&designer.members[0].info, &older).contains("package.suite"));
         let mut oversized = serde_json::to_vec(&Profile::current(Host::FilmCraft)).unwrap();
         oversized.resize(MAX_PROFILE_BYTES + 1, b' ');
         for invalid in [b"{}".to_vec(), oversized] {
