@@ -1,0 +1,53 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.ec.curtaincall",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    28
+  ],
+  "settings": {
+    "Motion": {
+      "text_only": true,
+      "stagger": 0.64,
+      "travel": [
+        -0.08,
+        0.115
+      ],
+      "fade": true
+    }
+  },
+  "program": [
+    "input = source",
+    "t = x input",
+    "rank = y input",
+    "zero = value 0",
+    "one = value 1",
+    "end = slider 0.62 0.3 0.95 Slide time",
+    "xmove = smooth zero end t",
+    "lift = smooth zero one t",
+    "arc = value 3.14159265",
+    "angle = mul arc t",
+    "wave = sin angle",
+    "bow = slider 0.32 0 0.65 Bow",
+    "accent = mul bow rank",
+    "bend = mul wave accent",
+    "ymove = sub lift bend",
+    "open = slider 0.16 0 0.32 Hold",
+    "finish = slider 0.68 0.38 1 Fade end",
+    "opacity = smooth open finish t",
+    "out = join xmove ymove opacity"
+  ],
+  "layout": {
+    "Slide time": {
+      "section": "Typesetting"
+    },
+    "Bow": {
+      "hint": "Later words linger lower before rising."
+    }
+  }
+}

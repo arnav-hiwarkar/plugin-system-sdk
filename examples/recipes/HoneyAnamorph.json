@@ -1,0 +1,77 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.ec.honeyanamorph",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    37
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "pass = source",
+    "one = value 1",
+    "amount = slider 0.52 0 1 Light",
+    "balance = slider 0.62 0 1 Warm share",
+    "cold = sub one balance",
+    "warmPower = mul amount balance",
+    "coolPower = mul amount cold",
+    "gate = slider 0.68 0.15 1 Highlight gate",
+    "width = slider 0.72 0.1 1 Stretch",
+    "core = join coolPower gate one",
+    "veil = join warmPower gate width",
+    "out = mix core veil pass"
+  ],
+  "optics": {
+    "version": 7,
+    "passes": [
+      {
+        "SoftGlow": {
+          "radius": 4,
+          "threshold": 0.85,
+          "knee": 0.09,
+          "gain": 1.35,
+          "tint": [
+            0.5,
+            0.83,
+            1
+          ]
+        }
+      },
+      {
+        "Aperture": {
+          "radius": 32,
+          "threshold": 1.15,
+          "knee": 0.1,
+          "gain": 2.2,
+          "tint": [
+            1,
+            0.62,
+            0.25
+          ],
+          "blades": 0,
+          "angle": 0,
+          "aspect": 0.25
+        }
+      }
+    ]
+  },
+  "layout": {
+    "Light": {
+      "section": "Highlight split",
+      "hint": "Raise both glows together."
+    },
+    "Warm share": {
+      "hint": "Move energy from the blue core to the amber veil."
+    }
+  }
+}

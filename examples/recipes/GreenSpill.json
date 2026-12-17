@@ -1,0 +1,52 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.fc.greenspill",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "rgb = source",
+    "red = x rgb",
+    "green = y rgb",
+    "blue = z rgb",
+    "one = value 1",
+    "zero = value 0",
+    "maxrb = max red blue",
+    "excess = sub green maxrb",
+    "tolerance = slider 0.025 0 0.2 Allowance",
+    "delta = sub excess tolerance",
+    "positive = max delta zero",
+    "amount = slider 0.72 0 1 Cleanup",
+    "trim = mul positive amount",
+    "clean = sub green trim",
+    "returning = slider 0.35 0 0.85 Light return",
+    "share = mul trim returning",
+    "r = add red share",
+    "b = add blue share",
+    "out = join r clean b"
+  ],
+  "layout": {
+    "Cleanup": {
+      "hint": "Reduce green that exceeds both red and blue."
+    },
+    "Allowance": {
+      "hint": "Leave small channel differences alone."
+    },
+    "Light return": {
+      "hint": "Add red and blue back to soften dark edges."
+    }
+  }
+}

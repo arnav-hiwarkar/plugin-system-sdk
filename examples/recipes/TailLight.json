@@ -1,0 +1,79 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.fc.taillight",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "order = source",
+    "gain = slider 0.48 0 1 Halation",
+    "threshold = slider 0.68 0.25 1 Lamp threshold",
+    "radius = slider 0.58 0.12 1 Reach",
+    "core = join gain threshold radius",
+    "veil = slider 0.42 0 1 Red fringe",
+    "energy = mul gain veil",
+    "one = value 1",
+    "headroom = sub one threshold",
+    "half = value 0.5",
+    "extra = mul headroom half",
+    "outer = add threshold extra",
+    "halo = join energy outer radius",
+    "result = mix core halo order"
+  ],
+  "layout": {
+    "Halation": {
+      "hint": "Set the intensity of both layers."
+    },
+    "Red fringe": {
+      "hint": "Add a wider red tail around only the hottest cores."
+    },
+    "Reach": {
+      "hint": "Scale both radii together."
+    }
+  },
+  "optics": {
+    "version": 4,
+    "passes": [
+      {
+        "Bloom": {
+          "radius": 9,
+          "threshold": 0.84,
+          "knee": 0.09,
+          "gain": 0.85,
+          "tint": [
+            1,
+            0.49,
+            0.18
+          ]
+        }
+      },
+      {
+        "Diffusion": {
+          "radius": 58,
+          "threshold": 1,
+          "knee": 0.13,
+          "gain": 1.6,
+          "tint": [
+            1,
+            0.09,
+            0.035
+          ],
+          "perceptual": false
+        }
+      }
+    ]
+  }
+}

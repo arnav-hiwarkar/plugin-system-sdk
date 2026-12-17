@@ -1,0 +1,102 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.ec.cabinetsignal",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    29
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1.14,
+      "strength": 1
+    }
+  },
+  "program": [
+    "pass = source",
+    "one = value 1",
+    "crisp = slider 0.32 0 1 Sprite detail",
+    "detail = join crisp one one",
+    "scan = slider 0.55 0 1 Line depth",
+    "mask = slider 0.24 0 1 Dot mask",
+    "split = integer 1 0 3 Misalignment",
+    "third = value 0.3333333",
+    "fringe = mul split third",
+    "tube = join scan mask fringe",
+    "loss = mul scan mask",
+    "half = value 0.5",
+    "lift = mul loss half",
+    "base = value 0.55",
+    "auto = mul scan base",
+    "sum = add auto lift",
+    "boost = slider 0.74 0 1 Compensation",
+    "gain = mul sum boost",
+    "restore = join gain one one",
+    "quarter = value 0.25",
+    "last = value 0.75",
+    "second = step quarter pass",
+    "thirdPass = step last pass",
+    "image = mix detail tube second",
+    "out = mix image restore thirdPass"
+  ],
+  "optics": {
+    "version": 2,
+    "passes": [
+      {
+        "Kernel": {
+          "weights": [
+            0,
+            -0.5,
+            0,
+            -0.5,
+            3,
+            -0.5,
+            0,
+            -0.5,
+            0
+          ],
+          "amount": 1,
+          "gain": 1,
+          "bias": 0
+        }
+      },
+      {
+        "Crt": {
+          "pitch": 4,
+          "scan": 0.9,
+          "grille": 0.85,
+          "split": 3
+        }
+      },
+      {
+        "Bloom": {
+          "radius": 3,
+          "threshold": 0.18,
+          "knee": 0.08,
+          "gain": 1.6,
+          "tint": [
+            0.85,
+            1,
+            0.92
+          ]
+        }
+      }
+    ]
+  },
+  "layout": {
+    "Sprite detail": {
+      "section": "Tube"
+    },
+    "Misalignment": {
+      "unit": "px"
+    },
+    "Compensation": {
+      "hint": "Add glow in proportion to scan and mask losses."
+    }
+  }
+}

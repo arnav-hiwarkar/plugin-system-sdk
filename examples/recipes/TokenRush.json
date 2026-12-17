@@ -1,0 +1,56 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.ec.tokenrush",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    28
+  ],
+  "settings": {
+    "Drift": {
+      "seed": 7351,
+      "count": 132,
+      "speed": 0.52,
+      "drag": 2.2,
+      "seconds": 2.7,
+      "size": 7,
+      "intensity": 2.7,
+      "color": [
+        1,
+        0.69,
+        0.095
+      ]
+    }
+  },
+  "program": [
+    "t = source",
+    "zero = value 0",
+    "one = value 1",
+    "hit = slider 0.64 0.35 0.8 Pickup",
+    "rise = smooth zero hit t",
+    "tail = smooth hit one t",
+    "rewind = slider 0.28 0 0.7 Recoil",
+    "back = mul tail rewind",
+    "clock = sub rise back",
+    "flash = sub rise tail",
+    "base = slider 0.26 0.05 0.6 Idle size",
+    "size = mix base one flash",
+    "peak = mul flash flash",
+    "rest = slider 0.12 0 0.5 Idle light",
+    "power = mix rest one peak",
+    "out = join clock size power"
+  ],
+  "layout": {
+    "Pickup": {
+      "section": "Reward",
+      "hint": "Time of the largest glint, as a fraction of the layer."
+    },
+    "Recoil": {
+      "hint": "Rewind the particle flow after pickup."
+    }
+  }
+}

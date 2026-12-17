@@ -1,0 +1,79 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.ec.infinitymarquee",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    37
+  ],
+  "settings": {
+    "Formation": {
+      "shape": "Sphere",
+      "count": 32,
+      "size": 0.056,
+      "spread": 0.9,
+      "depth": 0.76,
+      "twist": 0,
+      "start": [
+        1,
+        1,
+        1
+      ],
+      "end": [
+        1,
+        1,
+        1
+      ],
+      "metallic": 0.54,
+      "roughness": 0.24
+    }
+  },
+  "program": [
+    "rank = source",
+    "t = time",
+    "spacing = value 0.96875",
+    "slot = mul rank spacing",
+    "laps = integer 1 -2 2 Laps",
+    "turn = mul t laps",
+    "phase = add slot turn",
+    "tau = value 6.2831853",
+    "angle = mul phase tau",
+    "s = sin angle",
+    "c = cos angle",
+    "cross = mul s c",
+    "half = value 0.5",
+    "width = value 0.46",
+    "dx = mul s width",
+    "xpos = add half dx",
+    "height = slider 0.48 0.2 0.85 Loop height",
+    "dy = mul cross height",
+    "ypos = add half dy",
+    "gap = slider 0.24 0.08 0.44 Overpass",
+    "dz = mul c gap",
+    "zpos = add half dz",
+    "point = join xpos ypos zpos",
+    "weight = mul c half",
+    "front = add half weight",
+    "cool = color 0.075 0.055 0.38 Back",
+    "warm = color 1 0.42 0.18 Front",
+    "tint = mix cool warm front",
+    "small = value 0.52",
+    "one = value 1",
+    "diameter = mix small one front",
+    "style = join diameter half half",
+    "out = outputs point tint style"
+  ],
+  "layout": {
+    "Laps": {
+      "section": "Circuit",
+      "hint": "Negative counts reverse the route. Zero holds still."
+    },
+    "Overpass": {
+      "hint": "Separate the two branches in depth."
+    }
+  }
+}

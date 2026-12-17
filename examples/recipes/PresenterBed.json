@@ -1,0 +1,62 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.fc.presenterbed",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Dialogue": {
+      "hold_windows": 18,
+      "confirm_windows": 5,
+      "margin_db": 3
+    }
+  },
+  "program": [
+    "levels = source",
+    "host = x levels",
+    "guest = y levels",
+    "one = value 1",
+    "floor = slider 0.018 0.002 0.08 Voice floor",
+    "top = max host guest",
+    "active = step floor top",
+    "bias = slider 0.84 0.45 1 Guest vote",
+    "votes = join one bias active",
+    "follow = slider 0.32 0 1 Guest ducking",
+    "other = mul guest follow",
+    "lead = max host other",
+    "open = step floor lead",
+    "mics = join one follow open",
+    "soft = slider 0.52 0 1 Quiet depth",
+    "full = slider 0.92 0 1 Full depth",
+    "span = slider 0.105 0.02 0.32 Voice range",
+    "ceiling = add floor span",
+    "presence = smooth floor ceiling lead",
+    "amount = mix soft full presence",
+    "attack = value 0.08",
+    "slow = value 0.76",
+    "quick = value 0.28",
+    "release = mix quick slow presence",
+    "fade = join amount attack release",
+    "out = outputs votes mics fade"
+  ],
+  "layout": {
+    "Voice floor": {
+      "hint": "Set just above room noise in RMS units."
+    },
+    "Guest ducking": {
+      "hint": "Set to zero to let only the starting mic lower music."
+    },
+    "Guest vote": {
+      "hint": "Reduce to keep the presenter on camera through brief responses."
+    },
+    "Voice range": {
+      "hint": "RMS above the floor needed for full depth and a longer release."
+    }
+  }
+}

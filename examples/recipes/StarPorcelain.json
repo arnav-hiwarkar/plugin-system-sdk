@@ -1,0 +1,77 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.pc.starporcelain",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    37
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "index = source",
+    "power = slider 0.46 0 1 Glints",
+    "limit = slider 0.86 0 1 Cutoff",
+    "size = slider 0.6 0 1 Reach",
+    "glints = join power limit size",
+    "fine = slider 0.24 0 1 Microcontrast",
+    "one = value 1",
+    "sharpen = join fine one one",
+    "half = value 0.5",
+    "last = step half index",
+    "out = mix sharpen glints last"
+  ],
+  "optics": {
+    "version": 7,
+    "passes": [
+      {
+        "Kernel": {
+          "weights": [
+            0,
+            -1,
+            0,
+            -1,
+            5,
+            -1,
+            0,
+            -1,
+            0
+          ],
+          "amount": 0.42,
+          "gain": 1,
+          "bias": 0
+        }
+      },
+      {
+        "Aperture": {
+          "radius": 21,
+          "threshold": 1,
+          "knee": 0.08,
+          "gain": 2.5,
+          "tint": [
+            1,
+            0.94,
+            0.84
+          ],
+          "blades": 4,
+          "angle": 0,
+          "aspect": 0.8
+        }
+      }
+    ]
+  },
+  "layout": {
+    "Glints": {
+      "hint": "Raise for brighter diamond highlights on metal and glass."
+    }
+  }
+}

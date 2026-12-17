@@ -1,0 +1,53 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.pc.pinpointclean",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    37
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 2,
+      "detail_gain": 1,
+      "tone_gain": 1
+    }
+  },
+  "program": [
+    "rgb = original",
+    "n = vector 0 1 0",
+    "s = vector 0 -1 0",
+    "e = vector 1 0 0",
+    "w = vector -1 0 0",
+    "up = offset n",
+    "down = offset s",
+    "left = offset w",
+    "right = offset e",
+    "mx = max up down",
+    "my = max left right",
+    "high = max mx my",
+    "mn = min up down",
+    "mo = min left right",
+    "low = min mn mo",
+    "safe = min rgb high",
+    "fixed = max safe low",
+    "delta = sub rgb fixed",
+    "error = length delta",
+    "t = slider 0.16 0.02 0.65 Outlier threshold",
+    "width = value 0.12",
+    "end = add t width",
+    "mask = smooth t end error",
+    "amount = slider 1 0 1 Repair",
+    "blend = mul amount mask",
+    "out = mix rgb fixed blend"
+  ],
+  "layout": {
+    "Outlier threshold": {
+      "hint": "Lower to catch fainter hot pixels. Watch fine stars and tiny glints."
+    }
+  }
+}

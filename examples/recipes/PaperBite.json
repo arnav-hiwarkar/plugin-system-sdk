@@ -1,0 +1,50 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.pc.paperbite",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    37
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 1,
+      "detail_gain": 1,
+      "tone_gain": 1
+    }
+  },
+  "program": [
+    "rgb = original",
+    "hi = detail",
+    "weights = vector 0.2126 0.7152 0.0722",
+    "d = dot hi weights",
+    "mag = abs d",
+    "t = slider 0.012 0 0.05 Noise floor",
+    "w = value 0.03",
+    "end = add t w",
+    "gate = smooth t end mag",
+    "amt = slider 0.72 0 2 Bite",
+    "zero = value 0",
+    "sign = step zero d",
+    "dark = slider 1 0 1.5 Dark edges",
+    "light = slider 0.48 0 1.5 Light edges",
+    "balance = mix dark light sign",
+    "gain = mul balance amt",
+    "boost = mul d gain",
+    "limit = slider 0.065 0.01 0.15 Halo cap",
+    "neg = sub zero limit",
+    "floor = max neg boost",
+    "safe = min floor limit",
+    "extra = mul gate safe",
+    "out = add rgb extra"
+  ],
+  "layout": {
+    "Bite": {
+      "hint": "Inspect at print resolution. Lift Noise floor if grain starts to break up."
+    }
+  }
+}

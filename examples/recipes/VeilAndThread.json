@@ -1,0 +1,79 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.fc.veilandthread",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "order = source",
+    "glow = slider 0.34 0 1 Veil",
+    "gate = slider 0.56 0.2 1 Light floor",
+    "spread = slider 0.64 0.1 1 Spread",
+    "soft = join glow gate spread",
+    "detail = slider 0.26 0 1 Thread",
+    "one = value 1",
+    "edge = join detail one one",
+    "result = mix soft edge order"
+  ],
+  "layout": {
+    "Veil": {
+      "hint": "Spread soft light through bright fabric and skin."
+    },
+    "Thread": {
+      "hint": "Recover fine edges after diffusion. Watch for noise."
+    },
+    "Light floor": {
+      "hint": "Raise to confine the veil to highlights."
+    }
+  },
+  "optics": {
+    "version": 4,
+    "passes": [
+      {
+        "Diffusion": {
+          "radius": 30,
+          "threshold": 1,
+          "knee": 0.18,
+          "gain": 0.56,
+          "tint": [
+            1,
+            0.98,
+            0.96
+          ],
+          "perceptual": true
+        }
+      },
+      {
+        "Kernel": {
+          "weights": [
+            0,
+            -0.18,
+            0,
+            -0.18,
+            1.72,
+            -0.18,
+            0,
+            -0.18,
+            0
+          ],
+          "amount": 1,
+          "gain": 1,
+          "bias": 0
+        }
+      }
+    ]
+  }
+}

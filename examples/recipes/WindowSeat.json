@@ -1,0 +1,58 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.fc.windowseat",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Pulse": {
+      "radius": 3,
+      "max_stops": 0.15,
+      "cut": 0.5,
+      "strength": 0.85
+    }
+  },
+  "program": [
+    "survey = tones",
+    "dark = x survey",
+    "bright = y survey",
+    "range = z survey",
+    "half = value 0.5",
+    "start = slider 0.32 0.1 0.65 Range trigger",
+    "width = value 0.25",
+    "end = add start width",
+    "wide = smooth start end range",
+    "floor = value 0.015",
+    "full = value 0.16",
+    "lit = smooth floor full bright",
+    "shade = smooth floor full dark",
+    "pair = mul lit shade",
+    "gate = mul pair wide",
+    "lift = slider 0.115 0 0.25 Open shadows",
+    "trim = slider 0.16 0 0.3 Trim whites",
+    "low = mul gate lift",
+    "high = mul gate trim",
+    "shadows = add half low",
+    "lights = sub half high",
+    "tone = join half lights shadows",
+    "weights = vector 0 0 1",
+    "result = outputs weights half tone"
+  ],
+  "layout": {
+    "Range trigger": {
+      "hint": "Set the minimum scene range as a fraction of twelve stops."
+    },
+    "Open shadows": {
+      "hint": "Lift dark areas when bright windows share the frame."
+    },
+    "Trim whites": {
+      "hint": "Reduce highlights in high contrast frames."
+    }
+  }
+}

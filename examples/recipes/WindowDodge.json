@@ -1,0 +1,53 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.pc.windowdodge",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    37
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 2,
+      "detail_gain": 1,
+      "tone_gain": 1
+    }
+  },
+  "program": [
+    "rgb = original",
+    "pt = uv",
+    "cx = slider 0.47 0 1 Pool X",
+    "cy = slider 0.44 0 1 Pool Y",
+    "zero = value 0",
+    "center = join cx cy zero",
+    "delta = sub pt center",
+    "angle = slider -0.35 -1.57 1.57 Rotation",
+    "p = rotate delta angle",
+    "ratio = slider 1.55 0.4 4 Stretch",
+    "one = value 1",
+    "scale = join ratio one one",
+    "shape = mul p scale",
+    "dist = length shape",
+    "radius = slider 0.39 0.04 1 Spread",
+    "fade = smooth zero radius dist",
+    "mask = sub one fade",
+    "amt = slider 0.48 -0.95 0.95 Light",
+    "gain = mul amt mask",
+    "head = sub one rgb",
+    "curve = mul rgb head",
+    "lift = mul curve gain",
+    "out = add rgb lift"
+  ],
+  "layout": {
+    "Pool X": {
+      "hint": "Drag Pool over a face. Negative Light burns the same area."
+    },
+    "Pool Y": {
+      "hint": "Move the pool vertically in the selection."
+    }
+  }
+}

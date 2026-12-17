@@ -244,3 +244,20 @@ fn imported_sources_use_the_same_off_and_destination_checks() {
         assert!(run(root, &revision, true).contains(&format!("{id}-")));
     }
 }
+
+#[test]
+fn showcase_filters_by_featured_editor_without_hiding_portable_grades() {
+    let dir = tempdir().unwrap();
+    let all = run(dir.path(), &["templates", "--showcase"], true);
+    assert_eq!(all.lines().count(), 30);
+    for editor in ["effectcraft", "filmcraft", "photocraft"] {
+        let listing = run(dir.path(), &["templates", "--for", editor, "--showcase"], true);
+        assert_eq!(listing.lines().count(), 10);
+        assert!(listing.lines().all(|l| l.to_ascii_lowercase().contains(&format!("{editor} showcase"))));
+    }
+    let one = run(dir.path(), &["templates", "--showcase", "--find", "HoneyAnamorph", "--for", "EffectCraft"], true);
+    assert_eq!(one.lines().count(), 1);
+    run(dir.path(), &["templates", "--find", "HoneyAnamorph", "--for", "filmcraft"], true);
+    run(dir.path(), &["templates", "--showcase", "--for", "filmcraft", "--find", "HoneyAnamorph"], false);
+    run(dir.path(), &["templates", "--showcase", "--showcase"], false);
+}

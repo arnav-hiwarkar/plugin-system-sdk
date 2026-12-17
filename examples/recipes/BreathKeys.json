@@ -1,0 +1,46 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.ec.breathkeys",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    33
+  ],
+  "settings": {
+    "Timing": {
+      "mode": "Ease",
+      "frames": 0,
+      "reverse": false
+    }
+  },
+  "program": [
+    "rank = source",
+    "zero = value 0",
+    "one = value 1",
+    "pivot = slider 0.5 0.1 0.9 Changeover",
+    "up = smooth zero pivot rank",
+    "down = smooth pivot one rank",
+    "peak = sub up down",
+    "base = slider 0.24 0.02 0.45 Outer ease",
+    "hold = slider 0.76 0.48 0.95 Center hold",
+    "incoming = mix base hold peak",
+    "link = slider 0.7 0 1 Release bias",
+    "reverse = sub one peak",
+    "profile = mix peak reverse link",
+    "outgoing = mix base hold profile",
+    "handles = join incoming outgoing one"
+  ],
+  "layout": {
+    "Changeover": {
+      "section": "Key rhythm",
+      "hint": "Place the strongest arrival in selection order."
+    },
+    "Release bias": {
+      "hint": "Zero mirrors arrivals. One inverts the profile."
+    }
+  }
+}

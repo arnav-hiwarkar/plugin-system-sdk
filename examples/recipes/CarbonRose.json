@@ -1,0 +1,47 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.pc.carbonrose",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    37
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "rgb = source",
+    "weights = vector 0.2126 0.7152 0.0722",
+    "y = dot rgb weights",
+    "ink = color 0.075 0.045 0.17 Carbon",
+    "paper = color 1 0.81 0.69 Rose",
+    "pivot = slider 0.48 0.15 0.85 Middle gray",
+    "zero = value 0",
+    "one = value 1",
+    "lower = smooth zero pivot y",
+    "upper = smooth pivot one y",
+    "mid = slider 0.56 0.15 0.85 Midtone paper",
+    "remain = sub one mid",
+    "a = mul lower mid",
+    "b = mul upper remain",
+    "tone = add a b",
+    "soft = slider 0.65 0 1 Curve weight",
+    "mapped = mix y tone soft",
+    "print = mix ink paper mapped",
+    "amount = slider 0.96 0 1 Ink mix",
+    "out = mix rgb print amount"
+  ],
+  "layout": {
+    "Middle gray": {
+      "hint": "Move right to print more of the image in dark ink."
+    }
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.ec.switchback",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    37
+  ],
+  "settings": {
+    "Beacon": {
+      "search": 0,
+      "threshold": 0.65,
+      "radius": 90,
+      "intensity": 2.3,
+      "color": [
+        1,
+        1,
+        1
+      ],
+      "streak": 0.95,
+      "angle_degrees": 0,
+      "ring": 0.72
+    }
+  },
+  "program": [
+    "t = source",
+    "zero = value 0",
+    "one = value 1",
+    "half = value 0.5",
+    "turn = slider 0.53 0.28 0.72 Hairpin",
+    "forward = smooth zero turn t",
+    "reverse = smooth turn one t",
+    "leg = sub forward reverse",
+    "left = value 0.13",
+    "right = slider 0.85 0.58 0.94 Reach",
+    "xpos = mix left right leg",
+    "width = value 0.13",
+    "a = sub turn width",
+    "b = add turn width",
+    "swap = smooth a b t",
+    "gap = slider 0.15 0.03 0.36 Lane gap",
+    "top = sub half gap",
+    "bottom = add half gap",
+    "ypos = mix top bottom swap",
+    "dist = sub swap half",
+    "delta = abs dist",
+    "double = value 2",
+    "straight = mul delta double",
+    "arc = sub one straight",
+    "dim = value 0.52",
+    "light = mix dim one arc",
+    "path = join xpos ypos light",
+    "ice = color 0.05 0.82 1 Outbound",
+    "fire = color 1 0.12 0.055 Return",
+    "tint = mix ice fire swap",
+    "size = mix dim one arc",
+    "shape = join size straight arc",
+    "result = outputs path tint shape"
+  ],
+  "layout": {
+    "Hairpin": {
+      "section": "Route",
+      "hint": "Choose when the flare changes lanes."
+    },
+    "Lane gap": {
+      "hint": "Distance from the center to each lane."
+    }
+  }
+}

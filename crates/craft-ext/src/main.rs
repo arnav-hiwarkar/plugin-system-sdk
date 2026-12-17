@@ -24,7 +24,7 @@ mod recipe;
 mod spatial;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
-const USAGE: &str = "Usage: craft-ext audit <folder> [--for <editor>] [--json] | profile <recipe.json|package.craftplugin> <width> <height> --allow-synthetic | live <formula.live> --id <owned-id> | audio <chain.json> --input <take.wav> --output <new.wav> | mesh <file.obj> --id <owned-id> [--edges | --surface N] [--drop] | spatial <path.json> --id <owned-id> | portable <palette.gpl|palette.pal> --id <owned-id> [--pick 1,3,5,6] [--mode smooth|linear|nearest] | create <template> --id <owned-id> --for <editor> | verify <recipe.json> <package.craftplugin> --for <editor> | bake <source.rgb> <--allow-generated-grid|--allow-generated-curve operation|--allow-generated-kernel|--allow-generated-kernel-stack 2..4> --id <owned-id> | learn <swatches.json> <portrait|grade> --id <owned-id> | cpp <template> --id <owned-id> | templates [--for <editor>] [--find <words>] | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse|motion|timing> --id <owned-id> [--controls|--curve|--gradient] | fork <package> --id <new-id> | pack <recipe.json> [--revision] [--for <effectcraft|filmcraft|photocraft>] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | gradient <recipe.json|package.craftplugin> | gradient <base.json> --apply <gradient.json> <auto|across|down|radius|detail> --id <new-id> | fragments | fragment <source.json> --output <block> --inputs <a,b> --name <name> | insert <source.json> --after <block> --fragment <file|@example> --id <new-id> <input=block>... | iterate <source.json> --after <block> --fragment <file|@example> --feed <input> --passes <1..8> --id <new-id> <input=block>... | stack <base.json> --then <other.json|package.craftplugin> --id <new-id> | panel <optics.json> --id <new-id> | focus <portrait.json> --id <new-id> | duck <dialogue.json> --id <new-id> | orbit <formation.json> --id <new-id> | compact <source.json> --id <new-id> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-samples <curve.json|look.cube> <operation> --id <owned-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse|motion|timing> | fit <portrait.json|package.craftplugin> <width> <height> | inspect <artifact>";
+const USAGE: &str = "Usage: craft-ext audit <folder> [--for <editor>] [--json] | profile <recipe.json|package.craftplugin> <width> <height> --allow-synthetic | live <formula.live> --id <owned-id> | audio <chain.json> --input <take.wav> --output <new.wav> | mesh <file.obj> --id <owned-id> [--edges | --surface N] [--drop] | spatial <path.json> --id <owned-id> | portable <palette.gpl|palette.pal> --id <owned-id> [--pick 1,3,5,6] [--mode smooth|linear|nearest] | create <template> --id <owned-id> --for <editor> | verify <recipe.json> <package.craftplugin> --for <editor> | bake <source.rgb> <--allow-generated-grid|--allow-generated-curve operation|--allow-generated-kernel|--allow-generated-kernel-stack 2..4> --id <owned-id> | learn <swatches.json> <portrait|grade> --id <owned-id> | cpp <template> --id <owned-id> | templates [--showcase] [--for <editor>] [--find <words>] | from <template> --id <owned-id> | new <drift|beacon|portrait|dialogue|grade|mend|formation|pulse|motion|timing> --id <owned-id> [--controls|--curve|--gradient] | fork <package> --id <new-id> | pack <recipe.json> [--revision] [--for <effectcraft|filmcraft|photocraft>] | transition <base.json> --from <name> --to <name> <--slider|--linear|--smooth> --id <new-id> | variations <base.json> --add <name> [defaults.json] | variations <base.json> <--use|--remove|--update> <name> | brushes <pack.json|recipe.json|package.craftplugin> [--pressure <0..1>] | brushes <recipe.json> <--attach|--append> <pack.json|package.craftplugin> | gradient <recipe.json|package.craftplugin> | gradient <base.json> --apply <gradient.json> <auto|across|down|radius|detail> --id <new-id> | fragments | fragment <source.json> --output <block> --inputs <a,b> --name <name> | insert <source.json> --after <block> --fragment <file|@example> --id <new-id> <input=block>... | iterate <source.json> --after <block> --fragment <file|@example> --feed <input> --passes <1..8> --id <new-id> <input=block>... | stack <base.json> --then <other.json|package.craftplugin> --id <new-id> | panel <optics.json> --id <new-id> | focus <portrait.json> --id <new-id> | duck <dialogue.json> --id <new-id> | orbit <formation.json> --id <new-id> | compact <source.json> --id <new-id> | extract <source.json> --output <block> --id <new-id> | combine <base.json> <--then|--blend|--replace|--appearance> <source.json|package.craftplugin> --id <new-id> | from-samples <curve.json|look.cube> <operation> --id <owned-id> | from-cube <look.cube> --id <owned-id> | lut <grade.json> <--attach look.cube|--detach> | cube <grade.json> | guide | new glow --id <owned-id> | build | test --expect glow-a | pack | reference <drift|beacon|dialogue|portrait|grade|mend|formation|pulse|motion|timing> | fit <portrait.json|package.craftplugin> <width> <height> | inspect <artifact>";
 
 fn main() -> ExitCode {
     if let Some(ok) = craft_ext::bake::worker_entry() {
@@ -96,10 +96,7 @@ fn run() -> Result<()> {
             let passes = count.parse::<usize>().map_err(|_| "Use a whole number of passes.")?;
             fragment::insert(path, after, file, id, connections, Some((input, passes)))
         }
-        ["templates"] => templates("", None),
-        ["templates", "--find", query] => templates(query, None),
-        ["templates", "--for", editor] => templates("", Some(editor)),
-        ["templates", "--for", editor, "--find", query] | ["templates", "--find", query, "--for", editor] => templates(query, Some(editor)),
+        ["templates", args @ ..] => templates(args),
         ["create", name, "--id", id, "--for", editor] => {
             let (source, recipe) = Template::named(name)?.create(id)?.prepare()?;
             line(&craft_ext::pair::save(Path::new("."), &source, &recipe.pack()?, editor, false)?)
@@ -398,12 +395,31 @@ fn bake(file: &str, id: &str, target: craft_ext::bake::Target) -> Result<()> {
     write_recipe(id, &source)
 }
 
-fn templates(query: &str, editor: Option<&str>) -> Result<()> {
+fn templates(mut args: &[&str]) -> Result<()> {
+    let (mut query, mut editor, mut showcase) = (None, None, false);
+    while !args.is_empty() {
+        args = match args {
+            ["--showcase", rest @ ..] if !showcase => {
+                showcase = true;
+                rest
+            }
+            ["--for", name, rest @ ..] if editor.is_none() => {
+                editor = Some(*name);
+                rest
+            }
+            ["--find", terms, rest @ ..] if query.is_none() => {
+                query = Some(*terms);
+                rest
+            }
+            _ => return Err("Use templates [--showcase] [--for <editor>] [--find <words>] once per filter.".into()),
+        };
+    }
     let mut found = 0;
-    for info in Template::search(query, editor) {
+    for info in Template::search(query.unwrap_or_default(), editor).filter(|info| !showcase || info.template.featured_for(editor)) {
         let t = info.template;
         let hosts = info.destinations.iter().filter(|d| d.compatible.is_ok()).map(|d| d.editor).collect::<Vec<_>>().join(", ");
-        line(&format!("{} · {} · {hosts} · {}", t.name, t.operation.name(), t.description))?;
+        let section = t.showcase.filter(|_| showcase).map(|name| format!(" · {name} showcase")).unwrap_or_default();
+        line(&format!("{} · {}{section} · {hosts} · {}", t.name, t.operation.name(), t.description))?;
         found += 1;
     }
     if let Some(error) = Template::index().iter().find_map(|item| item.as_ref().err()) {

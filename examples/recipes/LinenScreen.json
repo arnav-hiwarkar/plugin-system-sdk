@@ -1,0 +1,67 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.pc.linenscreen",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    37
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 2,
+      "detail_gain": 1,
+      "tone_gain": 1
+    }
+  },
+  "program": [
+    "rgb = original",
+    "weights = vector 0.2126 0.7152 0.0722",
+    "y = dot rgb weights",
+    "pos = position",
+    "angle = slider 0.48 -1.57 1.57 Angle",
+    "p = rotate pos angle",
+    "density = slider 68 5 180 Threads",
+    "grid = mul p density",
+    "cell = fract grid",
+    "half = value 0.5",
+    "offset = sub cell half",
+    "dist = abs offset",
+    "two = value 2",
+    "width = mul dist two",
+    "a = x width",
+    "b = y width",
+    "one = value 1",
+    "dark = sub one y",
+    "cross = slider 0.6 0 0.85 Cross ink",
+    "mid = value 0.45",
+    "deep = smooth mid one dark",
+    "weft = mul deep cross",
+    "gap = sub one weft",
+    "warp = div y gap",
+    "feather = value 0.08",
+    "span = value 1.16",
+    "warpWide = mul warp span",
+    "weftWide = mul gap span",
+    "warpCenter = sub warpWide feather",
+    "weftCenter = sub weftWide feather",
+    "lo = sub warpCenter feather",
+    "hi = add warpCenter feather",
+    "first = smooth lo hi a",
+    "low = sub weftCenter feather",
+    "high = add weftCenter feather",
+    "secondInk = smooth low high b",
+    "coverage = max first secondInk",
+    "ink = color 0.06 0.12 0.16 Ink",
+    "paper = color 0.97 0.92 0.82 Stock",
+    "out = mix paper ink coverage"
+  ],
+  "layout": {
+    "Threads": {
+      "hint": "Reduce for small selections. Cross ink adds perpendicular strokes in shadows."
+    }
+  }
+}

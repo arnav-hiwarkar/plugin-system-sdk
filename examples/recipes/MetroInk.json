@@ -1,0 +1,109 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.ec.metroink",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    35
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 0.42,
+      "strength": 1
+    }
+  },
+  "program": [
+    "pass = source",
+    "one = value 1",
+    "level = slider 0.67 0 1 Neon",
+    "reject = slider 0.38 0.01 1 Reject detail",
+    "soft = slider 0.45 0.01 1 Feather",
+    "edges = join level reject soft",
+    "spill = slider 0.52 0 1 Spill",
+    "power = mul spill level",
+    "width = slider 0.55 0.1 1 Aura",
+    "halo = join power one width",
+    "last = value 0.75",
+    "middle = value 0.25",
+    "late = step last pass",
+    "second = step middle pass",
+    "blur = slider 0.75 0 1 Quiet texture",
+    "prefilter = join blur one one",
+    "ink = mix prefilter edges second",
+    "out = mix ink halo late"
+  ],
+  "optics": {
+    "version": 6,
+    "passes": [
+      {
+        "Kernel": {
+          "weights": [
+            0.0625,
+            0.125,
+            0.0625,
+            0.125,
+            0.25,
+            0.125,
+            0.0625,
+            0.125,
+            0.0625
+          ],
+          "amount": 1,
+          "gain": 1,
+          "bias": 0
+        }
+      },
+      {
+        "Contour": {
+          "threshold": 0.6,
+          "softness": 0.4,
+          "gain": 2.8,
+          "colors": [
+            [
+              1,
+              0.03,
+              0.14
+            ],
+            [
+              1,
+              0.68,
+              0.08
+            ],
+            [
+              0.03,
+              1,
+              0.53
+            ]
+          ],
+          "vertical": false,
+          "alpha_edges": false,
+          "background": 0.09
+        }
+      },
+      {
+        "SoftGlow": {
+          "radius": 14,
+          "threshold": 0.13,
+          "knee": 0.04,
+          "gain": 2,
+          "tint": [
+            1,
+            1,
+            1
+          ]
+        }
+      }
+    ]
+  },
+  "layout": {
+    "Neon": {
+      "section": "Line work",
+      "hint": "Drives the contour and its surrounding light."
+    }
+  }
+}

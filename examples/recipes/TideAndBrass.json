@@ -1,0 +1,55 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.fc.tideandbrass",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "rgb = source",
+    "weights = vector 0.2126 0.7152 0.0722",
+    "yval = dot rgb weights",
+    "zero = value 0",
+    "one = value 1",
+    "pivot = slider 0.4 0.22 0.62 Crossover",
+    "start = smooth zero pivot yval",
+    "end = smooth pivot one yval",
+    "remain = sub one start",
+    "tail = sub one end",
+    "low = mul start remain",
+    "high = mul end tail",
+    "teal = vector -0.19 0.043 0.135",
+    "amber = vector 0.19 -0.026 -0.3",
+    "cool = slider 0.68 0 1 Sea",
+    "warm = slider 0.62 0 1 Brass",
+    "left = mul low cool",
+    "right = mul high warm",
+    "shade = mul teal left",
+    "sun = mul amber right",
+    "shift = add shade sun",
+    "result = add rgb shift"
+  ],
+  "layout": {
+    "Crossover": {
+      "hint": "Place the neutral point on the midtone you want to keep clean."
+    },
+    "Sea": {
+      "hint": "Tint the lower band while anchoring black."
+    },
+    "Brass": {
+      "hint": "Warm the upper band while anchoring white."
+    }
+  }
+}

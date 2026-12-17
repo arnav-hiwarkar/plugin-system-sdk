@@ -1,0 +1,54 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.fc.silverretain",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Grade": {
+      "contrast": 1,
+      "saturation": 1,
+      "strength": 1
+    }
+  },
+  "program": [
+    "rgb = source",
+    "weights = vector 0.2126 0.7152 0.0722",
+    "luma = dot rgb weights",
+    "one = value 1",
+    "inverse = sub one luma",
+    "window = mul inverse luma",
+    "pivot = slider 0.42 0.25 0.65 Print pivot",
+    "difference = sub luma pivot",
+    "bend = mul difference window",
+    "density = slider 1.25 0 2 Density",
+    "curve = mul bend density",
+    "silver = add luma curve",
+    "low = value 0.55",
+    "high = value 0.95",
+    "top = smooth low high luma",
+    "retain = slider 0.48 0 1 Highlight color",
+    "protection = mul retain top",
+    "mask = sub one protection",
+    "amount = slider 0.68 0 1 Silver",
+    "blend = mul amount mask",
+    "out = mix rgb silver blend"
+  ],
+  "layout": {
+    "Silver": {
+      "hint": "Blend in the high contrast monochrome print."
+    },
+    "Density": {
+      "hint": "Increase separation around the print pivot."
+    },
+    "Highlight color": {
+      "hint": "Return color to the brightest part of the print."
+    }
+  }
+}

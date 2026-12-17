@@ -1,0 +1,64 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.fc.steadyinterior",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Pulse": {
+      "radius": 5,
+      "max_stops": 0.38,
+      "cut": 0.46,
+      "strength": 0.9
+    }
+  },
+  "program": [
+    "scene = shot",
+    "first = y scene",
+    "last = z scene",
+    "edge = max first last",
+    "one = value 1",
+    "inside = sub one edge",
+    "prior = previous",
+    "after = next",
+    "difference = sub after prior",
+    "absolute = abs difference",
+    "weights = vector 0.2126 0.7152 0.0722",
+    "drift = dot absolute weights",
+    "limit = slider 0.07 0.01 0.25 Motion limit",
+    "zero = value 0",
+    "change = smooth zero limit drift",
+    "steady = sub one change",
+    "input = source",
+    "correction = y input",
+    "floor = slider 0.045 0 0.35 Ignore below",
+    "width = value 0.12",
+    "full = add floor width",
+    "response = smooth floor full correction",
+    "mask = mul response steady",
+    "survey = tones",
+    "dark = x survey",
+    "protect = slider 0.75 0 1 Black protection",
+    "attenuation = mul dark protect",
+    "room = sub one attenuation",
+    "lift = mul mask room",
+    "result = join lift mask inside"
+  ],
+  "layout": {
+    "Motion limit": {
+      "hint": "Allow more change between neighboring mean colors before backing off."
+    },
+    "Ignore below": {
+      "hint": "Ignore tiny corrections as a fraction of the stop limit."
+    },
+    "Black protection": {
+      "hint": "Ease off lifting shots with many dark cells."
+    }
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.fc.cutcadence",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    36
+  ],
+  "settings": {
+    "Pulse": {
+      "radius": 2,
+      "max_stops": 0.1,
+      "cut": 0.55,
+      "strength": 1
+    }
+  },
+  "program": [
+    "scene = shot",
+    "t = x scene",
+    "first = y scene",
+    "last = z scene",
+    "edge = max first last",
+    "one = value 1",
+    "interior = sub one edge",
+    "count = integer 3 1 8 Accents",
+    "cycles = mul t count",
+    "tau = value 6.283185",
+    "phase = mul cycles tau",
+    "wave = cos phase",
+    "half = value 0.5",
+    "inverted = sub one wave",
+    "beat = mul inverted half",
+    "sharp = mul beat beat",
+    "accent = mul sharp interior",
+    "depth = slider 0.095 0 0.24 Punch",
+    "lift = mul depth accent",
+    "contrast = add half lift",
+    "color = slider 0.065 0 0.2 Color kick",
+    "boost = mul color accent",
+    "sat = add half boost",
+    "balance = join half half sat",
+    "tone = join contrast half half",
+    "weights = vector 0 0 1",
+    "result = outputs weights balance tone"
+  ],
+  "layout": {
+    "Accents": {
+      "hint": "Set evenly spaced peaks per detected shot."
+    },
+    "Punch": {
+      "hint": "Raise contrast at each peak."
+    },
+    "Color kick": {
+      "hint": "Add saturation in time with the contrast peaks."
+    }
+  }
+}

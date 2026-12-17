@@ -1,0 +1,53 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.pc.cheekweave",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    37
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 4,
+      "detail_gain": 1,
+      "tone_gain": 1
+    }
+  },
+  "program": [
+    "rgb = original",
+    "low = mean",
+    "high = detail",
+    "weights = vector 0.2126 0.7152 0.0722",
+    "fine = dot high weights",
+    "colorNoise = sub high fine",
+    "r = x low",
+    "b = z low",
+    "warm = sub r b",
+    "start = value 0.015",
+    "end = value 0.14",
+    "skin = smooth start end warm",
+    "a = abs fine",
+    "k = value 0.025",
+    "e = value 0.115",
+    "edge = smooth k e a",
+    "one = value 1",
+    "flat = sub one edge",
+    "mask = mul flat skin",
+    "amount = slider 0.75 0 1 Color cleanup",
+    "pores = slider 0.12 0 0.6 Pore softness",
+    "chrom = mul colorNoise amount",
+    "lum = mul fine pores",
+    "sum = add chrom lum",
+    "fix = mul sum mask",
+    "out = sub rgb fix"
+  ],
+  "layout": {
+    "Color cleanup": {
+      "hint": "Remove small color fluctuations on warm areas while retaining fine brightness detail."
+    }
+  }
+}

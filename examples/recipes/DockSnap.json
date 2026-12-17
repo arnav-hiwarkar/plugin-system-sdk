@@ -1,0 +1,54 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.ec.docksnap",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    28
+  ],
+  "settings": {
+    "Motion": {
+      "text_only": false,
+      "stagger": 0.24,
+      "travel": [
+        -0.32,
+        0
+      ],
+      "fade": true
+    }
+  },
+  "program": [
+    "input = source",
+    "t = x input",
+    "zero = value 0",
+    "one = value 1",
+    "hit = slider 0.48 0.3 0.58 Impact",
+    "launch = smooth zero hit t",
+    "settle = value 0.76",
+    "back = smooth hit settle t",
+    "rest = smooth settle one t",
+    "margin = slider 0.08 0 0.18 Landing inset",
+    "extra = slider 0.32 0 0.85 Rebound",
+    "bounce = mul extra margin",
+    "total = add margin bounce",
+    "pull = mul total back",
+    "returning = mul bounce rest",
+    "peak = sub launch pull",
+    "xmove = add peak returning",
+    "fade = slider 0.23 0.08 0.45 Fade time",
+    "alpha = smooth zero fade t",
+    "out = join xmove one alpha"
+  ],
+  "layout": {
+    "Impact": {
+      "section": "Snap"
+    },
+    "Landing inset": {
+      "hint": "Fraction of travel left between landing and the original pivot."
+    }
+  }
+}

@@ -6,13 +6,17 @@ pub struct Template {
     pub name: &'static str,
     pub operation: Reference,
     pub description: &'static str,
+    /// Editor that this example demonstrates. Other editors can still accept its operation.
+    pub showcase: Option<&'static str>,
     source: &'static [u8],
 }
 
 macro_rules! templates {
-    ($($op:ident $name:literal $description:literal),+ $(,)?) => {
+    (@editor) => { None };
+    (@editor $editor:literal) => { Some($editor) };
+    ($($op:ident $name:literal $description:literal $(=> $editor:literal)?),+ $(,)?) => {
         &[$(Template {
-            name:$name, operation:Reference::$op, description:$description,
+            name:$name, operation:Reference::$op, description:$description, showcase:templates!(@editor $($editor)?),
             source:include_bytes!(concat!("../../../../examples/recipes/",$name,".json")),
         }),+]
     };
@@ -165,7 +169,42 @@ impl Template {
         Portrait "Fringe" "Separate red and blue along an adjustable direction.",
         Portrait "Frost" "Bend selected colors with a pair of smooth noise fields.",
         Mend "Dust" "Repair dust specks and hairlines with donor pixels.",
+        Grade "HoneyAnamorph" "Balance a cool pinpoint bloom against a warm anamorphic flare." => "EffectCraft",
+        Grade "CabinetSignal" "Sharpen pixels, misalign phosphors and deepen CRT scanlines." => "EffectCraft",
+        Grade "MetroInk" "Trace a skyline in neon and suppress fine texture." => "EffectCraft",
+        Drift "TokenRush" "Burst gold particles on a pickup beat and reverse part of their flight." => "EffectCraft",
+        Beacon "Switchback" "Sweep a streak across two lanes and flash a ring at the turn." => "EffectCraft",
+        Motion "CurtainCall" "Reveal a title one word at a time with a staggered bow." => "EffectCraft",
+        Motion "DockSnap" "Snap icons into place with a spring-like overshoot." => "EffectCraft",
+        Timing "BreathKeys" "Vary incoming and outgoing ease across selected keyframes." => "EffectCraft",
+        Formation "InfinityMarquee" "Wrap colored beads around a rotating 3D figure eight." => "EffectCraft",
+        Motion "CharmToss" "Throw a chain of badges into a bouncing floor simulation." => "EffectCraft",
+        Grade "TideAndBrass" "Split the midtones into teal shadows and golden highlights." => "FilmCraft",
+        Grade "SilverRetain" "Mix a bleach bypass look with selective highlight color." => "FilmCraft",
+        Grade "GreenSpill" "Neutralize excess green spill from a backdrop without generating a matte." => "FilmCraft",
+        Grade "TailLight" "Build two scales of red film halation around bright lights." => "FilmCraft",
+        Grade "VeilAndThread" "Add diffusion to highlights and sharpen fine edges afterward." => "FilmCraft",
+        Pulse "SteadyInterior" "Deflicker uneven lighting while protecting large changes." => "FilmCraft",
+        Pulse "CutCadence" "Add contrast and color accents that restart at detected cuts." => "FilmCraft",
+        Pulse "WindowSeat" "Lift dim interiors in shots with bright windows." => "FilmCraft",
+        Dialogue "PodcastPace" "Weight interview camera cuts toward sustained speech and a host introduction." => "FilmCraft",
+        Dialogue "PresenterBed" "Shape music ducking separately from presenter and guest camera votes." => "FilmCraft",
+        Portrait "CheekWeave" "Smooth warm skin color speckles while preserving fine brightness detail." => "PhotoCraft",
+        Portrait "PaperBite" "Sharpen print contours while holding back bright halos and noise." => "PhotoCraft",
+        Portrait "BracketBridge" "Combine a middle exposure with bright and dark reference layers." => "PhotoCraft",
+        Portrait "WindowDodge" "Place a soft oval of local dodge or burn with a draggable handle." => "PhotoCraft",
+        Portrait "PinpointClean" "Suppress isolated color outliers using nearby pixels." => "PhotoCraft",
+        Portrait "LinenScreen" "Weave diagonal halftone lines into a two-direction ink screen." => "PhotoCraft",
+        Grade "SeaGlassKey" "Keep cyan color in a muted picture and optionally shift its hue." => "PhotoCraft",
+        Grade "CarbonRose" "Print a duotone in deep carbon and rose with an adjustable midpoint." => "PhotoCraft",
+        Grade "StarPorcelain" "Shape bright reflections into warm four-sided glints." => "PhotoCraft",
+        Mend "BackdropPatch" "Repair dust and scuffs on a neutral backdrop with two pressure brushes." => "PhotoCraft",
     ];
+
+    /// Select by the intended tutorial host, separately from compatibility.
+    pub fn featured_for(&self, editor: Option<&str>) -> bool {
+        self.showcase.is_some_and(|name| editor.is_none_or(|editor| name.eq_ignore_ascii_case(editor)))
+    }
 
     pub fn named(name: &str) -> Result<Self, String> {
         Self::ALL
@@ -220,6 +259,12 @@ impl Template {
         review.import(&recipe.pack()?)?;
         let offer = review.offer_with(self.operation, crate::Capabilities::ALL)?;
         let destinations = offer.destinations();
+        if let Some(editor) = self.showcase {
+            if !destinations.iter().any(|d| d.editor == editor && d.compatible.is_ok()) {
+                return Err(format!("Showcase template {} does not support {editor}.", self.name));
+            }
+            terms.push_str(" showcase");
+        }
         let controls: Vec<_> = offer.controls.iter().map(|c| c.label.clone()).chain(offer.colors.iter().map(|c| c.label.clone())).collect();
         let variations: Vec<_> = offer.variations.iter().map(|v| v.name.clone()).collect();
         for name in controls.iter().chain(&variations) {

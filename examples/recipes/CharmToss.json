@@ -1,0 +1,71 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.ec.charmtoss",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    31
+  ],
+  "settings": {
+    "Motion": {
+      "text_only": false,
+      "stagger": 0,
+      "travel": [
+        0,
+        0
+      ],
+      "fade": true
+    }
+  },
+  "program": [
+    "input = source",
+    "t = z input",
+    "rank = y input",
+    "one = value 1",
+    "fade = slider 0.82 0.52 0.9 Clear time",
+    "delay = slider 0.12 0 0.28 Ripple",
+    "offset = mul rank delay",
+    "start = sub fade offset",
+    "dissolve = smooth start one t",
+    "keep = slider 0 0 1 Stay visible",
+    "remaining = sub one dissolve",
+    "alpha = mix remaining one keep",
+    "out = join one one alpha"
+  ],
+  "simulation": {
+    "version": 2,
+    "seconds": 1.65,
+    "gravity": [
+      -0.24,
+      1.65,
+      0
+    ],
+    "velocity": [
+      0.52,
+      -0.56,
+      0
+    ],
+    "bounce": 0.57,
+    "drag": 0.14,
+    "floor": 0.39,
+    "tether": 0.56,
+    "pin_first": false,
+    "layer_radius": 0.038
+  },
+  "layout": {
+    "Clear time": {
+      "section": "Exit",
+      "hint": "When the first charm begins to disappear."
+    },
+    "Ripple": {
+      "hint": "Start fading the tail earlier."
+    },
+    "Stay visible": {
+      "hint": "Set to one to keep the landed chain."
+    }
+  }
+}

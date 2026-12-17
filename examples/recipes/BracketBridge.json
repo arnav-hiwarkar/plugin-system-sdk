@@ -1,0 +1,46 @@
+{
+  "schema": "craft.recipe.1",
+  "id": "studio.showcase.pc.bracketbridge",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "api": [
+    1,
+    37
+  ],
+  "settings": {
+    "Portrait": {
+      "radius": 5,
+      "detail_gain": 1,
+      "tone_gain": 1
+    }
+  },
+  "program": [
+    "rgb = original",
+    "bright = reference",
+    "dim = second",
+    "low = mean",
+    "weights = vector 0.2126 0.7152 0.0722",
+    "y = dot low weights",
+    "one = value 1",
+    "black = slider 0.36 0.12 0.48 Shadow boundary",
+    "white = slider 0.65 0.52 0.9 Light boundary",
+    "zero = value 0",
+    "ramp = smooth zero black y",
+    "shadow = sub one ramp",
+    "shine = smooth white one y",
+    "open = slider 0.68 0 1 Open shade",
+    "hold = slider 0.8 0 1 Save lights",
+    "sw = mul shadow open",
+    "hw = mul shine hold",
+    "a = mix rgb bright sw",
+    "out = mix a dim hw"
+  ],
+  "layout": {
+    "Open shade": {
+      "hint": "Choose the brighter exposure first and the darker exposure second."
+    }
+  }
+}
