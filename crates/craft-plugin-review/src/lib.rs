@@ -46,6 +46,7 @@ mod controls;
 pub use craft_field::easing;
 mod easing_panel;
 pub mod library;
+pub mod local_copy;
 pub mod panel;
 mod variation;
 pub use controls::{ColorBinding, ColorControl, Condition, Control, ControlKind, ControlPoint, ControlStyle, ControlView, PanelStop, Slider};
