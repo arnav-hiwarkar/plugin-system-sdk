@@ -4,7 +4,21 @@
 
 This independent development repository builds on [Storytold’s craft-extensions](https://github.com/storytold/craft-extensions). The default branch is `plugin-system`. Use an editor build from the linked repositories to try the packages.
 
-Start with the [30-plugin showcase](docs/showcase.md) for importable examples, matching sources and suggested controls in each editor.
+## Native SDK development snapshot
+
+Use the [matched revisions](https://github.com/arnav-hiwarkar/plugin-system/blob/integration/native-1217/docs/native-run/ledger.md) of the SDK and the three editors together. This is a source snapshot. Compilation, interactive behavior, output parity and performance still need verification.
+
+**For artists**, open the [four starter suites](examples/suites/README.md) as a folder in the local library. Select one entry, read its required selection and access, and begin a review with access off. A separate copy of the same member alongside its suite can make exact recovery ambiguous. Keep the editable [showcase](docs/showcase.md) in a different folder.
+
+| Goal | Where to start |
+|---|---|
+| Build a package with your own ID | [Fork a panel](docs/fork-a-panel.md), [bind controls in Studio](docs/studio-template.md) and [share reviewed settings](docs/panel-preferences.md) |
+| Combine existing operations into one native edit | [Compile an operation graph](docs/compose.md), [edit the result and recover its steps](docs/studio-compose.md) or [build a masked finish](docs/finish-builder.md) |
+| Check a recipient or update | [Check each suite member](docs/host-profiles.md), [compare builds](docs/compare.md) and [stage a reversible local copy](docs/studio-copies.md) |
+| Implement another editor handler | [Register a capability](docs/capabilities.md) and [bind it to a document lifetime](docs/host-lifecycle.md) |
+| Recover a project | [Open with access off](docs/safe-start.md), [locate saved results](docs/recovery.md) and [resolve preview failures](docs/preview-limits.md) |
+
+The native path accepts data for supported editor operations. New operations need an SDK implementation and a corresponding editor handler. The older receipt and store experiments below are separate from these workflows.
 
 ## Make a local plugin
 

@@ -32,3 +32,8 @@ is cooperative between file reads. An individual read can still block a worker.
 The panel reuses one sorted list of row indices while the scan, search,
 Favorites and filter are unchanged. It checks current eligibility separately.
 No permissions or package bytes enter that cache.
+
+If a refresh is cancelled or fails, retry in the same folder to compare with
+the prior selection. Choosing another folder clears that comparison. When
+a refresh loses the original entry or hides it behind filters, click a row
+or use the arrow keys in search before pressing Enter.

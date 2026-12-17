@@ -35,3 +35,13 @@ If the file operation succeeds but printing the receipt fails, the command exits
 The file picker and the library bind a review to the exact bytes read. At consent and again when consuming the grant, the SDK reads at most one bounded package and checks its digest. For a suite this includes every sibling. If the file is missing or different at either checkpoint, review the package again. Restoring a retired copy cannot revive an invalidated grant. A change and restoration between checks is not observable. There is no watcher and no file read on every repaint or rendered frame.
 
 An import supplied directly as bytes has no source path. Hosts that need file revalidation must use `Review::import_file` or `Entry::open`. Saved native results never depend on those files remaining installed.
+
+## File identity during a read
+
+The shared reader compares the opened file and final path with the initial
+size, identity and revision. Unix uses the device, inode, change time and
+link count as well as the modification time. It allows stable hard links for
+managed copies. Preset and stroke pickers still require a single link on Unix.
+On other platforms the identity check uses available creation timestamps.
+Filesystems without those timestamps can refuse file-based review. Reopen
+from a supported local folder. Keep the directory stable during review.
