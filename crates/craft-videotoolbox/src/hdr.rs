@@ -93,8 +93,12 @@ impl VtEncoder {
         }
         drop(lock);
         hdr.tag_buffer(&pb);
-        let packets = self.encode_picture(self.submitted, &pb)?;
-        if self.submitted == 1 {
+        self.encode_picture(self.submitted, &pb)
+    }
+
+    // Both IOSurface and host submissions share the first-frame profile check.
+    pub(super) fn validate_main10(&self) -> Result<(), String> {
+        if self.hdr.is_some() && self.submitted == 1 {
             let params = self.parameter_sets().ok_or("missing Main 10 parameter sets")?;
             let record = params.hvcc.as_deref().ok_or("missing Main 10 video configuration")?;
             // ISO/IEC 14496-15 HEVCDecoderConfigurationRecord, through bitDepthChromaMinus8.
@@ -102,7 +106,7 @@ impl VtEncoder {
                 return Err("hardware output is not HEVC Main 10 4:2:0".into());
             }
         }
-        Ok(packets)
+        Ok(())
     }
 }
 

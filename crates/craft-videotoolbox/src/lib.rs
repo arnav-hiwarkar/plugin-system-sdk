@@ -826,7 +826,9 @@ impl VtEncoder {
             // SAFETY: the session is valid.
             require(unsafe { self.session.session.complete_frames(pts) }, "to drain the encoder")?;
         }
-        self.drain()
+        let packets = self.drain()?;
+        self.validate_main10()?;
+        Ok(packets)
     }
 
     /// Finish every pending frame and return them.
