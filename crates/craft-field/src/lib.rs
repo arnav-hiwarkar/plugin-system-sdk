@@ -30,6 +30,7 @@ pub mod quiet;
 pub mod retouch;
 pub mod rig;
 pub mod shake;
+pub mod spectrum;
 pub mod surfaces;
 pub mod tracking;
 pub use layout::{PlanCost, PortraitPlan};
