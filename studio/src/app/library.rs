@@ -1,4 +1,6 @@
 //! Inspection owns no document, preview, grant or persistent review session.
+mod compare;
+
 use craft_plugin_review::{
     Review, Template,
     library::{Action, Descriptor, Entry, Host, Library},
@@ -15,7 +17,8 @@ pub(super) struct Browser {
 }
 
 struct Inspection {
-    descriptor: Descriptor,
+    entry: Entry,
+    comparison: Option<Result<compare::Summary, String>>,
     example: Option<Template>,
 }
 
@@ -23,16 +26,16 @@ impl Inspection {
     fn read(entry: &Entry) -> Result<Self, String> {
         let mut review = Review::default();
         entry.open(&mut review)?;
-        let descriptor = entry.descriptor.clone();
-        let example = matching_example(&descriptor);
-        Ok(Self { descriptor, example })
+        let example = matching_example(&entry.descriptor);
+        Ok(Self { entry: entry.clone(), example, comparison: None })
     }
 
-    fn show(&self, ui: &mut Ui) {
-        let d = &self.descriptor;
+    fn show(&mut self, ui: &mut Ui) {
+        let d = &self.entry.descriptor;
         let [major, minor, patch] = d.status.version;
         ui.heading(&d.title);
         ui.label(format!("{} · {} · v{major}.{minor}.{patch} · Off", d.operation, d.status.id));
+        compare::panel(ui, &self.entry, &mut self.comparison);
         ui.label(format!("{} · SHA-256 {}", d.status.schema, d.status.digest));
         ui.strong("Requested access");
         ui.label(&d.permission);
@@ -92,7 +95,8 @@ impl Browser {
 
     pub(super) fn show(&mut self, ui: &mut Ui) {
         let back = ui.button(if self.inspection.is_some() { "Back to library" } else { "Back to draft" });
-        if std::mem::take(&mut self.focus_back) {
+        let entering = std::mem::take(&mut self.focus_back);
+        if entering {
             back.request_focus();
         }
         if back.clicked() || ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
@@ -107,8 +111,12 @@ impl Browser {
         }
         ui.heading("Package library");
         ui.label("Inspection only · Nothing runs or changes your draft.");
-        if let Some(result) = &self.inspection {
-            egui::ScrollArea::vertical().id_salt("inspection").show(ui, |ui| match result {
+        if let Some(result) = &mut self.inspection {
+            let mut area = egui::ScrollArea::vertical().id_salt("inspection");
+            if entering {
+                area = area.vertical_scroll_offset(0.0);
+            }
+            area.show(ui, |ui| match result {
                 Ok(item) => item.show(ui),
                 Err(reason) => {
                     ui.colored_label(ui.visuals().error_fg_color, reason.as_str());
@@ -146,9 +154,9 @@ mod tests {
         let catalog = craft_plugin_review::library::Catalog::scan(&dir, || false).unwrap();
         let entry = catalog.entries.iter().find(|e| e.descriptor.status.id == "studio.example.aureole").unwrap();
         let shown = Inspection::read(entry).unwrap();
-        assert_eq!(shown.descriptor.contract.required()["package.suite"], 1);
-        assert!(shown.descriptor.detail.contains(&entry.suite.as_ref().unwrap().id));
-        assert!(!shown.descriptor.status.enabled);
+        assert_eq!(shown.entry.descriptor.contract.required()["package.suite"], 1);
+        assert!(shown.entry.descriptor.detail.contains(&entry.suite.as_ref().unwrap().id));
+        assert!(!shown.entry.descriptor.status.enabled);
     }
 
     #[test]
@@ -160,7 +168,7 @@ mod tests {
         let mut browser = Browser::default();
         browser.inspect(&entry);
         let inspection = browser.inspection.as_ref().unwrap().as_ref().unwrap();
-        assert!(!inspection.descriptor.status.enabled);
+        assert!(!inspection.entry.descriptor.status.enabled);
         assert_eq!(inspection.example.unwrap().name, "Aureole");
         entry.descriptor.status.digest.clear();
         assert!(matching_example(&entry.descriptor).is_none());
