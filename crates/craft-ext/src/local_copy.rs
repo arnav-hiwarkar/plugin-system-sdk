@@ -5,6 +5,16 @@ use std::path::Path;
 
 pub const USAGE: &str = "craft-ext local-copy <stage|retire|restore> <source> <library-folder> [--confirm <operation-key>] [--json]";
 
+#[derive(Debug)]
+pub struct ReportFailed(String);
+
+impl std::fmt::Display for ReportFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Copy operation completed. Report could not be written. Check the destination before retrying. {}", self.0)
+    }
+}
+impl std::error::Error for ReportFailed {}
+
 pub fn run(args: &[&str]) -> Result<()> {
     let json = args.last() == Some(&"--json");
     let args = args.strip_suffix(&["--json"]).unwrap_or(args);
@@ -54,6 +64,7 @@ pub fn run(args: &[&str]) -> Result<()> {
         }
         let digest = summary.digest.clone();
         proposal.confirm(&digest)?;
+        return line(&report).map_err(|error| ReportFailed(error.to_string()).into());
     }
     line(&report)
 }

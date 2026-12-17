@@ -269,7 +269,7 @@ impl Command {
                 "Inspect marker labels, timing and dependencies. Remove only the single matching point marker you choose and confirm."
             }
             Self::RemoveEmptyLayer { .. } => {
-                "Check the selected raster for content, locks and references. Remove only this empty layer after confirmation."
+                "List eligible unselected raster layers and check content, locks and references. Remove one confirmed empty layer and keep the selected layer."
             }
             Self::Inspect(_) => "Read item count, names, visibility, locks and canvas dimensions on one approved target. Show a private report only.",
             Self::Restore(_) => "Read adjacent frames within the shot and apply one repair.",
@@ -289,7 +289,7 @@ impl Command {
                 let (menu, selection) = match self {
                     Self::RemoveMarker { .. } if host == FilmCraft => ("Clip → Inspect Sequence…", "Choose one matching point comment in the active sequence."),
                     Self::RemoveMarker { .. } => ("Effect → Plugin Package…", "Choose one matching point marker in the active composition."),
-                    Self::RemoveEmptyLayer { .. } => ("Filter → Plugins → Plugin Package…", "Select one matching empty, unlocked raster layer."),
+                    Self::RemoveEmptyLayer { .. } => ("Filter → Plugins → Plugin Package…", "Select one layer to keep. Choose a different matching empty raster in the review."),
                     Self::Inspect(_) if host == FilmCraft => ("Clip → Inspect Sequence…", "Open one sequence to review its layout."),
                     Self::Inspect(_) if host == PhotoCraft => ("Filter → Plugins → Plugin Package…", "Open one document to review its layers."),
                     Self::Inspect(_) => ("Effect → Plugin Package…", "Open one composition to review its layers."),

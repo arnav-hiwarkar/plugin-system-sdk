@@ -127,7 +127,10 @@ macro_rules! preference_panel {
             let id = ui.make_persistent_id(("package presets", &status.id, status.version, &status.digest));
             let mut changed = false;
             egui::CollapsingHeader::new("Package presets").id_salt(id).show(ui, |ui| {
-                let (mut text, mut message) = ui.ctx().data_mut(|data| data.get_temp::<(String, String)>(id)).unwrap_or_default();
+                let (mut text, mut message, previous) = ui.ctx().data_mut(|data| data.get_temp::<(String, String, Vec<f32>)>(id)).unwrap_or_default();
+                if previous.as_slice() != values {
+                    message.clear();
+                }
                 ui.label("Includes all numeric controls and colors, even on hidden rows. Changes affect this draft only.");
                 ui.horizontal_wrapped(|ui| {
                     if ui.button("Copy preset").clicked() {
@@ -177,7 +180,7 @@ macro_rules! preference_panel {
                     let notice = ui.label(message.as_str());
                     ui.ctx().accesskit_node_builder(notice.id, |node| node.set_live(egui::accesskit::Live::Polite));
                 }
-                ui.ctx().data_mut(|data| data.insert_temp(id, (text, message)));
+                ui.ctx().data_mut(|data| data.insert_temp(id, (text, message, values.to_vec())));
             });
             changed
         }

@@ -6,7 +6,7 @@ A cleanup is a separate tool with a write permission. CleanSlate only reports fi
 |---|---|---|
 | ClearCue | EffectCraft | One point marker in the active composition with a matching comment |
 | ClearCue | FilmCraft | One matching point comment on the active sequence |
-| ClearDraft | PhotoCraft | One selected, unlocked, empty raster with a matching name |
+| ClearDraft | PhotoCraft | Select one layer to keep. Choose a different unlocked, empty raster above the bottom layer with a matching name. |
 
 The examples use the literal prefix `Draft ·`. Work on a copy. Add two matching candidates and an unrelated item. Review a single eligible candidate, cancel and check that all three remain. Reopen the tool, preview the intended change, confirm it and undo. Try an item with attached content or a protected reference. A prefix alone never authorizes the operation.
 

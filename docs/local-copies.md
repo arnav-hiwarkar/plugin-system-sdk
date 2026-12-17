@@ -27,3 +27,5 @@ craft-ext local-copy stage examples/suites/CutRoom.craftplugin Library --confirm
 ```
 
 Substitute the printed key for the placeholder. Use `retire` with the staged destination, then `restore` with the retired destination. Inspect and confirm each separately. The key covers the action, paths, digest and entry details. It does not authenticate the publisher. The CLI reopens the selection each time, so keep the directory stable between invocations. Add `--json` last for a structured report with the operation key, confirmation state and summary.
+
+If the file operation succeeds but printing the receipt fails, the command exits with status 2. Check the destination before attempting any further operation.

@@ -36,6 +36,10 @@ fn main() -> ExitCode {
     }
     match run() {
         Ok(()) => ExitCode::SUCCESS,
+        Err(e) if e.is::<local_copy::ReportFailed>() => {
+            eprintln!("{e}");
+            ExitCode::from(2)
+        }
         Err(e) => {
             eprintln!("BLOCKED — {e}");
             ExitCode::FAILURE
