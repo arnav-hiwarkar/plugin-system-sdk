@@ -1,0 +1,25 @@
+{
+  "schema": "craft.subgraph.1",
+  "sha256": "ef6f083a53c4a25759a0f42cb8d98371de96b1a93df3508cb0ea80f5fcd32cb9",
+  "entry": "Dusk",
+  "definitions": [
+    {
+      "name": "Dusk",
+      "inputs": [["image", "field"], ["amount", "scalar"]],
+      "output": "field",
+      "program": [
+        "first = call Shade image amount",
+        "second = call Shade first amount"
+      ]
+    },
+    {
+      "name": "Shade",
+      "inputs": [["pixel", "field"], ["weight", "scalar"]],
+      "output": "field",
+      "program": [
+        "tint = vector 0.18 0.23 0.44",
+        "wash = mix pixel tint weight"
+      ]
+    }
+  ]
+}

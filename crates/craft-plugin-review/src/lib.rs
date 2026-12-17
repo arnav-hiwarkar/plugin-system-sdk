@@ -9,7 +9,7 @@ pub use author::{
     combine::Combine,
     cube::{MAX_CUBE_BYTES, read_cube},
     curve::Cubic,
-    fragment::Fragment,
+    fragment::{Fragment, subgraph::Subgraph},
     gradient::{Gradient, GradientInput, Interpolation, Stop},
     learn::{ColorModel, Swatches},
     mesh::{MeshPlacement, ObjMesh},

@@ -1,4 +1,4 @@
-use craft_plugin_review::{Block, Draft, Fragment};
+use craft_plugin_review::{Block, Draft, Fragment, Subgraph};
 use eframe::egui::{self, Ui};
 use rfd::FileDialog;
 
@@ -9,11 +9,13 @@ pub(super) struct Panel {
     ports: u128,
     name: String,
     chosen: Option<Connections>,
+    source: String,
     notice: Option<Result<String, String>>,
 }
 
 struct Connections {
     item: Fragment,
+    pinned: Option<Subgraph>,
     program: String,
     wires: Vec<Option<usize>>,
     passes: usize,
@@ -30,7 +32,16 @@ impl Panel {
     pub(super) fn open(blocks: &[Block], at: usize) -> Result<Self, String> {
         let ancestors = Block::dependencies(blocks, at)? & !(1u128 << at);
         let output = blocks[at].name.clone();
-        Ok(Self { at, name: output.clone(), output, ancestors, ports: Fragment::suggested_inputs(blocks, at)?, chosen: None, notice: None })
+        Ok(Self {
+            at,
+            name: output.clone(),
+            output,
+            ancestors,
+            ports: Fragment::suggested_inputs(blocks, at)?,
+            chosen: None,
+            source: String::new(),
+            notice: None,
+        })
     }
 
     fn choose(&mut self, item: Result<Fragment, String>, blocks: &[Block]) {
@@ -45,11 +56,61 @@ impl Panel {
                 *last = Some(self.at);
             }
             let feed = wires.iter().position(|v| *v == Some(self.at)).unwrap_or(0);
-            Ok(Connections { item, program, wires, feed, passes: 1 })
+            Ok(Connections { item, program, wires, feed, passes: 1, pinned: None })
         }) {
             Ok(chosen) => self.chosen = Some(chosen),
             Err(e) => self.notice = Some(Err(e)),
         }
+    }
+
+    fn subgraphs(&mut self, ui: &mut Ui, blocks: &[Block]) {
+        ui.collapsing("Pinned subgraphs", |ui| {
+            ui.label("Paste a self-contained definition or edit the example. A new pin accepts all changes, including nested calls.");
+            let example = ui.button("Load Dusk example").clicked();
+            if example {
+                self.source = String::from_utf8_lossy(Subgraph::EXAMPLE).into_owned();
+            }
+            let label = ui.label("Subgraph JSON");
+            if egui::ScrollArea::vertical()
+                .max_height(180.0)
+                .show(ui, |ui| {
+                    ui.add(egui::TextEdit::multiline(&mut self.source).code_editor().char_limit(Subgraph::MAX_BYTES)).labelled_by(label.id).changed()
+                })
+                .inner
+            {
+                self.chosen = None;
+                self.notice = None;
+            }
+            let verify = ui.button("Verify pin and connect").clicked();
+            let repin = ui.button("Accept changes and create new pin").clicked();
+            if example || verify || repin {
+                let result = if repin { Subgraph::repin(self.source.as_bytes()) } else { Subgraph::read(self.source.as_bytes()) };
+                match result.and_then(|graph| {
+                    if repin {
+                        self.source = String::from_utf8(graph.source()?).map_err(|e| e.to_string())?;
+                    }
+                    Ok(graph)
+                }) {
+                    Ok(graph) => {
+                        self.choose(Ok(graph.expanded().clone()), blocks);
+                        if let Some(conn) = &mut self.chosen {
+                            if let Some(at) = conn.item.inputs().iter().position(|p| graph.input_kind(p) == Some("field"))
+                                && conn.wires[at].is_none()
+                                && let Some(old) = conn.wires.iter().position(|w| *w == Some(self.at))
+                                && conn.item.inputs()[old] != self.output
+                            {
+                                conn.wires.swap(old, at);
+                            }
+                            conn.pinned = Some(graph);
+                        }
+                    }
+                    Err(e) => self.choose(Err(e), blocks),
+                }
+            }
+            if ui.button("Copy subgraph JSON").clicked() {
+                ui.ctx().copy_text(self.source.clone());
+            }
+        });
     }
 
     fn save(&self, draft: &Draft, blocks: &[Block]) -> Result<Option<String>, String> {
@@ -112,9 +173,12 @@ impl Panel {
                 self.choose(craft_ext::bounded(&file, Fragment::MAX_BYTES).map_err(|e| e.to_string()).and_then(|data| Fragment::read(&data)), blocks);
             }
         });
+        self.subgraphs(ui, blocks);
         if let Some(conn) = &mut self.chosen {
             ui.strong(conn.item.name());
-            if ui.add(egui::Slider::new(&mut conn.passes, 1..=Fragment::MAX_PASSES).text("Passes")).changed() {
+            if let Some(graph) = &conn.pinned {
+                ui.label(format!("SHA-256 {}", graph.pin()));
+            } else if ui.add(egui::Slider::new(&mut conn.passes, 1..=Fragment::MAX_PASSES).text("Passes")).changed() {
                 self.notice = None;
             }
             if conn.passes > 1 {
@@ -133,24 +197,40 @@ impl Panel {
                     return Choice::Stay;
                 }
             };
-            ui.label(format!("Adds {cost} blocks in {} passes", conn.passes));
+            if conn.pinned.is_some() {
+                ui.label(format!("Adds {cost} blocks after expansion"));
+            } else {
+                ui.label(format!("Adds {cost} blocks in {} passes", conn.passes));
+            }
             ui.collapsing("Calculation", |ui| {
                 ui.monospace(&conn.program);
             });
             for (i, (port, wire)) in conn.item.inputs().iter().zip(&mut conn.wires).enumerate() {
                 ui.horizontal(|ui| {
-                    ui.label(port);
+                    let kind = conn.pinned.as_ref().and_then(|g| g.input_kind(port)).unwrap_or("field");
+                    let port_label = ui.label(format!("{port} · {kind}"));
                     let label = wire.and_then(|v| blocks.get(v)).map_or("Choose a block", |b| b.name.as_str());
-                    egui::ComboBox::from_id_salt(("fragment", i)).selected_text(label).show_ui(ui, |ui| {
-                        for (j, b) in blocks[..=self.at].iter().enumerate() {
-                            if ui.selectable_value(wire, Some(j), format!("{} · {}", b.name, b.op.name())).changed() {
-                                self.notice = None;
+                    egui::ComboBox::from_id_salt(("fragment", i))
+                        .selected_text(label)
+                        .show_ui(ui, |ui| {
+                            for (j, b) in blocks[..=self.at].iter().enumerate() {
+                                if ui.selectable_value(wire, Some(j), format!("{} · {}", b.name, b.op.name())).changed() {
+                                    self.notice = None;
+                                }
                             }
-                        }
-                    });
+                        })
+                        .response
+                        .labelled_by(port_label.id);
                 });
             }
             let total = blocks.len() + cost;
+            let pairs: Vec<_> = conn
+                .item
+                .inputs()
+                .iter()
+                .zip(&conn.wires)
+                .filter_map(|(port, wire)| wire.and_then(|i| blocks.get(i)).map(|b| (port.as_str(), b.name.as_str())))
+                .collect();
             let issue = if total > Block::LIMIT {
                 Some(format!("Free {} blocks to insert this fragment.", total - Block::LIMIT))
             } else if !conn.wires.contains(&Some(self.at)) {
@@ -158,19 +238,18 @@ impl Panel {
             } else if conn.wires.iter().any(Option::is_none) {
                 Some("Connect every input.".to_owned())
             } else {
-                None
+                conn.pinned.as_ref().and_then(|graph| graph.check_inputs(&blocks[..=self.at], &pairs).err())
             };
             if let Some(issue) = issue {
                 ui.weak(issue);
             } else if ui.button(format!("Insert and preview · {total} of {} blocks", Block::LIMIT)).clicked() {
-                let pairs: Vec<_> = conn
-                    .item
-                    .inputs()
-                    .iter()
-                    .zip(&conn.wires)
-                    .filter_map(|(port, wire)| wire.and_then(|i| blocks.get(i)).map(|b| (port.as_str(), b.name.as_str())))
-                    .collect();
-                match draft().and_then(|d| conn.item.iterate(&d, &self.output, &pairs, feed, conn.passes)).and_then(|next| next.blocks()) {
+                match draft()
+                    .and_then(|d| match &conn.pinned {
+                        Some(graph) => graph.insert(graph.pin(), &d, &self.output, &pairs),
+                        None => conn.item.iterate(&d, &self.output, &pairs, feed, conn.passes),
+                    })
+                    .and_then(|next| next.blocks())
+                {
                     Ok(next) => return Choice::Insert(next, self.at + cost),
                     Err(e) => self.notice = Some(Err(e)),
                 }
@@ -190,5 +269,26 @@ impl Panel {
             None => {}
         }
         Choice::Stay
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dusk_connects_to_the_existing_seaglass_weight_without_changing_the_preview_source() {
+        let draft = Draft::read(include_bytes!("../../../examples/graphs/SeaGlass.json")).unwrap();
+        let before = draft.blocks().unwrap();
+        let at = before.iter().position(|b| b.name == "result").unwrap();
+        let panel = Panel::open(&before, at).unwrap();
+        let graph = Subgraph::read(Subgraph::EXAMPLE).unwrap();
+        let pairs = [("image", panel.output.as_str()), ("amount", "weight")];
+        graph.check_inputs(&before[..=at], &pairs).unwrap();
+        let next = graph.insert(graph.pin(), &draft, &panel.output, &pairs).unwrap();
+        let expanded = next.blocks().unwrap();
+        assert_eq!(&expanded[..=at], &before[..=at]);
+        assert_eq!(expanded.len(), before.len() + graph.expanded().cost());
+        assert_eq!(draft.blocks().unwrap(), before);
     }
 }
