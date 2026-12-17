@@ -1,9 +1,13 @@
 # Make a typed tool
 
+[Build a read-only project check and understand compatibility](capabilities.md) · [Saved editor profiles](host-profiles.md) · [Build a masked finish](finish-builder.md)
+
 A tool packages one operation and its defaults. Choose a starter with `craft-ext tool new <kind> --id <owned-id>`. Run `craft-ext tool --help` to list keys. Studio’s **Tool designer…** uses the same [examples](../examples/tools/). The CLI replaces the example ID with yours. In Studio, change the package ID before saving.
 
 | Starter keys | Editable defaults in Studio |
 | --- | --- |
+| `inspect` | Read-only issue checks for names, visibility, locks, item count and canvas size |
+| `cutnotes` | Speech handles and a join comment prefix. Each marker change needs explicit approval. |
 | `audio`, `quiet`, `markers` | Chain stages, minimum pause and speech handles, transient threshold and spacing |
 | `matte`, `retouch`, `stroke` | Tonal range, detail and tone radii, brush size and pressure response |
 | `guides`, `shake` | Grid density and gutters, shake frequencies, offsets and shutter angle |
