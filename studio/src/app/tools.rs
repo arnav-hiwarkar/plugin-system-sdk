@@ -1,3 +1,5 @@
+mod finish;
+
 use craft_ext::tool::{PRESETS, starter, target_line};
 use craft_plugin_review::{
     Review,
@@ -16,6 +18,9 @@ fn voice() -> Result<Tool, String> {
 
 fn inspect(tool: &Tool) -> Result<Descriptor, String> {
     tool.validate()?;
+    if matches!(tool.command, Command::Finish(_)) && serde_json::to_vec_pretty(tool).map_err(|e| e.to_string())?.len() >= MAX_BYTES {
+        return Err("The formatted source exceeds 16 KiB. Remove some curve points or a layer.".into());
+    }
     let mut review = Review::default();
     review.import(&tool.pack()?)?;
     review.descriptor()
@@ -125,7 +130,7 @@ impl Designer {
         ui.label("New");
         for preset in PRESETS {
             if ui.button(format!("{} · {}", preset.key, preset.example)).clicked() {
-                return self.load(preset.load());
+                return self.load(if preset.key == "finish" { finish::new_tool() } else { preset.load() });
             }
         }
         None
@@ -179,8 +184,9 @@ impl Designer {
             }
         } else {
             let previous = self.tool.clone();
-            fields(ui, &mut self.tool);
-            if previous != self.tool {
+            if let Some(result) = fields(ui, &mut self.tool) {
+                self.notice = Some(result);
+            } else if previous != self.tool {
                 self.notice = None;
             }
             if ui.button("Advanced JSON").clicked() {
@@ -403,7 +409,7 @@ fn matte_fields(ui: &mut Ui, matte: &mut craft_plugin_review::field::matte::Matt
         ui.add(egui::Slider::new(&mut matte.falloff, 0.0..=1.0).text("Falloff"));
     }
 }
-fn fields(ui: &mut Ui, tool: &mut Tool) {
+fn fields(ui: &mut Ui, tool: &mut Tool) -> Option<Result<String, String>> {
     for (label, value) in [("Title", &mut tool.title), ("Package ID", &mut tool.id)] {
         let id = ui.label(label).id;
         ui.add(egui::TextEdit::singleline(value).desired_width(ui.available_width()).char_limit(MAX_BYTES)).labelled_by(id);
@@ -473,27 +479,7 @@ fn fields(ui: &mut Ui, tool: &mut Tool) {
             }
         }
         Command::Retouch(r) => retouch_fields(ui, r),
-        Command::Finish(f) => {
-            use craft_plugin_review::field::matte::Source;
-            ui.strong("1. Mask the selection");
-            ui.horizontal(|ui| {
-                ui.radio_value(&mut f.matte.source, Source::Luminance, "Luminance");
-                ui.radio_value(&mut f.matte.source, Source::Alpha, "Alpha");
-            });
-            matte_fields(ui, &mut f.matte);
-            let mut retouch = f.retouch.is_some();
-            if ui.checkbox(&mut retouch, "2. Add a tone and texture layer").changed() {
-                f.retouch = retouch.then(Default::default);
-                if !retouch && f.adjustments.is_empty() {
-                    f.adjustments.push(Default::default());
-                }
-            }
-            if let Some(r) = &mut f.retouch {
-                retouch_fields(ui, r);
-            }
-            ui.strong("3. Add masked Curves from bottom to top");
-            adjustment_rows(ui, &mut f.adjustments, usize::from(!retouch));
-        }
+        Command::Finish(f) => return finish::fields(ui, f),
         Command::Stroke { brush, style } => {
             ui.add(egui::Slider::new(&mut brush.radius, 0.5..=64.0).text("Brush radius (px)"));
             ui.add(egui::Slider::new(&mut brush.hardness, 0.0..=1.0).text("Hardness"));
@@ -724,6 +710,7 @@ fn fields(ui: &mut Ui, tool: &mut Tool) {
             ui.label("Use Advanced JSON for this tool’s defaults.");
         }
     }
+    None
 }
 
 #[cfg(test)]
