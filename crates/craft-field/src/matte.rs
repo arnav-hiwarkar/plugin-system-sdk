@@ -21,6 +21,7 @@ pub enum Operation {
     IntersectMask,
     /// Replace only the document selection with the generated coverage.
     LoadSelection,
+    CreateChannel,
 }
 
 /// The host resolves this from the actual pixel encoding.
@@ -136,7 +137,9 @@ impl Matte {
             return Err("Invalid matte span length.");
         }
         let combine = matches!(self.operation, Operation::AddMask | Operation::SubtractMask | Operation::IntersectMask);
-        if (combine || self.source == Source::ExistingMask || (self.limit_to_selection && self.operation != Operation::LoadSelection))
+        if (combine
+            || self.source == Source::ExistingMask
+            || (self.limit_to_selection && !matches!(self.operation, Operation::LoadSelection | Operation::CreateChannel)))
             && input.mask.is_none()
         {
             return Err("This operation requires an existing mask.");
@@ -161,12 +164,16 @@ impl Matte {
                 Source::ExistingMask => self.shape(mask),
             };
             let result = match self.operation {
-                Operation::ReplaceMask | Operation::LoadSelection => generated,
+                Operation::ReplaceMask | Operation::LoadSelection | Operation::CreateChannel => generated,
                 Operation::AddMask => mask.max(generated),
                 Operation::SubtractMask => (mask - generated).max(0.0),
                 Operation::IntersectMask => mask.min(generated),
             };
-            let old = if self.operation == Operation::LoadSelection { selection } else { mask };
+            let old = match self.operation {
+                Operation::LoadSelection => selection,
+                Operation::CreateChannel => 0.,
+                _ => mask,
+            };
             *dst = if !self.limit_to_selection || selection == 1.0 { result } else { old + selection * (result - old) };
         }
         if cancelled() {
@@ -179,6 +186,16 @@ impl Matte {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_channel_limits_coverage_without_reading_an_old_mask() {
+        let mut out = [1.; 3];
+        let input = Span { selection: Some(&[0., 0.5, 1.]), ..pixels(&[[1.; 4]; 3]) };
+        Matte { source: Source::Alpha, operation: Operation::CreateChannel, limit_to_selection: true, ..Matte::default() }
+            .process(input, &mut out, || false)
+            .unwrap();
+        assert_eq!(out, [0., 0.5, 1.]);
+    }
 
     fn pixels(rgba: &[[f32; 4]]) -> Span<'_> {
         Span { profile: Profile::Srgb, rgba, selection: None, mask: None }

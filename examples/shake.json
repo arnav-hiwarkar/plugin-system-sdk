@@ -1,0 +1,18 @@
+{
+  "seed": 702,
+  "frequency_hz": 6.5,
+  "translation_px": [14, 8],
+  "rotation_deg": 0.8,
+  "zoom_percent": 1.2,
+  "margin_px": 3,
+  "attack_ms": 200,
+  "sustain_ms": 2100,
+  "release_ms": 700,
+  "bed": 0.22,
+  "impulses": [
+    {"start_ms": 615, "rise_ms": 35, "fall_ms": 310, "gain": 0.78},
+    {"start_ms": 1600, "rise_ms": 60, "fall_ms": 500, "gain": 0.55}
+  ],
+  "shutter_angle": 180,
+  "motion_blur_samples": 16
+}
