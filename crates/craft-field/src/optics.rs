@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 mod aperture;
 mod diffusion;
 mod glass;
+mod resident;
+pub use resident::{BLOOM_WGSL, BloomPass};
 pub use diffusion::{diffusion_decay, diffusion_response};
 
 type Pixel = [f32; 4];
