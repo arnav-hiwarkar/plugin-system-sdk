@@ -36,11 +36,8 @@ fn multiply(a: Matrix, b: Matrix) -> Matrix {
 // matrices before composing the pixel-coordinate translations.
 fn inverse(m: Matrix) -> Option<Matrix> {
     let [[a, b, c], [d, e, f], [g, h, i]] = m;
-    let adj = [
-        [e * i - f * h, c * h - b * i, b * f - c * e],
-        [f * g - d * i, a * i - c * g, c * d - a * f],
-        [d * h - e * g, b * g - a * h, a * e - b * d],
-    ];
+    let adj =
+        [[e * i - f * h, c * h - b * i, b * f - c * e], [f * g - d * i, a * i - c * g, c * d - a * f], [d * h - e * g, b * g - a * h, a * e - b * d]];
     let det = a * adj[0][0] + b * adj[1][0] + c * adj[2][0];
     let norm = |x: Matrix| x.into_iter().flatten().map(f64::abs).fold(0., f64::max);
     (det.abs() > 1e-9 * norm(m) * norm(adj)).then_some(adj)
@@ -170,20 +167,11 @@ pub struct Session {
 }
 
 fn checkpoint(cancel: &mut impl FnMut() -> bool) -> Result<(), Error> {
-    if cancel() {
-        Err(Error::Cancelled)
-    } else {
-        Ok(())
-    }
+    if cancel() { Err(Error::Cancelled) } else { Ok(()) }
 }
 
 impl Session {
-    pub fn start(
-        plane: Plane<'_>,
-        centers: Centers,
-        radius: i32,
-        mut cancel: impl FnMut() -> bool,
-    ) -> Result<Self, Error> {
+    pub fn start(plane: Plane<'_>, centers: Centers, radius: i32, mut cancel: impl FnMut() -> bool) -> Result<Self, Error> {
         let mut start = |center| {
             checkpoint(&mut cancel)?;
             Ok::<_, Error>(Tracker::start(plane, center, radius)?.0)
@@ -192,18 +180,8 @@ impl Session {
         let trackers = [start(a)?, start(b)?, start(c)?, start(d)?];
         let reference = centers.map(|p| p.map(f64::from));
         let raw = fit(reference, reference).ok_or(Error::UnsafeGeometry)?;
-        let first = Measurement {
-            points: reference,
-            evidence: [Evidence::Manual; 4],
-            raw,
-        };
-        Ok(Self {
-            trackers,
-            solve: Solve {
-                reference,
-                frames: vec![Ok(first)],
-            },
-        })
+        let first = Measurement { points: reference, evidence: [Evidence::Manual; 4], raw };
+        Ok(Self { trackers, solve: Solve { reference, frames: vec![Ok(first)] } })
     }
 
     pub fn loss(&self) -> Option<Loss> {
@@ -212,12 +190,7 @@ impl Session {
 
     /// Consume the session so a partially advanced quartet can never be reused
     /// after cancellation or input error. None records a gap only after loss.
-    pub fn push(
-        mut self,
-        plane: Option<Plane<'_>>,
-        anchor: Option<Centers>,
-        mut cancel: impl FnMut() -> bool,
-    ) -> Result<Self, Error> {
+    pub fn push(mut self, plane: Option<Plane<'_>>, anchor: Option<Centers>, mut cancel: impl FnMut() -> bool) -> Result<Self, Error> {
         checkpoint(&mut cancel)?;
         if self.solve.frames.len() >= MAX_FRAMES {
             return Err(Error::TooLong);
@@ -238,10 +211,7 @@ impl Session {
                     Outcome::Tracked(s) => s,
                     Outcome::Lost { confidence } => {
                         checkpoint(&mut cancel)?;
-                        self.solve.frames.push(Err(Loss::Feature {
-                            corner: i,
-                            confidence,
-                        }));
+                        self.solve.frames.push(Err(Loss::Feature { corner: i, confidence }));
                         return Ok(self);
                     }
                 }
@@ -250,13 +220,7 @@ impl Session {
             evidence[i] = sample.evidence;
         }
         checkpoint(&mut cancel)?;
-        let frame = fit(self.solve.reference, points)
-            .map(|raw| Measurement {
-                points,
-                evidence,
-                raw,
-            })
-            .ok_or(Loss::Geometry);
+        let frame = fit(self.solve.reference, points).map(|raw| Measurement { points, evidence, raw }).ok_or(Loss::Geometry);
         self.solve.frames.push(frame);
         Ok(self)
     }
@@ -322,13 +286,8 @@ impl Solve {
                 start += 1;
                 continue;
             }
-            let end = start
-                + self.frames[start..]
-                    .iter()
-                    .take_while(|f| f.is_ok())
-                    .count();
-            let span = &keys[keys.partition_point(|k| k.frame < start)
-                ..keys.partition_point(|k| k.frame < end)];
+            let end = start + self.frames[start..].iter().take_while(|f| f.is_ok()).count();
+            let span = &keys[keys.partition_point(|k| k.frame < start)..keys.partition_point(|k| k.frame < end)];
             for corner in 0..4 {
                 let mut pins = span.iter().filter(|k| k.corner == corner);
                 let Some(mut left) = pins.next() else {
@@ -362,20 +321,11 @@ impl Solve {
                 for (i, [dx, dy]) in delta.into_iter().enumerate() {
                     if [dx, dy] != [0.; 2] {
                         let [x, y] = self.reference[i];
-                        corrected[i] = m
-                            .raw
-                            .placement
-                            .map([x + dx, y + dy])
-                            .ok_or(Loss::Correction)?;
+                        corrected[i] = m.raw.placement.map([x + dx, y + dy]).ok_or(Loss::Correction)?;
                     }
                 }
                 let transform = fit(self.reference, corrected).ok_or(Loss::Correction)?;
-                Ok(Frame {
-                    measured: m.points,
-                    evidence: m.evidence,
-                    corrected,
-                    transform,
-                })
+                Ok(Frame { measured: m.points, evidence: m.evidence, corrected, transform })
             }));
         }
         checkpoint(&mut cancel)?;
@@ -397,8 +347,7 @@ mod tests {
         for [x, y] in pins {
             for j in 0..11 {
                 for i in 0..11 {
-                    data[(y as usize + j - 5) * 64 + x as usize + i - 5] =
-                        ((i * 73 + j * 31 + i * j * 17) % 181) as u8;
+                    data[(y as usize + j - 5) * 64 + x as usize + i - 5] = ((i * 73 + j * 31 + i * j * 17) % 181) as u8;
                 }
             }
         }
@@ -433,9 +382,7 @@ mod tests {
         assert!(fit(a, a.map(|[x, y]| [x, y * 1e-8])).is_none());
         bad[0][0] = f64::NAN;
         assert!(fit(bad, a).is_none());
-        let warp = fit(a, [[22., 12.], [42., 12.], [52., 52.], [12., 52.]])
-            .unwrap()
-            .placement;
+        let warp = fit(a, [[22., 12.], [42., 12.], [52., 52.], [12., 52.]]).unwrap().placement;
         assert!(warp.matrix_for([0., 0.], [63., 63.]).is_some());
         assert!(warp.matrix_for([0., 0.], [63., 100.]).is_none());
         assert!(warp.map([32., 92.]).is_none());
@@ -445,83 +392,35 @@ mod tests {
     #[test]
     fn tracks_distinct_motion_and_projects_sparse_offsets_before_refitting() {
         let data = crop(MOVED);
-        let solve = session()
-            .push(Some(plane(&data)), None, || false)
-            .unwrap()
-            .push(Some(plane(&data)), None, || false)
-            .unwrap()
-            .finish();
-        let key = |frame, x| Key {
-            frame,
-            corner: 0,
-            offset: [x, 0.],
-        };
+        let solve = session().push(Some(plane(&data)), None, || false).unwrap().push(Some(plane(&data)), None, || false).unwrap().finish();
+        let key = |frame, x| Key { frame, corner: 0, offset: [x, 0.] };
         let plan = solve.plan(&[key(0, 0.), key(2, 10.)], || false).unwrap();
         let mid = plan.seek(1).unwrap().unwrap();
         assert_eq!(mid.measured, quad(MOVED));
         close(mid.corrected[0], [15. + 5. * 34. / 40., 13.]);
-        close(
-            mid.transform.stabilization.map(mid.corrected[0]).unwrap(),
-            [12., 12.],
-        );
+        close(mid.transform.stabilization.map(mid.corrected[0]).unwrap(), [12., 12.]);
         assert_eq!(plan.seek(3), None);
         assert!(plan.seek(0).unwrap().is_ok());
         assert_eq!(plan.seek(1), Some(Ok(mid)));
-        assert_eq!(
-            solve
-                .plan(&[], || false)
-                .unwrap()
-                .seek(1)
-                .unwrap()
-                .unwrap()
-                .corrected,
-            quad(MOVED)
-        );
-        assert_eq!(
-            solve.plan(&[key(0, 40.)], || false).unwrap().seek(0),
-            Some(Err(Loss::Correction))
-        );
-        for keys in [
-            [key(0, 1.), key(0, 2.)],
-            [key(1, 1.), key(0, 2.)],
-            [key(0, f64::NAN), key(1, 0.)],
-        ] {
-            assert!(matches!(
-                solve.plan(&keys, || false),
-                Err(Error::InvalidKeys)
-            ));
+        assert_eq!(solve.plan(&[], || false).unwrap().seek(1).unwrap().unwrap().corrected, quad(MOVED));
+        assert_eq!(solve.plan(&[key(0, 40.)], || false).unwrap().seek(0), Some(Err(Loss::Correction)));
+        for keys in [[key(0, 1.), key(0, 2.)], [key(1, 1.), key(0, 2.)], [key(0, f64::NAN), key(1, 0.)]] {
+            assert!(matches!(solve.plan(&keys, || false), Err(Error::InvalidKeys)));
         }
     }
 
     #[test]
     fn occlusion_breaks_interpolation_until_reviewed_anchor() {
-        let lost = session()
-            .push(Some(plane(&[0; 4096])), None, || false)
-            .unwrap();
+        let lost = session().push(Some(plane(&[0; 4096])), None, || false).unwrap();
         assert!(matches!(lost.loss(), Some(Loss::Feature { corner: 0, .. })));
-        let solve = lost
-            .push(None, None, || false)
-            .unwrap()
-            .push(Some(plane(&crop(MOVED))), Some(MOVED), || false)
-            .unwrap()
-            .finish();
-        let key = Key {
-            frame: 0,
-            corner: 1,
-            offset: [2., 1.],
-        };
-        assert!(matches!(
-            solve.plan(&[Key { frame: 1, ..key }], || false),
-            Err(Error::InvalidKeys)
-        ));
+        let solve = lost.push(None, None, || false).unwrap().push(Some(plane(&crop(MOVED))), Some(MOVED), || false).unwrap().finish();
+        let key = Key { frame: 0, corner: 1, offset: [2., 1.] };
+        assert!(matches!(solve.plan(&[Key { frame: 1, ..key }], || false), Err(Error::InvalidKeys)));
         let plan = solve.plan(&[key], || false).unwrap();
         assert_eq!(plan.seek(2), Some(Err(Loss::NeedsAnchor)));
         let recovered = plan.seek(3).unwrap().unwrap();
         assert_eq!(recovered.corrected, quad(MOVED));
-        close(
-            recovered.transform.stabilization.map([15., 13.]).unwrap(),
-            [12., 12.],
-        );
+        close(recovered.transform.stabilization.map([15., 13.]).unwrap(), [12., 12.]);
     }
 
     #[test]
@@ -535,17 +434,11 @@ mod tests {
             }),
             Err(Error::Cancelled)
         ));
-        assert!(matches!(
-            session().finish().plan(&[], || true),
-            Err(Error::Cancelled)
-        ));
+        assert!(matches!(session().finish().plan(&[], || true), Err(Error::Cancelled)));
         let mut s = session();
         for _ in 0..tracking::MAX_STEPS {
             s = s.push(Some(plane(&data)), Some(PINS), || false).unwrap();
         }
-        assert!(matches!(
-            s.push(Some(plane(&data)), Some(PINS), || false),
-            Err(Error::TooLong)
-        ));
+        assert!(matches!(s.push(Some(plane(&data)), Some(PINS), || false), Err(Error::TooLong)));
     }
 }

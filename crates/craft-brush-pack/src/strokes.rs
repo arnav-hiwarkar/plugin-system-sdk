@@ -92,21 +92,16 @@ impl StrokeStyle {
                 let pressure = (p - self.pressure_curve * p * (1.0 - p)).clamp(0.0, 1.0);
                 let mut dab = brush.dab_at(x as f32, y as f32, pressure);
                 let side = 2 * dab.radius.ceil() as usize + 1;
-                remaining = remaining
-                    .checked_sub(side * side)
-                    .ok_or(Refusal::Stroke("brush area budget exceeded"))?;
+                remaining = remaining.checked_sub(side * side).ok_or(Refusal::Stroke("brush area budget exceeded"))?;
                 let (tx, ty) = (tx as f32, ty as f32);
                 let length = tx.hypot(ty);
                 let scale = self.tilt_offset / length.max(1.0);
                 dab.x += dab.radius * (scale * tx + self.scatter * noise(self.seed, ordinal * 2));
-                dab.y +=
-                    dab.radius * (scale * ty + self.scatter * noise(self.seed, ordinal * 2 + 1));
+                dab.y += dab.radius * (scale * ty + self.scatter * noise(self.seed, ordinal * 2 + 1));
                 dab.flow *= 1.0 - self.tilt_flow * length.min(1.0);
                 ordinal += 1;
                 mask.stamp(&dab, brush.0.hardness);
-                Ok(f64::from(
-                    (self.spacing.unwrap_or(brush.0.spacing) * dab.radius).max(0.25),
-                ))
+                Ok(f64::from((self.spacing.unwrap_or(brush.0.spacing) * dab.radius).max(0.25)))
             };
             let mut next = stamp(points[0])?;
             for pair in points.windows(2) {
@@ -129,11 +124,7 @@ impl StrokeStyle {
         if !in_range(x, -limit, limit) || !in_range(y, -limit, limit) {
             return Err(Refusal::Stroke("position"));
         }
-        if sample.pressure.is_none()
-            && (brush.0.pressure_size > 0.0
-                || brush.0.pressure_flow > 0.0
-                || self.pressure_curve != 0.0)
-        {
+        if sample.pressure.is_none() && (brush.0.pressure_size > 0.0 || brush.0.pressure_flow > 0.0 || self.pressure_curve != 0.0) {
             return Err(Refusal::Stroke("pressure required"));
         }
         if sample.tilt.is_none() && (self.tilt_offset > 0.0 || self.tilt_flow > 0.0) {
@@ -171,28 +162,22 @@ fn noise(seed: u32, index: u32) -> f32 {
 }
 
 fn check(cancelled: &mut impl FnMut() -> bool) -> Result<(), Refusal> {
-    if cancelled() {
-        Err(Refusal::Stroke("cancelled"))
-    } else {
-        Ok(())
-    }
+    if cancelled() { Err(Refusal::Stroke("cancelled")) } else { Ok(()) }
 }
 
 impl Mask {
     /// Exact nonzero runs as (local row, first column, coverage bytes), in scan order.
     pub fn damage_runs(&self) -> impl Iterator<Item = (usize, usize, &[u8])> {
-        (0..self.height())
-            .filter_map(|y| self.painted_span(y).map(|span| (y, span)))
-            .flat_map(move |(y, span)| {
-                let base = y * self.width();
-                let row = &self.data()[base + span.start..base + span.end];
-                let mut x = span.start;
-                row.split(|&v| v == 0).filter_map(move |run| {
-                    let start = x;
-                    x += run.len() + 1;
-                    (!run.is_empty()).then_some((y, start, run))
-                })
+        (0..self.height()).filter_map(|y| self.painted_span(y).map(|span| (y, span))).flat_map(move |(y, span)| {
+            let base = y * self.width();
+            let row = &self.data()[base + span.start..base + span.end];
+            let mut x = span.start;
+            row.split(|&v| v == 0).filter_map(move |run| {
+                let start = x;
+                x += run.len() + 1;
+                (!run.is_empty()).then_some((y, start, run))
             })
+        })
     }
 }
 

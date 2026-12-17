@@ -591,9 +591,7 @@ impl Gpu {
         if stop() {
             return None;
         }
-        let result = checked(&gpu.device, || {
-            gpu.retire_uploads(gpu.run(plan, input, cache, retain, stop))
-        });
+        let result = checked(&gpu.device, || gpu.retire_uploads(gpu.run(plan, input, cache, retain, stop)));
         if result.is_none() || gpu.lost.load(Ordering::Acquire) {
             *cache = None;
             *state = None;
