@@ -83,6 +83,9 @@ fn bloom_filter(pos:vec2i,axis:vec2i,length:i32,center:i32)->BloomSum {
     var tail=vec3f(0.0);
     for(var i=lo;i<=hi;i++){
         let color=textureLoad(src,pos+i*axis,0).rgb;
+        // A zero highlight contributes neither a product nor a rounding
+        // residual. Its weight still counts in the analytic area below.
+        if all(color==vec3f(0.0)) {continue;}
         var term=color;
         var error=vec3f(0.0);
         if tent {
@@ -103,6 +106,8 @@ fn bloom_filter(pos:vec2i,axis:vec2i,length:i32,center:i32)->BloomSum {
 }
 
 fn bloom_mean(light:BloomSum)->vec3f {
+    // All taps are non-negative, so an empty row has no residual either.
+    if all(light.high==vec3f(0.0)) {return vec3f(0.0);}
     let w=light.weight;
     let q=bloom_round(light.high/w);
     let product=bloom_round(q*w);
@@ -133,6 +138,10 @@ fn bloom_column(@builtin(global_invocation_id) gid:vec3u){
     if(any(pos>=dims)){return;}
     let light=bloom_filter(pos,vec2i(0,1),dims.y,pos.y);
     let p=textureLoad(aux,pos,0);
+    if all(light.high==vec3f(0.0)) || p.a<=0.0 {
+        textureStore(out,pos,select(vec4f(0.0),p,p.a>0.0));
+        return;
+    }
     let gain=bloom_ratio(p.a,light.weight);
     let sum=max(bloom_round(light.high+light.low),vec3f(0.0));
     let rgb=p.rgb+bloom_round(bloom_round(sum*gain)*P.f[1].rgb);
