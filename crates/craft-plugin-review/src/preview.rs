@@ -56,12 +56,18 @@ impl<T> Drop for PreviewTask<T> {
 
 impl<T> PreviewTask<T> {
     /// Signal a superseded interruptible job while retaining the receiver for its final wake.
-    /// The caller must still discard any previously queued result.
+    /// A later poll will discard a queued success as well as any late success.
     pub fn interrupt(&self) {
         if let Some(signal) = &self.interrupt {
             signal.abandoned.store(true, Ordering::Release);
             signal.stop.store(true, Ordering::Release);
         }
+    }
+
+    /// True only for an explicit interruption by the owner. A timeout, worker
+    /// refusal or dropped grant is still a result that the UI should explain.
+    pub fn is_interrupted(&self) -> bool {
+        self.interrupt.as_ref().is_some_and(|signal| signal.abandoned.load(Ordering::Acquire))
     }
 }
 
@@ -163,6 +169,7 @@ impl<T: Send + 'static> PreviewTask<T> {
     /// Take the result once, without blocking the UI. Remove the task on either terminal outcome.
     pub fn poll(&self) -> Option<Result<T, String>> {
         match self.result.try_recv() {
+            Ok(Ok(_)) if self.is_interrupted() => Some(Err("Preview cancelled.".into())),
             Ok(result) => Some(result),
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => Some(Err("Preview worker stopped. Preview again.".into())),
@@ -287,7 +294,8 @@ mod tests {
             move |stop| {
                 entered.send(()).unwrap();
                 blocked.recv().unwrap();
-                Ok(stop.load(Ordering::Acquire))
+                assert!(stop.load(Ordering::Acquire));
+                Ok(())
             },
             move || wake.send(()).unwrap(),
             || OPEN,
@@ -298,7 +306,21 @@ mod tests {
         assert!(task.poll().is_none());
         release.send(()).unwrap();
         awake.recv().unwrap();
-        assert!(task.poll().unwrap().unwrap());
+        assert!(task.is_interrupted());
+        assert_eq!(task.poll(), Some(Err("Preview cancelled.".into())));
+    }
+
+    #[test]
+    fn owner_can_retire_a_completed_but_unpolled_success() {
+        static JOBS: AtomicUsize = AtomicUsize::new(0);
+        let (wake, awake) = sync_channel(1);
+        let (result, held) = sync_channel::<()>(1);
+        let task = PreviewTask::start_timed(&JOBS, None, |_| Ok(result), move || wake.send(()).unwrap(), || OPEN).unwrap();
+        awake.recv().unwrap();
+        assert!(!task.is_interrupted());
+        task.interrupt();
+        assert!(task.poll().unwrap().is_err());
+        assert!(matches!(held.try_recv(), Err(TryRecvError::Disconnected)));
     }
 
     #[test]

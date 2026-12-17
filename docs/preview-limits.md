@@ -45,3 +45,13 @@ Open the local library, select that package and inspect the session counts. When
 Activity records contain digest and aggregate counts only. Completed means the worker returned a result, before the editor checks that it still belongs to this document. The SDK keeps up to 128 builds in memory, rotating idle unpaused records first. No grants, paths or history are written to disk. Restart clears the history. A process abort cannot be caught here. Use inspection-only startup when diagnosing a repeatable crash.
 
 Library scans, ordinary native playback, publication and other work with no reviewed member use separate paths. They cannot be attributed to a build merely because a package window is visible.
+
+## Superseding an interactive draft
+
+Use `interrupt()` on an interruptible task to retire a request while retaining
+its final wake. Even a success already waiting in the channel is discarded
+when polled after interruption. `is_interrupted()` distinguishes an explicit
+stop from an ordinary render failure or timeout. Drop the retired task on its
+terminal result. Studio keeps one pending render per sample view and starts
+only the latest valid draft once that wake arrives and the edit delay elapses.
+A timeout still cannot reclaim a slot from a worker that ignores cancellation.
