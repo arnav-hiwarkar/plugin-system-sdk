@@ -765,14 +765,7 @@ impl Studio {
             ui.strong("Package controls");
             for (index, color) in artifact.colors.iter().enumerate() {
                 let mut rgb = color.default;
-                let picked = ui
-                    .horizontal(|ui| {
-                        let picked = craft_plugin_review::ColorControl::edit(&mut rgb, |v| ui.color_edit_button_srgb(v).changed());
-                        ui.label(color.label.as_str());
-                        picked
-                    })
-                    .inner;
-                if picked {
+                if craft_plugin_review::color_panel!(@one ui, (&self.draft.id, index), color, &mut rgb, None) {
                     match self.draft.set_color(index, rgb) {
                         Ok(()) => changed = true,
                         Err(e) => self.notice = Some(Err(e)),

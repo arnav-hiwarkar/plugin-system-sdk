@@ -28,6 +28,7 @@ pub use adapter::Destination;
 pub mod art;
 mod canvas;
 pub mod card;
+mod color_panel;
 pub mod contract;
 pub mod delivery;
 pub mod develop;

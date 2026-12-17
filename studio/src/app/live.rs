@@ -33,6 +33,7 @@ struct Trial {
     original: Draft,
     source: Vec<u8>,
     baseline: Vec<f32>,
+    initial_colors: Vec<[f32; 3]>,
     draft: Draft,
     artifact: Artifact,
     preview: Preview,
@@ -48,6 +49,7 @@ impl Trial {
         Ok(Box::new(Self {
             original: draft.clone(),
             source: artifact.source.clone(),
+            initial_colors: artifact.colors.iter().map(|c| c.default).collect(),
             baseline: artifact.controls.iter().map(|c| c.default).collect(),
             draft,
             artifact,
@@ -87,13 +89,7 @@ impl Trial {
         }
         for (i, color) in self.artifact.colors.iter().enumerate() {
             let mut rgb = color.default;
-            if ui
-                .horizontal(|ui| {
-                    let label = ui.label(color.label.as_str());
-                    craft_plugin_review::ColorControl::edit(&mut rgb, |v| ui.color_edit_button_srgb(v).labelled_by(label.id).changed())
-                })
-                .inner
-            {
+            if craft_plugin_review::color_panel!(@one ui, ("live", i), color, &mut rgb, self.initial_colors.get(i).copied()) {
                 let mut next = self.draft.clone();
                 self.replace(ui.ctx(), next.set_color(i, rgb).map(|_| next));
                 return;

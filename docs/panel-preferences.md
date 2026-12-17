@@ -36,3 +36,9 @@ The same checks are available without egui through `preferences::encode(status, 
 
 
 For desktop file support, own one `preferences::files::Files` per review. Pass it by mutable reference to `preset_files!(ui, files, status, controls, values)`. Route `Response::picker` to the native picker. Answer only a live ticket with `Files::selected`, and use `Response::changed` to invalidate preview results. Reset or drop the state on dismissal, replacement and document close. Keep paths and controls out of automated UI passes. The host owns permission for the local file and remains responsible for validating the current package and target. The SDK does bounded synchronous I/O and checks file metadata, so use local storage.
+
+## Exact color entry
+
+A declared color keeps its named picker. Expand **RGB values** under that color for separate Red, Green and Blue fields. Enter normalized values from 0 to 1. Changing one numeric field leaves the other two components untouched, including values between 8-bit steps. The editor's **Reset** button restores just that color from the package. Studio's trial uses the values at the start of the trial. Editing a package default in Studio writes the proposed default itself.
+
+The shared `color_panel!(ui, offer, values)` uses the draft layout above. It returns true only on an actual value change. A host may supply its native color picker as a fourth argument. The picker receives the UI, a temporary normalized RGB triple and the label ID. Return true on edit. A non-finite or out-of-range triple is discarded together. The host owns the picker and all input handling.

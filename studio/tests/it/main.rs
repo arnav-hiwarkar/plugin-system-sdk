@@ -124,3 +124,48 @@ fn individual_reset_only_restores_its_binding() {
     assert!(edited);
     assert_eq!(values, [controls[0].default, 0.8, 0.95]);
 }
+
+#[test]
+fn rgb_panel_keeps_exact_channels_and_scalar_offsets_across_reflow() {
+    use craft_plugin_review::{Capabilities, Draft, Review};
+    let draft = Draft::from_live("org.example.twocolors", include_bytes!("../../../examples/live/ToneWindow.live")).unwrap();
+    let (_, recipe) = draft.prepare().unwrap();
+    let mut review = Review::default();
+    review.import(&recipe.pack().unwrap()).unwrap();
+    let offer = review.offer_with(recipe.settings.operation(), Capabilities::ALL).unwrap();
+    assert_eq!(offer.colors.len(), 2);
+    let mut values = offer.defaults();
+    let start = offer.controls.len();
+    assert_eq!(values.len(), start + 6);
+    values[start] = 0.12345679;
+    let mut expected = values.clone();
+    let ctx = Context::default();
+    for width in [420.0, 140.0, 350.0] {
+        let _ = ctx.run_ui(RawInput::default(), |ui| {
+            ui.set_width(width);
+            assert!(!craft_plugin_review::color_panel!(ui, &offer, &mut values));
+        });
+        assert_eq!(values, expected);
+    }
+    let mut changed = false;
+    let _ = ctx.run_ui(RawInput::default(), |ui| {
+        let mut index = 0;
+        changed |= craft_plugin_review::color_panel!(ui, &offer, &mut values, |_, rgb, _| {
+            index += 1;
+            if index == 1 {
+                rgb[2] = f32::NAN;
+            } else {
+                rgb[1] = 0.475001;
+            }
+            true
+        });
+    });
+    expected[start + 4] = 0.475001;
+    assert!(changed);
+    assert_eq!(values, expected);
+    values.pop();
+    let _ = ctx.run_ui(RawInput::default(), |ui| {
+        assert!(!craft_plugin_review::color_panel!(ui, &offer, &mut values, |_, _, _| panic!("incomplete draft")));
+    });
+    assert_eq!(values, expected[..expected.len() - 1]);
+}
