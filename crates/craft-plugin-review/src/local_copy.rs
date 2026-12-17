@@ -286,11 +286,15 @@ mod tests {
         let file = parent.join("strokes");
         let chosen = Destination::capture(&file).unwrap();
         let staged = chosen.stage(b"strokes", || Ok(())).unwrap();
+        let temporary = staged.temporary().to_owned();
         fs::rename(&parent, &moved).unwrap();
         fs::create_dir(&parent).unwrap();
         assert!(chosen.stage(b"changed", || Ok(())).is_err());
+        fs::write(&temporary, b"unrelated").unwrap();
         assert!(staged.publish().is_err());
-        assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(&moved).unwrap().count(), 0);
+        assert_eq!(fs::read(&temporary).unwrap(), b"unrelated");
+        assert!(!file.exists());
         Destination::capture(&file).unwrap().stage(b"confirmed", || Ok(())).unwrap().publish().unwrap();
         assert_eq!(fs::read(file).unwrap(), b"confirmed");
     }

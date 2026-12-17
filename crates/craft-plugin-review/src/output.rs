@@ -1,6 +1,6 @@
 //! Private, verified staging in a trusted local directory selected by the host.
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
@@ -17,7 +17,7 @@ pub struct Destination {
     original: fs::Metadata,
     // Pin the original directory against inode reuse while the decision is pending.
     #[cfg(unix)]
-    _directory: std::sync::Arc<File>,
+    directory: std::sync::Arc<File>,
 }
 
 const MOVED: &str = "The output folder changed or is unavailable. Choose the destination again.";
@@ -40,7 +40,7 @@ impl Destination {
             canonical_parent,
             original,
             #[cfg(unix)]
-            _directory: std::sync::Arc::new(directory),
+            directory: std::sync::Arc::new(directory),
         };
         chosen.check()?;
         Ok(chosen)
@@ -82,7 +82,7 @@ impl StagedFile {
     }
 
     fn write(destination: Destination, bytes: &[u8], mut check: impl FnMut() -> Result<(), String>) -> Result<Self, String> {
-        let mut stage = Stage::create(destination.path()).map_err(|e| e.to_string())?;
+        let mut stage = Stage::create(&destination).map_err(|e| e.to_string())?;
         let file = &mut stage.file;
         for chunk in bytes.chunks(CHUNK) {
             check()?;
@@ -113,7 +113,7 @@ impl StagedFile {
             return Err(CHANGED.into());
         }
         self.destination.check()?;
-        fs::hard_link(&self.stage.path, self.destination.path()).map_err(|e| format!("Cannot publish a new file. {e}"))
+        self.stage.link(self.destination.path()).map_err(|e| format!("Cannot publish a new file. {e}"))
     }
     #[cfg(test)]
     pub(crate) fn temporary(&self) -> &Path {
@@ -125,6 +125,8 @@ const CHANGED: &str = "The staged file changed. Preview again.";
 
 struct Stage {
     path: PathBuf,
+    #[cfg(unix)]
+    directory: std::sync::Arc<File>,
     file: File,
 }
 
@@ -151,37 +153,79 @@ pub(crate) fn unchanged(a: &fs::Metadata, b: &fs::Metadata) -> bool {
 }
 
 impl Stage {
+    // Retain the chosen directory through Drop. The original name may
+    // disappear or name an unrelated folder while a worker is running.
+    #[cfg(unix)]
+    fn current(&self) -> Option<fs::Metadata> {
+        use rustix::fs::{AtFlags, fstat, statat};
+        let entry = statat(&*self.directory, self.path.file_name()?, AtFlags::SYMLINK_NOFOLLOW).ok()?;
+        let file = fstat(&self.file).ok()?;
+        if (file.st_dev, file.st_ino) != (entry.st_dev, entry.st_ino) {
+            return None;
+        }
+        self.file.metadata().ok()
+    }
+
+    #[cfg(not(unix))]
     fn current(&self) -> Option<fs::Metadata> {
         let entry = fs::symlink_metadata(&self.path).ok()?;
         (entry.is_file() && same_file(&self.file.metadata().ok()?, &entry)).then_some(entry)
     }
 
-    fn create(target: &Path) -> io::Result<Self> {
+    fn create(destination: &Destination) -> io::Result<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let mut options = OpenOptions::new();
-        options.read(true).write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
         for _ in 0..32 {
             let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path = target.with_file_name(format!(".craft-output-{}-{id}.tmp", std::process::id()));
-            match options.open(&path) {
-                Ok(file) => return Ok(Self { path, file }),
+            let name = format!(".craft-output-{}-{id}.tmp", std::process::id());
+            let path = destination.path().with_file_name(&name);
+            #[cfg(unix)]
+            let result: io::Result<File> = {
+                use rustix::fs::{Mode, OFlags, openat};
+                let flags = OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+                openat(&*destination.directory, name.as_str(), flags, Mode::RUSR | Mode::WUSR).map(File::from).map_err(io::Error::from)
+            };
+            #[cfg(not(unix))]
+            let result = fs::OpenOptions::new().read(true).write(true).create_new(true).open(&path);
+            match result {
+                Ok(file) => {
+                    return Ok(Self {
+                        path,
+                        file,
+                        #[cfg(unix)]
+                        directory: destination.directory.clone(),
+                    });
+                }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e),
             }
         }
         Err(io::ErrorKind::AlreadyExists.into())
     }
+
+    #[cfg(unix)]
+    fn link(&self, target: &Path) -> io::Result<()> {
+        use rustix::fs::{AtFlags, linkat};
+        let source = self.path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+        let name = target.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+        linkat(&*self.directory, source, &*self.directory, name, AtFlags::empty()).map_err(io::Error::from)
+    }
+
+    #[cfg(not(unix))]
+    fn link(&self, target: &Path) -> io::Result<()> {
+        fs::hard_link(&self.path, target)
+    }
 }
 
 impl Drop for Stage {
     fn drop(&mut self) {
-        if self.current().is_some() {
-            let _ = fs::remove_file(&self.path);
+        if self.current().is_none() {
+            return;
         }
+        #[cfg(unix)]
+        if let Some(name) = self.path.file_name() {
+            let _ = rustix::fs::unlinkat(&*self.directory, name, rustix::fs::AtFlags::empty());
+        }
+        #[cfg(not(unix))]
+        let _ = fs::remove_file(&self.path);
     }
 }

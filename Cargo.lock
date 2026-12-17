@@ -217,6 +217,7 @@ dependencies = [
  "craft-brush-pack",
  "craft-ext-core",
  "craft-field",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
