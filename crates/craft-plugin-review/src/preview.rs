@@ -41,6 +41,14 @@ pub struct PreviewTask<T> {
 
 impl<T> Drop for PreviewTask<T> {
     fn drop(&mut self) {
+        self.interrupt();
+    }
+}
+
+impl<T> PreviewTask<T> {
+    /// Signal a superseded interruptible job while retaining the receiver for its final wake.
+    /// The caller must still discard any previously queued result.
+    pub fn interrupt(&self) {
         if let Some(signal) = &self.interrupt {
             signal.store(true, Ordering::Release);
         }
@@ -213,6 +221,31 @@ mod tests {
         let task = PreviewTask::start_timed(&JOBS, |_| Ok(42), move || wake.send(()).unwrap(), move || budget.next().unwrap_or_default()).unwrap();
         awake.recv().unwrap();
         assert!(task.poll().unwrap().unwrap_err().contains("timed out"));
+    }
+
+    #[test]
+    fn interrupt_keeps_the_completion_signal_for_coalescing() {
+        static JOBS: AtomicUsize = AtomicUsize::new(0);
+        let (entered, running) = sync_channel(1);
+        let (release, blocked) = sync_channel(1);
+        let (wake, awake) = sync_channel(1);
+        let task = PreviewTask::start_timed(
+            &JOBS,
+            move |stop| {
+                entered.send(()).unwrap();
+                blocked.recv().unwrap();
+                Ok(stop.load(Ordering::Acquire))
+            },
+            move || wake.send(()).unwrap(),
+            || OPEN,
+        )
+        .unwrap();
+        running.recv().unwrap();
+        task.interrupt();
+        assert!(task.poll().is_none());
+        release.send(()).unwrap();
+        awake.recv().unwrap();
+        assert!(task.poll().unwrap().unwrap());
     }
 
     #[test]
