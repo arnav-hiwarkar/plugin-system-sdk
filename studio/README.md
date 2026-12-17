@@ -6,6 +6,16 @@ editor adapters.
 
 Open **Templates… → Browse and preview… → Showcase** to explore [ten examples per editor](../docs/showcase.md). Remove the Showcase filter to see every compatible template.
 
+## Design a title card
+
+Choose **Card designer…** in the toolbar. Start with **New Guest Card** or **Open card JSON…** to edit [Guest Card](../examples/cards/GuestCard.json) or [League Score](../examples/cards/LeagueScore.json). Your recipe stays open behind the designer.
+
+Give a new card its own package ID. For a revision, increase the version and keep both control IDs stable when renaming labels. Try text and badge visibility on the right. **Reset to defaults** follows the saved fields again. Trial values stay out of the package.
+
+Choose **Save JSON and .craftplugin…** and pick a fresh folder. Studio checks both files and refuses to replace different content. If interrupted, retry the same card in that folder. Reopen the JSON to edit it.
+
+EffectCraft, FilmCraft and PhotoCraft require a build with card support and two compatible editable properties on an existing target. Map the headline and badge in the editor, review the scope and check the native layout before applying. Studio grants no access.
+
 ## Save a sample without opening a window
 
 Run `craft-plugin-studio --sample recipe.json new-folder` using a new output directory. The command uses only Studio’s generated inputs and defaults. It writes `sample.json` last, with the package SHA-256, controls and result. Picture results include before and after PNGs. Formation gets a scene PNG. Pulse reports per-frame curves and shot boundaries. Dialogue reports levels, camera decisions and optional Volume keys. A failed save may leave a partial directory. Choose a fresh name to retry.

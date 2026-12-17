@@ -48,6 +48,7 @@ fn run() -> Result<()> {
     match args.as_slice() {
         ["--help" | "-h"] => {
             line(USAGE)?;
+            line(craft_ext::card::USAGE)?;
             line("Append --for <editor> [--revision] to live, mesh, portable or spatial to verify and save both editable source and the Off package.")
         }
         ["audit", args @ ..] => audit::run(args),
@@ -65,6 +66,7 @@ fn run() -> Result<()> {
             let draft = model.draft(id, operation(op)?)?;
             write_recipe(id, &draft.source()?)
         }
+        ["card", args @ ..] => line(&craft_ext::card::command(args)?),
         ["guide"] => line(include_str!("../../../docs/plugin-author-path.md")),
         ["profile", path, width, height, "--allow-synthetic"] => {
             let data = bounded(Path::new(path), MAX_PACKAGE_BYTES)?;

@@ -1,4 +1,5 @@
 pub mod bake;
+pub mod card;
 pub mod pair;
 pub mod profile;
 

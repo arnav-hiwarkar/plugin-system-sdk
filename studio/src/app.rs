@@ -1,3 +1,4 @@
+mod cards;
 mod live;
 mod workspace;
 use crate::{
@@ -38,6 +39,7 @@ pub struct Studio {
     preview: Preview,
     learner: Option<crate::learning::Learner>,
     baker: Option<crate::bake::Dialog>,
+    cards: Option<cards::Designer>,
     gallery: Option<crate::gallery::Gallery>,
     view: View,
     media: crate::media::SampleMedia,
@@ -92,6 +94,7 @@ impl Studio {
             closing: false,
             notice: None,
             preview: Preview::new(),
+            cards: None,
             gallery: None,
             learner: None,
             baker: None,
@@ -107,6 +110,7 @@ impl Studio {
 
     fn should_confirm_discard(&self) -> bool {
         !self.saved()
+            || self.cards.as_ref().is_some_and(cards::Designer::dirty)
             || self.last_formula.as_ref().is_some_and(|e| e.formula_dirty)
             || self.editor.is_some()
             || self.blocks.is_some()
@@ -334,6 +338,10 @@ impl Studio {
             if let Some(panel) = &self.presentation {
                 let changes = panel.changed_styles();
                 ui.label(format!("{} controls · {changes} styles changed", panel.controls.len()));
+                return;
+            }
+            if ui.button("Card designer…").clicked() {
+                self.cards = Some(cards::Designer::guest());
                 return;
             }
             if let Ok(artifact) = &self.artifact
@@ -1007,6 +1015,13 @@ impl eframe::App for Studio {
                 }
                 return;
             }
+            if let Some(cards) = &mut self.cards {
+                if egui::ScrollArea::vertical().id_salt("cards").show(ui, |ui| cards.show(ui)).inner {
+                    self.cards = None;
+                    ui.ctx().request_repaint();
+                }
+                return;
+            }
             if let Some(dialog) = &mut self.baker {
                 use crate::bake::Action;
                 match egui::ScrollArea::vertical().id_salt("bake").show(ui, |ui| dialog.show(ui)).inner {
@@ -1055,7 +1070,7 @@ impl eframe::App for Studio {
                 ui.set_min_width(ui.available_width());
                 self.toolbar(ui);
             });
-            if self.pending.is_some() || self.gallery.is_some() {
+            if self.pending.is_some() || self.gallery.is_some() || self.cards.is_some() {
                 ui.ctx().request_repaint();
                 return;
             }
