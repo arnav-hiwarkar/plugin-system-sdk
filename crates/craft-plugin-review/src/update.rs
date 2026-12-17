@@ -215,6 +215,28 @@ mod tests {
     const AUDIO: &[u8] = include_bytes!("../../../examples/tools/VoiceLift.craftplugin");
 
     #[test]
+    fn worked_updates_keep_the_instance_schema_and_host_requirements() {
+        macro_rules! check_pair {
+            ($name:literal) => {{
+                let old = include_bytes!(concat!("../../../examples/tools/", $name, ".craftplugin"));
+                let source = include_bytes!(concat!("../../../examples/updates/", $name, ".json"));
+                let new = include_bytes!(concat!("../../../examples/updates/", $name, ".craftplugin"));
+                assert_eq!(Tool::read(source).unwrap().pack().unwrap().as_slice(), new.as_slice());
+                let report = compare(old, new).unwrap();
+                assert!(!report.identity_changed);
+                assert!(report.candidate.version > report.prior.version);
+                let item = &report.entries[0];
+                assert_eq!(item.change, Change::Changed);
+                assert!(item.new_required.is_empty() && item.regressions.is_empty());
+                assert!(!item.permission_changed && !item.saved_schema_changed);
+            }};
+        }
+        check_pair!("SilkHelix");
+        check_pair!("WindowSweep");
+        check_pair!("MintIslands");
+    }
+
+    #[test]
     fn same_id_and_version_can_change_access_and_saved_editor() {
         let mut tool = Tool::read(include_bytes!("../../../examples/tools/MintIslands.json")).unwrap();
         tool.id = "studio.example.voice-lift".into();

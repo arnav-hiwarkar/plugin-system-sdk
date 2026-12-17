@@ -1,0 +1,17 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.window-sweep",
+  "version": [
+    1,
+    1,
+    0
+  ],
+  "title": "Window Sweep",
+  "command": {
+    "Wipe": {
+      "softness": 0.32,
+      "slant": -0.25,
+      "reverse": true
+    }
+  }
+}

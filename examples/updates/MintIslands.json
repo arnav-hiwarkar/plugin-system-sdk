@@ -1,0 +1,35 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.mint-islands",
+  "version": [
+    1,
+    1,
+    0
+  ],
+  "title": "Mint Islands",
+  "command": {
+    "Pattern": {
+      "seed": 7319,
+      "cells": [
+        5,
+        4
+      ],
+      "detail": 0.72,
+      "threshold": 0.58,
+      "feather": 0.09,
+      "relief": 0.075,
+      "low_linear_srgba": [
+        0.012,
+        0.058,
+        0.092,
+        0.0
+      ],
+      "high_linear_srgba": [
+        0.86,
+        0.6,
+        0.24,
+        1.0
+      ]
+    }
+  }
+}
