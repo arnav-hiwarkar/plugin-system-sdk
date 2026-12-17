@@ -307,6 +307,7 @@ impl Selection {
         self.render_optics_using(stack, paint, space, None, cancelled)
     }
 
+    /// An accelerated draft must be verified against a CPU pass before adoption.
     pub fn render_optics_using(
         &self,
         stack: &craft_field::optics::Stack,
@@ -330,7 +331,7 @@ impl Selection {
             let v = i as f32 / 255.0;
             if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
         });
-        let (frame, accelerated) = stack.render_indexed_using(
+        let (frame, accelerated) = stack.draft_indexed_using(
             [width, self.pixels.len() / width],
             1.0,
             space,

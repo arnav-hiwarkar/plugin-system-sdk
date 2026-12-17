@@ -86,24 +86,30 @@ fn intensity(x:u32,y:u32)->f32{
     return luminance(pixel.rgb);
 }
 
+// Match the signed CPU luma before clipping the emitted RGB. A reassociated
+// sum at the inclusive threshold can turn a single source on or off.
 fn light(p:vec4f)->vec3f{
-    let level=luminance(p.rgb);
-    let delta=level-cfg.args.x*p.a;
-    let knee=cfg.args.y*p.a;
+    if p.a==0.0 {return vec3f(0.0);}
+    let terms=rounded3(p.rgb*cfg.luma.rgb);
+    let level=rounded(rounded(terms.r+terms.g)+terms.b);
+    let delta=rounded(level-rounded(cfg.args.x*p.a));
+    let knee=rounded(cfg.args.y*p.a);
     if cfg.dims.z==6u {
         var gate=step(0.0,delta);
-        if knee>0.0 {
-            let t=saturate(0.5+0.5*delta/knee);
-            gate=t*t*(3.0-2.0*t);
+        if knee>0.0 && abs(delta)<knee {
+            let ratio=positive_ratio(rounded(0.5*abs(delta)),knee);
+            let t=rounded(0.5+select(ratio,-ratio,delta<0.0));
+            gate=rounded(rounded(t*t)*rounded(3.0-2.0*t));
         }
-        return max(p.rgb,vec3f(0.0))*gate;
-    }
-    var excess=max(delta,0.0);
-    if knee>0.0 && abs(delta)<knee{
-        excess=(delta+knee)*(delta+knee)/(4.0*knee);
+        return rounded3(max(p.rgb,vec3f(0.0))*gate);
     }
     if level<=0.0{return vec3f(0.0);}
-    return max(p.rgb,vec3f(0.0))*min(1.0,excess/level);
+    var excess=max(delta,0.0);
+    if knee>0.0 && abs(delta)<knee{
+        let t=rounded(delta+knee);
+        excess=positive_ratio(rounded(t*t),rounded(4.0*knee));
+    }
+    return rounded3(max(p.rgb,vec3f(0.0))*unit_ratio(excess,level));
 }
 
 fn curve(t:f32,offset:u32)->f32{
@@ -368,10 +374,10 @@ fn shade(@builtin(global_invocation_id) id:vec3u){
         var norm=0.0;
         for(var j=lo;j<hi;j++){
             let weight=select(1.0,f32(radius+1u-(max(x,j)-min(x,j))),op==6u);
-            sum+=weight*light(src[y*w+j]);
+            sum=rounded3(sum+rounded3(weight*light(src[y*w+j])));
             norm+=weight;
         }
-        dst[i]=vec4f(sum/norm,0.0);
+        dst[i]=vec4f(divide_rgb(sum,norm),0.0);
         return;
     }else if op==1u || op==7u{
         let base=dst[i];
@@ -381,10 +387,12 @@ fn shade(@builtin(global_invocation_id) id:vec3u){
         var norm=0.0;
         for(var j=lo;j<hi;j++){
             let weight=select(1.0,f32(radius+1u-(max(y,j)-min(y,j))),op==7u);
-            sum+=weight*src[j*w+x].rgb;
+            sum=rounded3(sum+rounded3(weight*src[j*w+x].rgb));
             norm+=weight;
         }
-        finish_pixel(x,y,vec4f(base.rgb+sum*(base.a/norm)*cfg.tint.rgb,base.a));
+        let gain=positive_ratio(base.a,norm);
+        let extra=rounded3(rounded3(sum*gain)*cfg.tint.rgb);
+        finish_pixel(x,y,vec4f(rounded3(base.rgb+extra),base.a));
         return;
     }
     let p=src[i];

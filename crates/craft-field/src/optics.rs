@@ -4,8 +4,8 @@ mod aperture;
 mod diffusion;
 mod glass;
 mod resident;
-pub use resident::{BLOOM_WGSL, BloomPass};
 pub use diffusion::{diffusion_decay, diffusion_response};
+pub use resident::{BLOOM_WGSL, BloomPass};
 
 type Pixel = [f32; 4];
 type Native = fn(&[Pass], [f32; 3], usize, &[Pixel], &dyn Fn() -> bool) -> Option<Vec<Pixel>>;
@@ -15,6 +15,12 @@ type Scaled = fn(&[Pass], [f32; 3], usize, f32, &[Pixel], &dyn Fn() -> bool) -> 
 enum Dispatch {
     Native(Native),
     Scaled(Scaled),
+}
+
+enum Verification<'a> {
+    Draft,
+    Direct,
+    Compare(&'a Comparison),
 }
 
 /// One private video preview. A trusted adapter dispatches the admitted passes on its
@@ -625,12 +631,19 @@ impl Stack {
     }
 
     fn blend(&self, p: &mut Pixel, orig: Pixel) {
+        // Preparation discarded hidden color. The immutable reader (or cached
+        // original) can still contain it when mixing below full strength.
+        if p[3] == 0.0 {
+            *p = [0.0; 4];
+            return;
+        }
         for c in 0..3 {
             p[c] = if self.strength == 0.0 { orig[c] } else { orig[c] + self.strength * (p[c] - orig[c]) };
         }
     }
 
     /// Indexed input for a host that supplies its own proposal callback.
+    /// Uses the same verification and return flag as [Self::render_using].
     pub fn render_indexed_using(
         &self,
         size: [usize; 2],
@@ -641,7 +654,22 @@ impl Stack {
         backend: impl FnOnce(&[Pass], [f32; 3], &[Pixel]) -> Option<Vec<Pixel>>,
     ) -> Result<(Vec<Pixel>, bool), &'static str> {
         let plane = self.indexed_plane(size, scale, primaries, &read, &stop)?;
-        self.render_inner(size, scale, primaries, (read, plane), stop, backend, None)
+        self.render_inner(size, scale, primaries, (read, plane), stop, backend, Verification::Direct)
+    }
+
+    /// Interactive proposals only. Recompute on CPU before adopting or exporting any result.
+    /// The boolean reports backend acceptance after structural checks, without an RGB comparison.
+    pub fn draft_indexed_using(
+        &self,
+        size: [usize; 2],
+        scale: f32,
+        primaries: Primaries,
+        read: impl Fn(usize) -> Pixel + Sync,
+        stop: impl Fn() -> bool,
+        backend: impl FnOnce(&[Pass], [f32; 3], &[Pixel]) -> Option<Vec<Pixel>>,
+    ) -> Result<(Vec<Pixel>, bool), &'static str> {
+        let plane = self.indexed_plane(size, scale, primaries, &read, &stop)?;
+        self.render_inner(size, scale, primaries, (read, plane), stop, backend, Verification::Draft)
     }
 
     fn indexed_plane(
@@ -713,13 +741,15 @@ impl Stack {
                 Dispatch::Native(run) => run(passes, k, size[0], plane, &stop),
                 Dispatch::Scaled(run) => run(passes, k, size[0], scale, plane, &stop),
             },
-            comparison,
+            comparison.map_or(Verification::Direct, Verification::Compare),
         )
         .map(|v| v.0)
     }
 
     /// Hand the admitted, decoded input to a trusted backend. The fallback
-    /// keeps the original private plane until a complete result has passed the alpha checks.
+    /// keeps the original private plane until a complete result passes the alpha and
+    /// finiteness checks. For glow stacks also require every channel to match the CPU
+    /// bits before Strength. The flag indicates an accepted proposal, not a speedup.
     pub fn render_using(
         &self,
         width: usize,
@@ -730,7 +760,7 @@ impl Stack {
         stop: impl Fn() -> bool,
         backend: impl FnOnce(&[Pass], [f32; 3], &[Pixel]) -> Option<Vec<Pixel>>,
     ) -> Result<(Vec<Pixel>, bool), &'static str> {
-        self.render_inner([width, height], scale, primaries, (read, None), stop, backend, None)
+        self.render_inner([width, height], scale, primaries, (read, None), stop, backend, Verification::Direct)
     }
 
     fn render_inner(
@@ -741,8 +771,12 @@ impl Stack {
         (read, decoded): (impl Fn(usize) -> Pixel, Option<Plane>),
         stop: impl Fn() -> bool,
         backend: impl FnOnce(&[Pass], [f32; 3], &[Pixel]) -> Option<Vec<Pixel>>,
-        comparison: Option<&Comparison>,
+        policy: Verification<'_>,
     ) -> Result<(Vec<Pixel>, bool), &'static str> {
+        let comparison = match policy {
+            Verification::Compare(c) => Some(c),
+            _ => None,
+        };
         self.validate()?;
         Self::admit(width, height)?;
         if !scale.is_finite() || scale <= 0.0 {
@@ -828,12 +862,16 @@ impl Stack {
             let mut valid = true;
             for (values, original) in result.chunks(width).zip(pixels.chunks(width)) {
                 check(&stop)?;
-                if values.iter().zip(original).any(|(a, b)| a[3] != b[3] || !a.iter().all(|v| v.is_finite())) {
+                if values
+                    .iter()
+                    .zip(original)
+                    .any(|(a, b)| a[3].to_bits() != b[3].to_bits() || (a[3] == 0.0 && a[..3] != [0.0; 3]) || !a.iter().all(|v| v.is_finite()))
+                {
                     valid = false;
                     break;
                 }
             }
-            if valid && comparison.is_some() {
+            if valid && (comparison.is_some() || (matches!(policy, Verification::Direct) && passes.iter().any(|pass| pass.glow().is_some()))) {
                 candidate = Some(result);
             } else if valid {
                 pixels = result;
@@ -903,10 +941,23 @@ impl Stack {
                 }
             }
         }
-        if let Some(c) = comparison
-            && c.compare(candidate.as_deref(), &pixels, &stop)?
-            && let Some(verified) = candidate
-        {
+        // A later pass can amplify a small highlight difference. Compare the complete chain.
+        let matched = if let Some(c) = comparison {
+            c.compare(candidate.as_deref(), &pixels, &stop)?
+        } else if let Some(image) = &candidate {
+            let mut equal = true;
+            for (row, reference) in image.chunks(width).zip(pixels.chunks(width)) {
+                check(&stop)?;
+                if row.iter().zip(reference).any(|(a, b)| a.map(f32::to_bits) != b.map(f32::to_bits)) {
+                    equal = false;
+                    break;
+                }
+            }
+            equal
+        } else {
+            false
+        };
+        if matched && let Some(verified) = candidate {
             pixels = verified;
             accelerated = true;
         }
@@ -1401,6 +1452,57 @@ fn crt(
 #[cfg(test)]
 mod plane_tests {
     use super::*;
+    #[test]
+    fn glow_proposals_require_the_whole_plane_before_strength() {
+        let tint = [1., 0.75, 0.25];
+        let read = |i: usize| match i {
+            0 => [12., 4., -0.25, 0.5],
+            1 => [32., 0., -1., 0.],
+            _ => [0.0625, 0.125, -0.125, 1.],
+        };
+        for pass in [
+            Pass::Bloom { radius: 3, threshold: 0.5, knee: 0.2, gain: 2., tint },
+            Pass::SoftGlow { radius: 3, threshold: 0.5, knee: 0.2, gain: 2., tint },
+            Pass::Diffusion { radius: 3, threshold: 0.5, knee: 0.2, gain: 2., tint, perceptual: true },
+        ] {
+            let plan = Optics { version: 4, passes: vec![pass] };
+            let full = plan.bind(None, 1., 1., 1.).unwrap();
+            let cpu = |stack: &Stack| stack.render(41, 25, 0.75, Primaries::Rec2020, read, || false).unwrap();
+            let reference = cpu(&full);
+            let (draft, used) =
+                full.draft_indexed_using([41, 25], 0.75, Primaries::Rec2020, read, || false, |_, _, input| Some(input.to_vec())).unwrap();
+            assert!(used);
+            assert_ne!(draft, reference);
+            assert!(reference[0][0] > 12.);
+            assert!(reference[2][0] > read(2)[0]);
+            for strength in [0., 0.375, 1.] {
+                let stack = full.clone().with_strength(strength).unwrap();
+                let expected = cpu(&stack);
+                assert_eq!(expected[1], [0.; 4]);
+                let mut cached: Vec<_> = (0..reference.len()).map(read).collect();
+                stack.mix_rendered(&mut cached, &reference, || false).unwrap();
+                assert_eq!(cached, expected);
+                for fault in 0..7 {
+                    let mut proposal = reference.clone();
+                    match fault {
+                        0 => (),
+                        1 => proposal[1024][0] = f32::from_bits(proposal[1024][0].to_bits() + 1),
+                        2 => proposal[1][1] = 1.,
+                        3 => proposal[0][3] = 1.,
+                        4 => proposal[0][0] = f32::NAN,
+                        5 => proposal.truncate(1024),
+                        _ => proposal.push([0.; 4]),
+                    }
+                    let (actual, accepted) =
+                        stack.render_indexed_using([41, 25], 0.75, Primaries::Rec2020, read, || false, |_, _, _| Some(proposal)).unwrap();
+                    assert_eq!(accepted, fault == 0);
+                    assert_eq!(actual.len(), expected.len());
+                    assert!(actual.iter().zip(&expected).all(|(a, b)| a.map(f32::to_bits) == b.map(f32::to_bits)));
+                }
+            }
+        }
+    }
+
     #[test]
     fn screen_patterns_keep_pass_order_and_refuse_nonlocal_sampling() {
         let mut plan = Optics {
