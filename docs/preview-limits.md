@@ -1,9 +1,11 @@
 # Background preview limits
 
-Native `PreviewTask::start_interruptible` jobs have a 30-second budget measured with
-`Instant` from the start call, including thread startup. This default applies to
-every caller, including library scans. Plain `PreviewTask::start` has no deadline.
-On wasm32 both methods still run inline and can block the caller.
+All native `PreviewTask` launches share a 30-second budget per job, including
+thread startup. Use `start_reviewed` for a package and `start_interruptible`
+for other work such as library scans. Plain `start` uses the same deadline
+and discards interrupted results, but the closure cannot observe the stop
+flag and may hold a slot until it returns. On wasm32 all three methods run
+inline and can block the caller.
 
 The supervisor waits for the remaining budget and checks the clock again after
 receiving the worker's reply. At or beyond the deadline it sets the stop flag and
@@ -20,7 +22,7 @@ expensive operations and between bounded chunks, pass it through to decoders,
 and return promptly when set. Keep work private until adoption. Discarding a
 reply cannot undo side effects.
 
-Both methods share two slots per SDK instance. An interruptible job uses one
+All three methods share two slots per SDK instance. Each native job uses one
 supervisor and at most one worker per slot. The supervisor stops waiting on
 completion, with no timer left sleeping until the deadline. The worker retains
 its share of the slot until work returns or unwinds, even after timeout or dialog
@@ -48,7 +50,7 @@ Library scans, ordinary native playback, publication and other work with no revi
 
 ## Superseding an interactive draft
 
-Use `interrupt()` on an interruptible task to retire a request while retaining
+Use `interrupt()` on a task to retire a request while retaining
 its final wake. Even a success already waiting in the channel is discarded
 when polled after interruption. `is_interrupted()` distinguishes an explicit
 stop from an ordinary render failure or timeout. Drop the retired task on its

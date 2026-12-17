@@ -37,7 +37,7 @@ impl Drop for PreviewSlot {
 #[derive(Debug)]
 pub struct PreviewTask<T> {
     result: Receiver<Result<T, String>>,
-    interrupt: Option<Arc<Interrupt>>,
+    interrupt: Arc<Interrupt>,
 }
 
 // A linked grant can set the decoder flag as it unwinds. Only the task owner
@@ -55,30 +55,31 @@ impl<T> Drop for PreviewTask<T> {
 }
 
 impl<T> PreviewTask<T> {
-    /// Signal a superseded interruptible job while retaining the receiver for its final wake.
+    /// Signal a superseded job while retaining the receiver for its final wake.
     /// A later poll will discard a queued success as well as any late success.
     pub fn interrupt(&self) {
-        if let Some(signal) = &self.interrupt {
-            signal.abandoned.store(true, Ordering::Release);
-            signal.stop.store(true, Ordering::Release);
-        }
+        self.interrupt.abandoned.store(true, Ordering::Release);
+        self.interrupt.stop.store(true, Ordering::Release);
     }
 
     /// True only for an explicit interruption by the owner. A timeout, worker
     /// refusal or dropped grant is still a result that the UI should explain.
     pub fn is_interrupted(&self) -> bool {
-        self.interrupt.as_ref().is_some_and(|signal| signal.abandoned.load(Ordering::Acquire))
+        self.interrupt.abandoned.load(Ordering::Acquire)
     }
 }
 
 impl<T: Send + 'static> PreviewTask<T> {
-    /// Web hosts without threads perform the same work inline.
+    /// Compatibility entry point for jobs without a stop flag. The native
+    /// deadline and result retirement still apply. Prefer start_interruptible
+    /// for expensive work so it can release the slot early.
     pub fn start(work: impl FnOnce() -> Result<T, String> + Send + 'static, wake: impl FnOnce() + Send + 'static) -> Result<Self, String> {
-        Self::launch(PreviewSlot::acquire(&ACTIVE)?, |_| work(), wake)
+        Self::start_interruptible(move |_| work(), wake)
     }
 
     fn launch(
         slot: PreviewSlot,
+        interrupt: Arc<Interrupt>,
         work: impl FnOnce(&Arc<PreviewSlot>) -> Result<T, String> + Send + 'static,
         wake: impl FnOnce() + Send + 'static,
     ) -> Result<Self, String> {
@@ -95,7 +96,7 @@ impl<T: Send + 'static> PreviewTask<T> {
         std::thread::Builder::new().name("craft-preview".into()).spawn(run).map_err(|e| format!("Cannot start a preview. {e}"))?;
         #[cfg(target_arch = "wasm32")]
         run();
-        Ok(Self { result: rx, interrupt: None })
+        Ok(Self { result: rx, interrupt })
     }
 
     /// Bridge native decoders that take a stop flag. Dropping the task signals interruption
@@ -132,8 +133,10 @@ impl<T: Send + 'static> PreviewTask<T> {
         {
             let signal = Arc::new(Interrupt::default());
             let worker = signal.stop.clone();
-            let mut task = Self::start(
-                move || {
+            Self::launch(
+                PreviewSlot::acquire(&ACTIVE)?,
+                signal,
+                move |_| {
                     let mut ticket = ticket;
                     if let Some(t) = &mut ticket {
                         t.outcome = Outcome::Failed;
@@ -145,9 +148,7 @@ impl<T: Send + 'static> PreviewTask<T> {
                     result
                 },
                 wake,
-            )?;
-            task.interrupt = Some(signal);
-            Ok(task)
+            )
         }
     }
 
@@ -161,9 +162,7 @@ impl<T: Send + 'static> PreviewTask<T> {
     ) -> Result<Self, String> {
         let signal = Arc::new(Interrupt::default());
         let worker = signal.clone();
-        let mut task = Self::launch(PreviewSlot::acquire(active)?, move |slot| supervise(slot, worker, work, remaining, ticket), wake)?;
-        task.interrupt = Some(signal);
-        Ok(task)
+        Self::launch(PreviewSlot::acquire(active)?, signal, move |slot| supervise(slot, worker, work, remaining, ticket), wake)
     }
 
     /// Take the result once, without blocking the UI. Remove the task on either terminal outcome.
@@ -306,6 +305,16 @@ mod tests {
         assert!(task.poll().is_none());
         release.send(()).unwrap();
         awake.recv().unwrap();
+        assert!(task.is_interrupted());
+        assert_eq!(task.poll(), Some(Err("Preview cancelled.".into())));
+    }
+
+    #[test]
+    fn plain_start_also_retires_completed_results_on_close() {
+        let (wake, awake) = sync_channel(1);
+        let task = PreviewTask::start(|| Ok(42), move || wake.send(()).unwrap()).unwrap();
+        awake.recv().unwrap();
+        task.interrupt();
         assert!(task.is_interrupted());
         assert_eq!(task.poll(), Some(Err("Preview cancelled.".into())));
     }
