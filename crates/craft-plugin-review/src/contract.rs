@@ -93,6 +93,17 @@ pub enum SurfaceKind {
     Lathe,
 }
 
+impl From<&craft_field::surfaces::Surface> for SurfaceKind {
+    fn from(shape: &craft_field::surfaces::Surface) -> Self {
+        use craft_field::surfaces::Surface;
+        match shape {
+            Surface::WaveSheet { .. } => Self::WaveSheet,
+            Surface::TwistedRibbon { .. } => Self::TwistedRibbon,
+            Surface::Lathe { .. } => Self::Lathe,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Contract {
     required: BTreeMap<&'static str, u16>,
@@ -131,13 +142,12 @@ impl Contract {
         use Command::*;
         match command {
             Surface(shape) => {
-                use craft_field::surfaces::Surface as Shape;
-                let (kind, schema) = match shape {
-                    Shape::WaveSheet { .. } => (SurfaceKind::WaveSheet, 1),
-                    Shape::TwistedRibbon { .. } => (SurfaceKind::TwistedRibbon, 1),
-                    Shape::Lathe { .. } => {
+                let kind = SurfaceKind::from(shape);
+                let schema = match kind {
+                    SurfaceKind::WaveSheet | SurfaceKind::TwistedRibbon => 1,
+                    SurfaceKind::Lathe => {
                         contract.required.insert("scene.lathe", 1);
-                        (SurfaceKind::Lathe, 2)
+                        2
                     }
                 };
                 contract.surface_kind = Some(kind);
