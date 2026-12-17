@@ -13,6 +13,7 @@ struct Lower {
     functions: Functions,
     nodes: Vec<Block>,
     names: BTreeMap<String, u8>,
+    indices: BTreeMap<String, u8>,
     steps: usize,
     layout: BTreeMap<String, crate::ControlStyle>,
 }
@@ -142,8 +143,22 @@ impl Lower {
                 if depth >= 4 {
                     return Err(format!("Line {n}. Nest at most four repeat blocks."));
                 }
-                let count =
-                    count.trim().parse::<usize>().ok().filter(|v| (1..=32).contains(v)).ok_or_else(|| format!("Line {n}. Repeat 1 to 32 times."))?;
+                let mut words = count.split_whitespace();
+                let count = words
+                    .next()
+                    .and_then(|v| v.parse::<u8>().ok())
+                    .filter(|v| (1..=32).contains(v))
+                    .ok_or_else(|| format!("Line {n}. Repeat 1 to 32 times."))?;
+                let index = match (words.next(), words.next(), words.next()) {
+                    (None, None, None) => None,
+                    (Some("as"), Some(name), None) if identifier(name) => {
+                        if self.names.contains_key(name) || self.indices.contains_key(name) {
+                            return Err(format!("Line {n}. Choose a fresh repeat index instead of {name}."));
+                        }
+                        Some(name)
+                    }
+                    _ => return Err(format!("Line {n}. Use repeat 4 or repeat 4 as i.")),
+                };
                 let mut level = 1;
                 let end = lines
                     .iter()
@@ -158,8 +173,14 @@ impl Lower {
                     })
                     .filter(|i| *i > 0)
                     .ok_or_else(|| format!("Line {n}. Add a repeat body and end."))?;
-                for _ in 0..count {
+                for i in 0..count {
+                    if let Some(name) = index {
+                        self.indices.insert(name.to_owned(), i);
+                    }
                     self.run(&lines[..end], depth + 1)?;
+                }
+                if let Some(name) = index {
+                    self.indices.remove(name);
                 }
                 lines = &lines[end + 1..];
                 continue;
@@ -176,6 +197,9 @@ impl Lower {
             let name = name.trim();
             if !identifier(name) {
                 return Err(format!("Line {n}. Use a short variable name beginning with a letter."));
+            }
+            if self.indices.contains_key(name) {
+                return Err(format!("Line {n}. Repeat index {name} is read-only."));
             }
             let value = if let Some(def) = param {
                 if depth > 0 || self.names.contains_key(name) {
@@ -262,6 +286,13 @@ impl Parser<'_, '_> {
             return self.graph.scalar(number(name)?);
         }
         if !self.take('(') {
+            // Materialize only on use, in the same order as literal unrolling.
+            // Function bodies see only their explicit arguments.
+            if !self.graph.functions.in_body()
+                && let Some(&i) = self.graph.indices.get(name)
+            {
+                return self.graph.scalar(f32::from(i));
+            }
             return self.graph.names.get(name).copied().ok_or_else(|| format!("Define {name} first."));
         }
         let op = Op::ALL.iter().copied().find(|o| o.name() == name);
@@ -434,6 +465,66 @@ mod tests {
         }
         assert!(compile("return band(source(), 0, 1)").is_err());
         assert!(compile("a = source()\nrepeat 32\na = band(a, 0, 0.1, 1)\nend\nreturn a").unwrap_err().contains("blocks"));
+    }
+
+    #[test]
+    fn indexed_folds_match_literal_expansion_and_round_trip() {
+        let defs = "fn accumulate(acc, i, j, c) = acc + select(ge(c, (2*i+j)/4), 0.25, 0)\na = 0";
+        let indexed = compile(&format!("{defs}\nrepeat 2 as i\nrepeat 2 as j\na = accumulate(a,i,j,source())\nend\nend\nreturn a")).unwrap();
+        let mut manual = defs.to_owned();
+        for (i, j) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+            manual.push_str(&format!("\na = accumulate(a,{i},{j},source())"));
+        }
+        let expected = compile(&format!("{manual}\nreturn a")).unwrap().recipe().unwrap().pack().unwrap();
+        assert_eq!(indexed.recipe().unwrap().pack().unwrap(), expected);
+        assert_eq!(Draft::read(&indexed.source().unwrap()).unwrap().recipe().unwrap().pack().unwrap(), expected);
+        let reuse = "a = 0\nrepeat 2 as i\nrepeat 2\na = a + i\nend\nend\nrepeat 2 as i\na = a + i\nend\nreturn a/4";
+        assert_eq!(pixel(reuse, [0.; 3]), [0.75; 3]);
+    }
+
+    #[test]
+    fn indexed_scopes_are_closed_and_bounded() {
+        for bad in [
+            "repeat 2 as i\na = i\nend\nreturn i",
+            "repeat 2 as i\ni = 0\nend\nreturn 0",
+            "i = 0\nrepeat 2 as i\na = i\nend\nreturn a",
+            "repeat 2 as i\nrepeat 2 as i\na = i\nend\nend\nreturn a",
+            "fn f() = i\nrepeat 2 as i\na = f()\nend\nreturn a",
+            "repeat 2 as i\na = i\nreturn a",
+            "repeat 2 as i\nend\nreturn 0",
+            "repeat 2 as i\na = i\nend\nend\nreturn a",
+            "return select(1, 0)",
+            "return select(1, source(), reference())",
+        ] {
+            assert!(compile(bad).is_err(), "{bad}");
+        }
+        for spec in ["0 as i", "33 as i", "a as i", "2 as", "2 as 3", "2 as i j", "2 i"] {
+            assert!(compile(&format!("a = 1\nrepeat {spec}\na = 0\nend\nreturn a")).is_err(), "{spec}");
+        }
+        assert!(compile("repeat 32 as i\nrepeat 32 as j\na = 0\nend\nend\nreturn a").unwrap_err().contains("256"));
+        assert!(compile("a = source()\nrepeat 32 as i\na = select(gt(a,i),a,i)\nend\nreturn a").unwrap_err().contains("blocks"));
+    }
+
+    #[test]
+    fn predicates_compare_each_lane_including_ties() {
+        let rgb = [0.25, 0.5, 0.75];
+        for (op, expected) in
+            [("lt", [1., 0., 0.]), ("le", [1., 1., 0.]), ("gt", [0., 0., 1.]), ("ge", [0., 1., 1.]), ("eq", [0., 1., 0.]), ("ne", [1., 0., 1.])]
+        {
+            assert_eq!(pixel(&format!("return {op}(source(),0.5)"), rgb), expected, "{op}");
+        }
+        assert_eq!(pixel("return select(source(), 0.125, 0.75)", rgb), [0.75, 0.125, 0.125]);
+        assert_eq!(pixel("return select(1, source(), 32768)", [f32::EPSILON; 3]), [f32::EPSILON; 3]);
+        assert_eq!(pixel("fn select(v) = v\nfn eq(v) = v\nreturn select(eq(source()))", rgb), rgb);
+    }
+
+    #[test]
+    fn reductions_broadcast_and_compose_with_functions() {
+        let formula = "fn votes(m) = join(all(m), any(m), count_true(m)/4)\nreturn votes(source())";
+        assert_eq!(pixel(formula, [0.25, 0.5, 1.]), [0., 1., 0.5]);
+        assert_eq!(pixel(formula, [0.5; 3]), [1., 1., 0.75]);
+        assert_eq!(pixel(formula, [0.; 3]), [0.; 3]);
+        assert_eq!(pixel("return sum_channels(source())", [0.125, 0.25, 0.5]), [0.875; 3]);
     }
 
     #[test]

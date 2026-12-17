@@ -50,6 +50,30 @@ return warm(source(), mixin)
 
 Declare up to 32 functions with up to eight arguments each. The compiler rejects recursive definitions, duplicate names and unused invalid definitions. The combined limit is 4096 expanded calls or 256 KiB of expanded function bodies, whichever comes first. Expression depth and block limits still apply. The package contains only the resulting operations. Keep the .live file to edit the functions again.
 
+## Accumulate indexed samples and make decisions
+
+This four-level posterizer counts the thresholds reached by each channel. Pass the iteration number to a function just like a control or a color.
+
+```text
+craft.live.1 Grade
+fn level(c, i) = ge(c, (i + 1) / 4)
+c = source()
+hits = 0
+repeat 3 as i
+    hits = hits + level(c, i)
+end
+return select(all(eq(hits, 0)), c, hits / 3)
+```
+
+If all three channels fall below the first threshold, the original color survives. Otherwise each channel becomes one of four levels.
+
+* `repeat N as i` uses a literal count of 1–32. The read-only index runs from 0 through N−1 across all three channels. Choose a fresh variable name. Nested loops can read outer indices. After `end` the index disappears and its name is available again. Other assignments persist just as in `repeat N`. Both forms share the same budgets.
+* `lt(a,b)`, `le(a,b)`, `gt(a,b)`, `ge(a,b)`, `eq(a,b)` and `ne(a,b)` compare corresponding channels using <, ≤, >, ≥, = and ≠. Each result is 0 or 1. Equality is exact. For a tolerance use `le(abs(a-b), tolerance)`.
+* `select(mask, yes, no)` takes the yes channel when the mask channel is at least 0.5. Both arms are evaluated and subject to host input restrictions. Use `mix` for a gradual blend.
+* `all(mask)`, `any(mask)` and `count_true(mask)` use the same threshold and repeat the result across all channels. The count ranges from 0 to 3. `sum_channels(v)` adds the three values directly and repeats their sum.
+
+These helpers follow the same expansion limits and user-definition precedence as the helpers below.
+
 ## Map a range or isolate a shape
 
 These four helpers expand to ordinary blocks. You can call them inside your own functions. They count toward the same call, body, depth and block limits. They take no slots from the 32 user definitions. If a file already defines a function with one of these names, its definition wins.
