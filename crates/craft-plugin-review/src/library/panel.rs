@@ -1,5 +1,14 @@
 //! Folder browser. Only the host can choose a directory or begin a fresh review.
 use super::{Entry, Host, Library, Route};
+use std::{collections::BTreeSet, sync::Arc};
+
+#[derive(Debug)]
+pub(super) struct Listing {
+    query: String,
+    favorites: BTreeSet<String>,
+    only_favorites: bool,
+    indices: Arc<[usize]>,
+}
 
 #[derive(Debug)]
 pub enum Action {
@@ -35,6 +44,26 @@ impl Library {
     /// Retain catalog indices through sorting and filtering, even for duplicate titles.
     pub fn panel_rows(&self) -> Vec<usize> {
         self.report().map_or_else(Vec::new, |report| self.sorted_matches(&report.entries))
+    }
+
+    /// Keep only the last display order. File identity, conflicts, target
+    /// support and preview health are still checked independently.
+    pub fn display_rows(&mut self) -> Arc<[usize]> {
+        if let Some(rows) = &self.rows
+            && rows.query == self.query
+            && rows.only_favorites == self.only_favorites
+            && rows.favorites == self.favorites
+        {
+            return rows.indices.clone();
+        }
+        let indices: Arc<[usize]> = self.panel_rows().into();
+        self.rows = (self.query.len() <= 1024 && self.favorites.len() <= 1024).then(|| Listing {
+            query: self.query.clone(),
+            favorites: self.favorites.clone(),
+            only_favorites: self.only_favorites,
+            indices: indices.clone(),
+        });
+        indices
     }
 
     pub(super) fn sorted_matches(&self, entries: &[Entry]) -> Vec<usize> {
@@ -217,9 +246,13 @@ macro_rules! library_panel {
                 ui.add(egui::Label::new(path.display().to_string()).truncate()).on_hover_text(path.display().to_string());
             }
             if library.busy() {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.spinner();
-                    ui.label("Checking packages…");
+                    ui.label(format!("Checking packages… {} files inspected", library.checked_files()));
+                    if ui.button("Cancel scan").clicked() {
+                        library.cancel_scan();
+                        ui.ctx().request_repaint();
+                    }
                 });
                 return None;
             }
@@ -279,7 +312,13 @@ macro_rules! library_panel {
                 (0, false)
             };
             let width = ui.available_width();
-            ui.add(egui::TextEdit::singleline(&mut library.query).id(search).hint_text("Search name, operation, file or ID").desired_width(width));
+            ui.add(
+                egui::TextEdit::singleline(&mut library.query)
+                    .id(search)
+                    .char_limit(256)
+                    .hint_text("Search name, operation, file or ID")
+                    .desired_width(width),
+            );
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut library.only_favorites, "Favorites only");
                 if ui.small_button("Clear filters").clicked() {
@@ -287,7 +326,8 @@ macro_rules! library_panel {
                     library.query.clear();
                 }
             });
-            let rows = library.panel_rows();
+            let rows = library.display_rows();
+            let report = library.report()?;
             if rows.is_empty() {
                 library.cursor = None;
                 ui.label("No matches. Clear filters to see all packages.");

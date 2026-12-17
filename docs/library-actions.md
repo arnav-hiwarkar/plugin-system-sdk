@@ -21,3 +21,14 @@ changes before opening the entry. Refresh keeps at most one prior descriptor
 during the scan. The report contains no active review or document data.
 **Review · Off** checks the selected file again and begins a new review.
 Refresh alone cannot change a project, reassign an action or approve a build.
+
+## During a scan
+
+The file count includes rejected files. **Cancel scan** discards the entire
+pending result, including rows already inspected. Select **Refresh** to retry.
+Studio also stops an unfinished scan when returning to the draft. Cancellation
+is cooperative between file reads. An individual read can still block a worker.
+
+The panel reuses one sorted list of row indices while the scan, search,
+Favorites and filter are unchanged. It checks current eligibility separately.
+No permissions or package bytes enter that cache.

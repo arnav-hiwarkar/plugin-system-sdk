@@ -109,6 +109,7 @@ impl Browser {
             if self.inspection.take().is_some() {
                 self.focus_back = true;
             } else {
+                self.library.cancel_scan();
                 self.visible = false;
                 self.focus_button = true;
             }

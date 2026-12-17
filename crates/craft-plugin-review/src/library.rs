@@ -6,7 +6,10 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
-    sync::atomic::Ordering,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 pub mod panel;
@@ -292,10 +295,10 @@ pub struct Catalog {
 impl Catalog {
     /// Inspect one user-selected directory. Refuse truncation rather than silently missing a conflict.
     pub fn scan(folder: &Path, stopped: impl Fn() -> bool) -> Result<Self, String> {
-        Self::scan_with(folder, stopped, |_| {})
+        Self::scan_with(folder, stopped, |_| {}, |_| {})
     }
 
-    fn scan_with(folder: &Path, stopped: impl Fn() -> bool, mut collect: impl FnMut(Illustration)) -> Result<Self, String> {
+    fn scan_with(folder: &Path, stopped: impl Fn() -> bool, mut collect: impl FnMut(Illustration), checked: impl Fn(usize)) -> Result<Self, String> {
         if !folder.symlink_metadata().map_err(|e| e.to_string())?.is_dir() {
             return Err("Select a local directory, not a link.".into());
         }
@@ -325,11 +328,13 @@ impl Catalog {
                 conflicts.insert(key);
             }
         };
-        for path in files {
+        for (index, path) in files.into_iter().enumerate() {
             if stopped() {
                 return Err("Scan cancelled.".into());
             }
-            let found = match inspect_file(&path) {
+            let inspected = inspect_file(&path);
+            checked(index + 1);
+            let found = match inspected {
                 Ok(found) => found,
                 Err(reason) => {
                     catalog.rejected.push((path, reason));
@@ -392,9 +397,9 @@ struct Scan {
 }
 
 impl Scan {
-    fn read(folder: &Path, stopped: impl Fn() -> bool) -> Result<Self, String> {
+    fn read(folder: &Path, stopped: impl Fn() -> bool, checked: &AtomicUsize) -> Result<Self, String> {
         let mut illustrations = Vec::new();
-        let catalog = Catalog::scan_with(folder, stopped, |item| illustrations.push(item))?;
+        let catalog = Catalog::scan_with(folder, stopped, |item| illustrations.push(item), |n| checked.store(n, Ordering::Relaxed))?;
         Ok(Self { catalog, illustrations })
     }
 }
@@ -413,6 +418,8 @@ pub struct Alias {
 pub struct Library {
     folder: Option<PathBuf>,
     job: Option<PreviewTask<Scan>>,
+    checked: Arc<AtomicUsize>,
+    rows: Option<panel::Listing>,
     report: Option<Scan>,
     refresh_from: Option<Box<Entry>>,
     refreshed: Option<Refresh>,
@@ -433,12 +440,16 @@ impl Library {
         self.alias_message = None;
         self.job = None;
         self.report = None;
+        self.rows = None;
         self.refresh_from = None;
         self.refreshed = None;
         self.error = None;
         self.cursor = None;
         self.folder = Some(folder.clone());
-        match PreviewTask::start_interruptible(move |stop| Scan::read(&folder, || stop.load(Ordering::Acquire)), || {}) {
+        // Never let a worker from a replaced scan report progress on the new folder.
+        self.checked = Arc::default();
+        let checked = self.checked.clone();
+        match PreviewTask::start_interruptible(move |stop| Scan::read(&folder, || stop.load(Ordering::Acquire), &checked), || {}) {
             Ok(job) => {
                 self.job = Some(job);
                 Ok(())
@@ -449,6 +460,19 @@ impl Library {
             }
         }
     }
+    pub fn checked_files(&self) -> usize {
+        self.checked.load(Ordering::Relaxed)
+    }
+
+    /// Cancel the worker and discard any pending result. Never return an
+    /// incomplete catalogue with unresolved conflicts to a picker.
+    pub fn cancel_scan(&mut self) {
+        if self.job.take().is_some() {
+            self.refresh_from = None;
+            self.error = Some("Scan cancelled. Refresh to check the folder again.".into());
+        }
+    }
+
     pub fn busy(&self) -> bool {
         self.job.is_some()
     }
@@ -560,7 +584,41 @@ mod tests {
     use crate::{card::Card, reference::Reference};
 
     fn cards() -> Scan {
-        Scan::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cards"), || false).unwrap()
+        Scan::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cards"), || false, &AtomicUsize::new(0)).unwrap()
+    }
+
+    #[test]
+    fn cancel_mid_scan_returns_no_partial_catalogue() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cards");
+        let checked = AtomicUsize::new(0);
+        let result = Scan::read(&folder, || checked.load(Ordering::Relaxed) > 0, &checked);
+        assert_eq!(result.unwrap_err(), "Scan cancelled.");
+        assert_eq!(checked.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn rescanning_or_editing_filters_retires_the_cached_display_order() {
+        let mut library = Library::default();
+        library.accept_scan(cards());
+        let rows = library.display_rows();
+        assert!(Arc::ptr_eq(&rows, &library.display_rows()));
+        let order = rows.to_vec();
+        library.only_favorites = true;
+        assert!(library.display_rows().is_empty());
+        let digest = library.report().unwrap().entries[rows[1]].descriptor.status.digest.clone();
+        library.favorites.insert(digest);
+        assert_eq!(library.display_rows().as_ref(), &[rows[1]]);
+        library.query = "no.such.entry".into();
+        assert!(library.display_rows().is_empty());
+        library.query.clear();
+        library.favorites.clear();
+        library.only_favorites = false;
+        let before = library.display_rows();
+        assert_eq!(before.as_ref(), order.as_slice());
+        library.accept_scan(cards());
+        assert!(!Arc::ptr_eq(&before, &library.display_rows()));
+        library.clear();
+        assert!(library.display_rows().is_empty());
     }
 
     #[test]

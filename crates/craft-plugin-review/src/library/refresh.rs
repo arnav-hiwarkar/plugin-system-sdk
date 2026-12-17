@@ -78,6 +78,7 @@ impl Library {
             }
             self.refreshed = Some(status);
         }
+        self.rows = None;
         self.report = Some(scan);
     }
 
