@@ -1,5 +1,6 @@
 //! Single private result. Native editors pass frozen inputs, a cancellation handle and a repaint callback.
 
+use crate::health::{Outcome, Ticket};
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 
 use std::sync::{
@@ -90,16 +91,46 @@ impl<T: Send + 'static> PreviewTask<T> {
         work: impl FnOnce(Arc<AtomicBool>) -> Result<T, String> + Send + 'static,
         wake: impl FnOnce() + Send + 'static,
     ) -> Result<Self, String> {
+        Self::start_with(None, work, wake)
+    }
+
+    /// Supply the reviewed member digest, even when the package came from a suite.
+    pub fn start_reviewed(
+        digest: &str,
+        work: impl FnOnce(Arc<AtomicBool>) -> Result<T, String> + Send + 'static,
+        wake: impl FnOnce() + Send + 'static,
+    ) -> Result<Self, String> {
+        Self::start_with(Some(Ticket::begin(digest)?), work, wake)
+    }
+
+    fn start_with(
+        ticket: Option<Ticket>,
+        work: impl FnOnce(Arc<AtomicBool>) -> Result<T, String> + Send + 'static,
+        wake: impl FnOnce() + Send + 'static,
+    ) -> Result<Self, String> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let started = Instant::now();
-            Self::start_timed(&ACTIVE, work, wake, move || PREVIEW_LIMIT.saturating_sub(started.elapsed()))
+            Self::start_timed(&ACTIVE, ticket, work, wake, move || PREVIEW_LIMIT.saturating_sub(started.elapsed()))
         }
         #[cfg(target_arch = "wasm32")]
         {
             let signal = Arc::new(AtomicBool::new(false));
             let worker = signal.clone();
-            let mut task = Self::start(move || work(worker), wake)?;
+            let mut task = Self::start(
+                move || {
+                    let mut ticket = ticket;
+                    if let Some(t) = &mut ticket {
+                        t.outcome = Outcome::Failed;
+                    }
+                    let result = work(worker);
+                    if let Some(t) = &mut ticket {
+                        t.outcome = if result.is_ok() { Outcome::Complete } else { Outcome::Refused };
+                    }
+                    result
+                },
+                wake,
+            )?;
             task.interrupt = Some(signal);
             Ok(task)
         }
@@ -108,13 +139,14 @@ impl<T: Send + 'static> PreviewTask<T> {
     #[cfg(not(target_arch = "wasm32"))]
     fn start_timed(
         active: &'static AtomicUsize,
+        ticket: Option<Ticket>,
         work: impl FnOnce(Arc<AtomicBool>) -> Result<T, String> + Send + 'static,
         wake: impl FnOnce() + Send + 'static,
         remaining: impl FnMut() -> Duration + Send + 'static,
     ) -> Result<Self, String> {
         let signal = Arc::new(AtomicBool::new(false));
         let worker = signal.clone();
-        let mut task = Self::launch(PreviewSlot::acquire(active)?, move |slot| supervise(slot, worker, work, remaining), wake)?;
+        let mut task = Self::launch(PreviewSlot::acquire(active)?, move |slot| supervise(slot, worker, work, remaining, ticket), wake)?;
         task.interrupt = Some(signal);
         Ok(task)
     }
@@ -135,15 +167,20 @@ fn supervise<T: Send + 'static>(
     signal: Arc<AtomicBool>,
     work: impl FnOnce(Arc<AtomicBool>) -> Result<T, String> + Send + 'static,
     mut remaining: impl FnMut() -> Duration,
+    mut ticket: Option<Ticket>,
 ) -> Result<T, String> {
     use std::sync::mpsc::RecvTimeoutError;
 
-    let expired = || {
-        signal.store(true, Ordering::Release);
+    let expired = |ticket: &mut Option<Ticket>| {
+        if !signal.swap(true, Ordering::AcqRel)
+            && let Some(t) = ticket
+        {
+            t.outcome = Outcome::Timeout;
+        }
         Err("Preview timed out. Try a smaller selection or preview again.".into())
     };
     if remaining().is_zero() {
-        return expired();
+        return expired(&mut ticket);
     }
     let (tx, rx) = sync_channel(1);
     let lease = slot.clone();
@@ -158,13 +195,20 @@ fn supervise<T: Send + 'static>(
         .map_err(|e| format!("Cannot start preview work. {e}"))?;
     let result = rx.recv_timeout(remaining());
     if remaining().is_zero() {
-        return expired();
+        return expired(&mut ticket);
     }
-    match result {
-        Ok(value) => value,
-        Err(RecvTimeoutError::Timeout) => expired(),
-        Err(RecvTimeoutError::Disconnected) => Err("Preview failed. No result was applied.".into()),
+    let (outcome, value) = match result {
+        Ok(Ok(value)) => (Outcome::Complete, Ok(value)),
+        Ok(Err(reason)) => (Outcome::Refused, Err(reason)),
+        Err(RecvTimeoutError::Timeout) => return expired(&mut ticket),
+        Err(RecvTimeoutError::Disconnected) => (Outcome::Failed, Err("Preview failed. No result was applied.".into())),
+    };
+    if !signal.load(Ordering::Acquire)
+        && let Some(t) = &mut ticket
+    {
+        t.outcome = outcome;
     }
+    value
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -185,6 +229,7 @@ mod tests {
         let mut budget = [OPEN, Duration::ZERO].into_iter();
         let task = PreviewTask::start_timed(
             &JOBS,
+            None,
             move |stop| {
                 entered.send(stop).unwrap();
                 started.send(()).unwrap();
@@ -218,7 +263,8 @@ mod tests {
         static JOBS: AtomicUsize = AtomicUsize::new(0);
         let (wake, awake) = sync_channel(1);
         let mut budget = [OPEN, OPEN, Duration::ZERO].into_iter();
-        let task = PreviewTask::start_timed(&JOBS, |_| Ok(42), move || wake.send(()).unwrap(), move || budget.next().unwrap_or_default()).unwrap();
+        let task =
+            PreviewTask::start_timed(&JOBS, None, |_| Ok(42), move || wake.send(()).unwrap(), move || budget.next().unwrap_or_default()).unwrap();
         awake.recv().unwrap();
         assert!(task.poll().unwrap().unwrap_err().contains("timed out"));
     }
@@ -231,6 +277,7 @@ mod tests {
         let (wake, awake) = sync_channel(1);
         let task = PreviewTask::start_timed(
             &JOBS,
+            None,
             move |stop| {
                 entered.send(()).unwrap();
                 blocked.recv().unwrap();
@@ -256,6 +303,7 @@ mod tests {
         let (wake, awake) = sync_channel(1);
         let task = PreviewTask::start_timed(
             &JOBS,
+            None,
             move |stop| {
                 entered.send(stop).unwrap();
                 blocked.recv().unwrap();
@@ -277,8 +325,27 @@ mod tests {
     fn timely_result_survives_until_polled() {
         static JOBS: AtomicUsize = AtomicUsize::new(0);
         let (wake, awake) = sync_channel(1);
-        let task = PreviewTask::start_timed(&JOBS, |stop| Ok(!stop.load(Ordering::Acquire)), move || wake.send(()).unwrap(), || OPEN).unwrap();
+        let task = PreviewTask::start_timed(&JOBS, None, |stop| Ok(!stop.load(Ordering::Acquire)), move || wake.send(()).unwrap(), || OPEN).unwrap();
         awake.recv().unwrap();
         assert_eq!(task.poll(), Some(Ok(true)));
+    }
+
+    #[test]
+    fn package_timeouts_block_only_the_reviewed_member_until_reset() {
+        static JOBS: AtomicUsize = AtomicUsize::new(0);
+        let digest = "42".repeat(32);
+        for _ in 0..2 {
+            let (wake, awake) = sync_channel(1);
+            let task =
+                PreviewTask::start_timed(&JOBS, Some(Ticket::begin(&digest).unwrap()), |_| Ok(()), move || wake.send(()).unwrap(), || Duration::ZERO)
+                    .unwrap();
+            awake.recv().unwrap();
+            assert!(task.poll().unwrap().is_err());
+        }
+        assert!(crate::health::activity(&digest).unwrap().paused());
+        assert!(PreviewTask::start_reviewed(&digest, |_| Ok(()), || {}).is_err());
+        assert!(crate::health::check(&"43".repeat(32)).is_ok());
+        assert!(crate::health::allow_retry(&digest));
+        assert_eq!(crate::health::activity(&digest), None);
     }
 }

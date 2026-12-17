@@ -52,6 +52,7 @@ mod variation;
 pub use controls::{ColorBinding, ColorControl, Condition, Control, ControlKind, ControlPoint, ControlStyle, ControlView, PanelStop, Slider};
 pub use variation::{Variation, VariationChoice};
 mod budget;
+pub mod health;
 mod invocation;
 mod preview;
 pub use budget::{PortraitBudget, SelectionFit};

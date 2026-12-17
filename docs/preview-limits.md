@@ -35,3 +35,13 @@ The native unit cases use channel handshakes and an injected remaining budget.
 They cover expiry during blocked work without polling, slot retention through
 late reply disposal, expiry at receipt of a success, cancellation on drop and
 delivery of a timely result. No elapsed-time assertions are required.
+
+## Repeated failures and recovery
+
+Pass the reviewed **member** digest to `PreviewTask::start_reviewed` for private package work. This adds the same deadline and worker limit as `start_interruptible` on desktop. Ordinary validation errors, cancellation, superseding a job and failing to acquire a slot do not trigger a pause. Two worker failures or timeouts, including one of each, pause new reviewed tasks and new approvals for that exact build in this process. The pause does not change a project, interrupt unrelated entries, or retroactively undo completed work.
+
+Open the local library, select that package and inspect the session counts. When its pending count reaches zero, choose **Allow another preview attempt**. This clears only the selected build's counters. Approval is separate. For a timeout try a smaller input. If the problem repeats, keep the package off. A worker can still hold a slot after its timeout and the reset never releases that slot.
+
+Activity records contain digest and aggregate counts only. Completed means the worker returned a result, before the editor checks that it still belongs to this document. The SDK keeps up to 128 builds in memory, rotating idle unpaused records first. No grants, paths or history are written to disk. Restart clears the history. A process abort cannot be caught here. Use inspection-only startup when diagnosing a repeatable crash.
+
+Library scans, ordinary native playback, publication and other work with no reviewed member use separate paths. They cannot be attributed to a build merely because a package window is visible.

@@ -719,6 +719,7 @@ impl Review {
             return Err("Plugin access is off in inspection-only mode. Return to normal mode and review the package again.".into());
         }
         let import = self.0.as_ref().ok_or(STALE)?;
+        crate::health::check(import.package.receipt_identity().0)?;
         if import.identity.revoked.load(Ordering::Acquire) {
             return Err(STALE.into());
         }

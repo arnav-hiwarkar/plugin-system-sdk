@@ -16,6 +16,7 @@ impl Entry {
         if host == Host::Studio {
             return Ok(());
         }
+        crate::health::check(&self.descriptor.status.digest)?;
         let target = self.target(host)?;
         if let Some(reason) = &target.refusal {
             return Err(reason.clone());
@@ -353,6 +354,22 @@ macro_rules! library_panel {
                 }
             }
             let eligible = entry.panel_eligibility(host, routes);
+            if let Some(activity) = $crate::health::activity(&d.status.digest) {
+                ui.small(format!(
+                    "This session · {} pending · {} completed · {} cancelled · {} refused · {} timeouts · {} failed",
+                    activity.pending, activity.completed, activity.cancelled, activity.refused, activity.timed_out, activity.failed
+                ));
+                if activity.pending != 0 {
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(150));
+                }
+                if activity.paused() && host != Host::Studio && !$crate::Review::safe_start() {
+                    ui.label("Resetting the pause clears this build’s activity. Access remains off.");
+                    if ui.add_enabled(activity.pending == 0, egui::Button::new("Allow another preview attempt")).clicked() {
+                        $crate::health::allow_retry(&d.status.digest);
+                        ui.ctx().request_repaint();
+                    }
+                }
+            }
             if let Err(reason) = &eligible {
                 ui.colored_label(ui.visuals().error_fg_color, reason.as_str());
             }
