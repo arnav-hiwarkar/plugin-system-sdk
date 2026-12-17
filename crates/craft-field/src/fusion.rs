@@ -4,6 +4,10 @@ use serde::{Deserialize, Serialize};
 type Pixel = [f32; 4];
 type Offset = [i32; 2];
 
+fn valid_offset(offset: &Offset) -> bool {
+    offset.iter().all(|v| (-4096..=4096).contains(v))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Fusion {
@@ -19,12 +23,7 @@ pub struct Fusion {
 
 impl Default for Fusion {
     fn default() -> Self {
-        Self {
-            ev: [-2.0, 0.0, 2.0],
-            radius: 4,
-            offsets: [[0; 2]; 2],
-            deghost: 0.25,
-        }
+        Self { ev: [-2.0, 0.0, 2.0], radius: 4, offsets: [[0; 2]; 2], deghost: 0.25 }
     }
 }
 
@@ -38,11 +37,7 @@ pub struct Output {
 }
 
 fn check(cancelled: &mut impl FnMut() -> bool) -> Result<(), &'static str> {
-    if cancelled() {
-        Err("Fusion cancelled.")
-    } else {
-        Ok(())
-    }
+    if cancelled() { Err("Fusion cancelled.") } else { Ok(()) }
 }
 
 struct Donor<'a> {
@@ -75,13 +70,7 @@ impl Donor<'_> {
         error
     }
 
-    fn align(
-        &self,
-        reference: &[Pixel],
-        manual: Offset,
-        radius: i32,
-        cancelled: &mut impl FnMut() -> bool,
-    ) -> Result<(Offset, f32), &'static str> {
+    fn align(&self, reference: &[Pixel], manual: Offset, radius: i32, cancelled: &mut impl FnMut() -> bool) -> Result<(Offset, f32), &'static str> {
         if radius == 0 {
             return Ok((manual, 0.0));
         }
@@ -96,6 +85,9 @@ impl Donor<'_> {
             for dx in -radius..=radius {
                 check(cancelled)?;
                 let offset = [manual[0] + dx, manual[1] + dy];
+                if !valid_offset(&offset) {
+                    continue;
+                }
                 let mut total = 0.0;
                 let mut support = 0.0;
                 let mut loss = 0.0;
@@ -130,18 +122,13 @@ impl Donor<'_> {
         if !second.is_finite() {
             return Ok((manual, 0.0));
         }
-        let confidence =
-            (coverage * (second - best) / (second + 0.005) * (1.0 - 2.0 * best).max(0.0)) as f32;
+        let confidence = (coverage * (second - best) / (second + 0.005) * (1.0 - 2.0 * best).max(0.0)) as f32;
         Ok((if confidence >= 0.1 { winner } else { manual }, confidence))
     }
 }
 
 fn quality(value: f32) -> f64 {
-    if value == 1.0 {
-        0.0
-    } else {
-        f64::from(value).abs().clamp(0.01, 0.5)
-    }
+    if value == 1.0 { 0.0 } else { f64::from(value).abs().clamp(0.01, 0.5) }
 }
 
 impl Fusion {
@@ -150,11 +137,7 @@ impl Fusion {
             || self.ev[0] >= self.ev[1]
             || self.ev[1] >= self.ev[2]
             || self.radius > 16
-            || self
-                .offsets
-                .iter()
-                .flatten()
-                .any(|v| !(-4096..=4096).contains(v))
+            || !self.offsets.iter().all(valid_offset)
             || !(0.0..=1.0).contains(&self.deghost)
         {
             return Err("Invalid fusion exposure, search, offset or deghost settings.");
@@ -163,52 +146,29 @@ impl Fusion {
     }
 
     /// Only a complete, finite result is returned. Input slices are tightly packed in row-major order.
-    pub fn render(
-        &self,
-        width: usize,
-        height: usize,
-        layers: [&[Pixel]; 3],
-        mut cancelled: impl FnMut() -> bool,
-    ) -> Result<Output, &'static str> {
+    pub fn render(&self, width: usize, height: usize, layers: [&[Pixel]; 3], mut cancelled: impl FnMut() -> bool) -> Result<Output, &'static str> {
         self.validate()?;
-        let count = width
-            .checked_mul(height)
-            .filter(|n| (1..=16_777_216).contains(n))
-            .ok_or("Invalid fusion dimensions.")?;
+        let count = width.checked_mul(height).filter(|n| (1..=16_777_216).contains(n)).ok_or("Invalid fusion dimensions.")?;
         if layers.iter().any(|layer| layer.len() != count) {
             return Err("Fusion plane size mismatch.");
         }
         for layer in layers {
             for chunk in layer.chunks(4096) {
                 check(&mut cancelled)?;
-                if chunk
-                    .iter()
-                    .any(|p| !p.iter().all(|v| v.is_finite()) || !(0.0..=1.0).contains(&p[3]))
-                {
+                if chunk.iter().any(|p| !p.iter().all(|v| v.is_finite()) || !(0.0..=1.0).contains(&p[3])) {
                     return Err("Fusion requires finite RGB and unit-range alpha.");
                 }
             }
         }
-        let donors = [0, 2].map(|i| Donor {
-            width,
-            pixels: layers[i],
-            scale: (f64::from(self.ev[1]) - f64::from(self.ev[i])).exp2(),
-        });
+        let donors = [0, 2].map(|i| Donor { width, pixels: layers[i], scale: (f64::from(self.ev[1]) - f64::from(self.ev[i])).exp2() });
         let mut offsets = self.offsets;
         let mut confidence = [0.0; 2];
         for (i, donor) in donors.iter().enumerate() {
-            (offsets[i], confidence[i]) = donor.align(
-                layers[1],
-                self.offsets[i],
-                i32::from(self.radius),
-                &mut cancelled,
-            )?;
+            (offsets[i], confidence[i]) = donor.align(layers[1], self.offsets[i], i32::from(self.radius), &mut cancelled)?;
         }
         check(&mut cancelled)?;
         let mut pixels = Vec::new();
-        pixels
-            .try_reserve_exact(count)
-            .map_err(|_| "Cannot allocate fusion output.")?;
+        pixels.try_reserve_exact(count).map_err(|_| "Cannot allocate fusion output.")?;
         for (i, &r) in layers[1].iter().enumerate() {
             if i.is_multiple_of(4096) {
                 check(&mut cancelled)?;
@@ -243,11 +203,7 @@ impl Fusion {
             for c in 0..3 {
                 if weights[c] > 0.0 {
                     let value = sums[c] / weights[c];
-                    out[c] = if r[c] == 1.0 {
-                        1.0 + (value - 1.0) * coverage[c].min(1.0)
-                    } else {
-                        value
-                    } as f32;
+                    out[c] = if r[c] == 1.0 { 1.0 + (value - 1.0) * coverage[c].min(1.0) } else { value } as f32;
                     if !out[c].is_finite() {
                         return Err("Fusion exceeds float range.");
                     }
@@ -256,17 +212,26 @@ impl Fusion {
             pixels.push(out);
         }
         check(&mut cancelled)?;
-        Ok(Output {
-            pixels,
-            offsets,
-            confidence,
-        })
+        Ok(Output { pixels, offsets, confidence })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_offsets_remain_valid_manual_corrections() {
+        let input = vec![[0.25, 0.25, 0.25, 1.0]; 8192];
+        let mut donor = vec![[0.0, 0.0, 0.0, 1.0]; 8192];
+        for x in (64..4096).step_by(128) {
+            donor[x + 4097] = input[x];
+        }
+        let search = Donor { width: 8192, pixels: &donor, scale: 1.0 };
+        let (found, _) = search.align(&input, [4096, 0], 1, &mut || false).unwrap();
+        assert_eq!(found, [4096, 0]);
+        assert!(Fusion { offsets: [found, [0, 0]], radius: 0, ..Fusion::default() }.validate().is_ok());
+    }
 
     #[test]
     fn finds_opposite_translations_and_keeps_flat_manual_guess() {
@@ -282,22 +247,14 @@ mod tests {
                 long[i - 11] = [v * 4.0, v * 4.0, v * 4.0, 1.0];
             }
         }
-        let settings = Fusion {
-            radius: 2,
-            ..Fusion::default()
-        };
-        let output = settings
-            .render(12, 12, [&short, &middle, &long], || false)
-            .unwrap();
+        let settings = Fusion { radius: 2, ..Fusion::default() };
+        let output = settings.render(12, 12, [&short, &middle, &long], || false).unwrap();
         assert_eq!(output.offsets, [[-1, 1], [1, -1]]);
         assert!(output.confidence.iter().all(|&c| c > 0.8));
         assert_eq!(output.pixels.as_slice(), &middle[..]);
 
         let flat = [[0.0, 0.0, 0.0, 1.0]; 144];
-        let manual = Fusion {
-            offsets: [[1, 0], [0, -1]],
-            ..settings
-        };
+        let manual = Fusion { offsets: [[1, 0], [0, -1]], ..settings };
         let output = manual.render(12, 12, [&flat; 3], || false).unwrap();
         assert_eq!(output.offsets, manual.offsets);
         assert_eq!(output.confidence, [0.0; 2]);
@@ -308,25 +265,10 @@ mod tests {
         let r = [1.0, -0.5, 2.0, 0.5];
         let hidden = [-8.0, 4.0, 2.0, 0.0];
         let reference = [r, r, r, hidden, r];
-        let short = [
-            hidden,
-            [0.5, -0.125, 0.5, 0.5],
-            [0.5, -0.125, 0.5, 0.25],
-            hidden,
-            [0.5, -0.125, 0.5, 1.0],
-        ];
-        let settings = Fusion {
-            radius: 0,
-            offsets: [[1, 0], [0, 0]],
-            ..Fusion::default()
-        };
-        let out = settings
-            .render(5, 1, [&short, &reference, &[hidden; 5]], || false)
-            .unwrap();
-        assert_eq!(
-            out.pixels,
-            [[2.0, -0.5, 2.0, 0.5], [1.5, -0.5, 2.0, 0.5], r, hidden, r]
-        );
+        let short = [hidden, [0.5, -0.125, 0.5, 0.5], [0.5, -0.125, 0.5, 0.25], hidden, [0.5, -0.125, 0.5, 1.0]];
+        let settings = Fusion { radius: 0, offsets: [[1, 0], [0, 0]], ..Fusion::default() };
+        let out = settings.render(5, 1, [&short, &reference, &[hidden; 5]], || false).unwrap();
+        assert_eq!(out.pixels, [[2.0, -0.5, 2.0, 0.5], [1.5, -0.5, 2.0, 0.5], r, hidden, r]);
     }
 
     #[test]
@@ -336,10 +278,7 @@ mod tests {
         let layers: [&[Pixel]; 3] = [&[[0.0; 4]], &r, &long];
         let strict = Fusion::default();
         assert_eq!(strict.render(1, 1, layers, || false).unwrap().pixels, r);
-        let loose = Fusion {
-            deghost: 0.5,
-            ..strict
-        };
+        let loose = Fusion { deghost: 0.5, ..strict };
         let out = loose.render(1, 1, layers, || false).unwrap();
         assert!(out.pixels[0][0] > r[0][0]);
         assert!(out.pixels[0][2] > r[0][2]);
@@ -349,28 +288,16 @@ mod tests {
     #[test]
     fn refuses_invalid_inputs_and_cancels_during_search() {
         let f = Fusion::default();
-        for bad in [
-            Fusion { ev: [0.0; 3], ..f },
-            Fusion { radius: 17, ..f },
-            Fusion {
-                offsets: [[i32::MIN, 0]; 2],
-                ..f
-            },
-            Fusion {
-                deghost: f32::NAN,
-                ..f
-            },
-        ] {
+        for bad in
+            [Fusion { ev: [0.0; 3], ..f }, Fusion { radius: 17, ..f }, Fusion { offsets: [[i32::MIN, 0]; 2], ..f }, Fusion { deghost: f32::NAN, ..f }]
+        {
             assert!(bad.validate().is_err());
         }
         let plane = [[0.0; 4]; 16];
         assert!(f.render(usize::MAX, 2, [&plane; 3], || false).is_err());
         assert!(f.render(4, 3, [&plane; 3], || false).is_err());
         for bad in [[f32::INFINITY, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.1]] {
-            assert!(
-                f.render(4, 4, [&plane, &plane, &[bad; 16]], || false)
-                    .is_err()
-            );
+            assert!(f.render(4, 4, [&plane, &plane, &[bad; 16]], || false).is_err());
         }
         let mut polls = 0;
         assert_eq!(
