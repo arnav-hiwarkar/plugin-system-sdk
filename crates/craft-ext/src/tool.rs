@@ -106,10 +106,18 @@ fn read_source(path: &Path) -> Result<Vec<u8>, String> {
     crate::bounded(path, MAX_BYTES).map_err(|e| e.to_string())
 }
 
+/// Editable draft for CLI and Studio. Formatting must never shrink the allowed tool budget.
+pub fn draft_text(tool: &Tool) -> Result<String, String> {
+    let pretty = serde_json::to_string_pretty(tool).map_err(|e| e.to_string())?;
+    if pretty.len() <= MAX_BYTES { Ok(pretty) } else { serde_json::to_string(tool).map_err(|e| e.to_string()) }
+}
+
 fn source(tool: &Tool) -> Result<Vec<u8>, String> {
     tool.validate()?;
-    let mut bytes = serde_json::to_vec_pretty(tool).map_err(|e| e.to_string())?;
-    bytes.push(b'\n');
+    let mut bytes = draft_text(tool)?.into_bytes();
+    if bytes.len() < MAX_BYTES {
+        bytes.push(b'\n');
+    }
     if Tool::read(&bytes)? != *tool {
         return Err("The editable tool did not round-trip.".into());
     }

@@ -18,9 +18,6 @@ fn voice() -> Result<Tool, String> {
 
 fn inspect(tool: &Tool) -> Result<Descriptor, String> {
     tool.validate()?;
-    if matches!(tool.command, Command::Finish(_)) && serde_json::to_vec_pretty(tool).map_err(|e| e.to_string())?.len() >= MAX_BYTES {
-        return Err("The formatted source exceeds 16 KiB. Remove some curve points or a layer.".into());
-    }
     let mut review = Review::default();
     review.import(&tool.pack()?)?;
     review.descriptor()
@@ -82,7 +79,7 @@ impl Designer {
     }
 
     fn edit_json(&mut self) -> Result<(), String> {
-        let text = serde_json::to_string_pretty(&self.tool).map_err(|e| e.to_string())?;
+        let text = craft_ext::tool::draft_text(&self.tool)?;
         self.source = Some(Source { original: text.clone(), text });
         Ok(())
     }

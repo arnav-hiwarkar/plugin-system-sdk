@@ -31,6 +31,27 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn dense_curves_use_compact_source_for_inspection_and_export() {
+        let points: Vec<_> = (100u8..116).map(|v| [v, v]).collect();
+        let curves = serde_json::json!({"points":points, "red":points, "green":points, "blue":points});
+        let mut nodes = vec![serde_json::json!({"name":"base","op":{"Channels":{"blend":"Subtract","invert":false}}})];
+        let mut edges = Vec::new();
+        let mut prior = "base".to_owned();
+        for i in 1..=4 {
+            let next = format!("pass{i}");
+            nodes.push(serde_json::json!({"name":next, "op":{"Curves":curves}}));
+            edges.push(serde_json::json!({"from":prior,"to":next,"port":"Layers"}));
+            prior = next;
+        }
+        let graph = serde_json::json!({"schema":"craft.compose.1","id":"studio.example.dense","title":"Dense","version":[1,0,0],
+            "nodes":nodes,"edges":edges,"output":prior});
+        let tool = Graph::read(&serde_json::to_vec(&graph).unwrap()).unwrap().compile().unwrap();
+        assert!(serde_json::to_vec_pretty(&tool).unwrap().len() > craft_plugin_review::tool::MAX_BYTES);
+        assert_eq!(Tool::read(&source(&tool).unwrap()).unwrap(), tool);
+        assert!(inspect(&tool.pack().unwrap()).is_ok());
+    }
+
+    #[test]
     fn inspection_matches_export_and_never_replaces_a_file() {
         let dir = tempfile::tempdir().unwrap();
         let input = dir.path().join("graph.json");
