@@ -121,7 +121,8 @@ impl Contract {
         match command {
             Surface(_) => contract.saved_schema = Some((Host::EffectCraft, 1)),
             Pattern(_) => contract.saved_schema = Some((Host::PhotoCraft, 1)),
-            Wipe(_) | Audio(_) | Spectrum(_) => contract.saved_schema = Some((Host::FilmCraft, 1)),
+            Wipe(_) => contract.saved_schema = Some((Host::FilmCraft, 2)),
+            Audio(_) | Spectrum(_) => contract.saved_schema = Some((Host::FilmCraft, 1)),
             Finish(f) => {
                 contract.required.insert("tool.matte", 1);
                 if f.retouch.is_some() {
@@ -285,6 +286,13 @@ mod tests {
         let mut review = Review::default();
         review.import(bytes).unwrap();
         review.descriptor().unwrap()
+    }
+
+    #[test]
+    fn wipe_record_migration_does_not_change_the_package_capability() {
+        let d = inspect(include_bytes!("../../../examples/tools/WindowSweep.craftplugin"));
+        assert_eq!(d.contract.saved_schema, Some((Host::FilmCraft, 2)));
+        assert_eq!(d.contract.required()["tool.wipe"], 1);
     }
 
     #[test]

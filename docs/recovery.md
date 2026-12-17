@@ -41,7 +41,7 @@ before apply. Never restore approval from a saved record.
 
 ## Existing editor records
 
-All three use native schema 1 (u8), separate from the package schema. The
+Native record versions are separate from package versions. Surface, Pattern and FilmCraft audio use schema 1. New FilmCraft wipes use schema 2. The
 editor must bound and decode the record before using this helper. If a strict
 decoder cannot extract a newer record's identity, report the unsupported format
 locally without fabricating a hint.
@@ -53,6 +53,10 @@ locally without fabricating a hint.
   craft_wipe_instance parameter (2,048 bytes maximum). Convert each [u64; 3]
   component with u32::try_from and reject overflow. Verify the cut, source
   fingerprints and transition parameters before offering regeneration.
+  Schema 2 also binds the sequence rate and ticks per frame. Read schema 1
+  through its own validator. Migrating that record requires a separate
+  decision and fresh preview. Undo restores the prior record. Playback
+  does not depend on the editing record. Leave unknown versions untouched.
 * PhotoCraft Pattern stores ID, version ([u32; 3]) and digest in a private
   layer XMP packet (4,096 bytes maximum). Check ownership, canvas, color
   settings, pixels and the four named channels before replacing anything.
