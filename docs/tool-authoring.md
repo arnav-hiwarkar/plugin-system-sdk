@@ -1,6 +1,22 @@
 # Make a typed tool
 
-A tool packages one operation and its defaults. Choose a starter with `craft-ext tool new <kind> --id <owned-id>`. The available kinds are `audio`, `matte`, `rig`, `bodies`, `wipe` and `markers`. Audio starts from [Voice Lift](../examples/tools/VoiceLift.json). The ID identifies your tool across revisions.
+A tool packages one operation and its defaults. Choose a starter with `craft-ext tool new <kind> --id <owned-id>`. Run `craft-ext tool --help` to list keys. Studio’s **Tool designer…** uses the same [examples](../examples/tools/). The CLI replaces the example ID with yours. In Studio, change the package ID before saving.
+
+| Starter keys | Editable defaults in Studio |
+| --- | --- |
+| `audio`, `quiet`, `markers` | Chain stages, minimum pause and speech handles, transient threshold and spacing |
+| `matte`, `retouch`, `stroke` | Tonal range, detail and tone radii, brush size and pressure response |
+| `guides`, `shake` | Grid density and gutters, shake frequencies, offsets and shutter angle |
+| `delivery` | Output size, codec, signal and encoder policy. The editor controls the destination. |
+| `mix` | Linear two-layer blend mode and strength |
+| `pattern` | Repetition, cutout, feather, detail and normal strength |
+| `emitter`, `surface`, `rig`, `bodies` | Velocity and drag, amplitude and phase, bend and offsets, bounce and friction |
+| `wipe`, `restore`, `picture` | Edge and direction, repair strength, color profile and byte limit |
+| `captions`, `art`, `track` | Entry limit and offset, path fitting, search radius and stabilization |
+
+Open [SilkHelix](../examples/tools/SilkHelix.json) to edit ribbon width and twist instead of the wave sheet provided by `surface`. **Advanced JSON** exposes the full declaration. **Use JSON** validates it and keeps the current operation.
+
+A starter can be authored even if every editor currently refuses it. Check each target separately. Saving, inspecting and verifying never enable a tool.
 
 ## Edit a wipe
 
@@ -19,7 +35,7 @@ craft-ext tool inspect org.example.sweep.craftplugin
 craft-ext inspect org.example.sweep.craftplugin
 ```
 
-Pack writes `<id>.craftplugin` in the current folder. Verify rebuilds the JSON and checks every package byte, so even a change to a single default requires repacking. Both inspectors show the requested access, operation and SHA-256 digest. Generic inspect also lists editor targets and any reported restrictions. The package stays Off. Enabling it requires a separate review in the editor.
+Pack writes `<id>.craftplugin` in the current folder. Verify rebuilds the JSON and checks every package byte, so even a change to a single default requires repacking. Both inspectors show the requested access, operation and SHA-256 digest. Both list the current editor routes and refusal reasons. The package stays Off. Enabling it requires a separate review in the editor.
 
 ## Keep a revision
 

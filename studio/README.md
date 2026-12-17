@@ -8,9 +8,9 @@ Open **Templates… → Browse and preview… → Showcase** to explore [ten exa
 
 ## Design a native tool
 
-Choose **Tool designer…** for Voice Lift, Matte, Rig, Wipe or Markers. **Open tool JSON…** also accepts other supported tools. Your recipe stays open. Give a new tool its own package ID and increase the version for revisions.
+Choose **Tool designer…** and pick one of the [starter keys](../docs/tool-authoring.md) under **New**. Use **Open tool JSON…** for other examples or saved drafts. Your recipe stays open. Give a new tool its own package ID and increase the version for revisions.
 
-Edit the defaults or choose **Advanced JSON** and **Use JSON**. To change operations, start another tool. Check the target, selection and permission, then choose **Save JSON and .craftplugin…** in a fresh folder. Reopen the JSON to revise it. The editor asks for consent separately.
+Edit the defaults or choose **Advanced JSON** and **Use JSON**. To change operations, start another tool. Check the target, selection and permission, then choose **Save JSON and .craftplugin…** in a fresh folder. Reopen the JSON to revise it. An unavailable target shows its refusal reason. Saving leaves the tool Off. Editors with a route ask for consent separately.
 
 ## Design a title card
 

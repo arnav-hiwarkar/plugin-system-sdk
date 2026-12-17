@@ -2,31 +2,73 @@
 use crate::pair::{publish_pair, read, write};
 use craft_plugin_review::{
     Review,
-    field::{cues::OnsetControls, frames::Wipe},
-    library::Descriptor,
+    library::{Descriptor, Target},
     tool::{Command, MAX_BYTES, SCHEMA_ID, Tool},
 };
 use std::path::Path;
 
-pub const USAGE: &str = "craft-ext tool new <audio|matte|rig|bodies|wipe|markers> --id <owned-id> | tool pack <tool.json> [--output <new.craftplugin>] | tool verify <tool.json> <package.craftplugin> | tool inspect <package.craftplugin>";
+/// Keys are stable across changes to example titles and package IDs.
+pub struct Preset {
+    pub key: &'static str,
+    pub example: &'static str,
+    bytes: &'static [u8],
+    accepts: fn(&Command) -> bool,
+}
 
-fn starter(kind: &str, id: &str) -> Result<Tool, String> {
-    let (title, command) = match kind.to_ascii_lowercase().as_str() {
-        "audio" => {
-            let voice = Tool::read(include_bytes!("../../../examples/tools/VoiceLift.json"))?;
-            if !matches!(&voice.command, Command::Audio(_)) {
-                return Err("Voice Lift must contain an audio chain.".into());
-            }
-            return Ok(Tool { id: id.into(), ..voice });
+impl Preset {
+    pub fn load(&self) -> Result<Tool, String> {
+        let tool = Tool::read(self.bytes)?;
+        if !(self.accepts)(&tool.command) {
+            return Err(format!("{} does not contain the expected {} operation.", self.example, self.key));
         }
-        "matte" => ("Layer Matte", Command::Matte(Default::default())),
-        "rig" => ("Two Segment Rig", Command::Rig(Default::default())),
-        "bodies" => ("Falling Shapes", Command::Bodies(Default::default())),
-        "wipe" => ("Soft Wipe", Command::Wipe(Wipe { softness: 0.15, slant: 0.2, reverse: false })),
-        "markers" => ("Attack Markers", Command::Markers(OnsetControls { threshold: 0.25, spacing_ms: 150 })),
-        _ => return Err(USAGE.into()),
+        Ok(tool)
+    }
+}
+
+macro_rules! presets {
+    ($($key:literal => $file:literal, $command:pat;)+) => {
+        pub const PRESETS: &[Preset] = &[$(Preset {
+            key: $key,
+            example: $file,
+            bytes: include_bytes!(concat!("../../../examples/tools/", $file, ".json")),
+            accepts: |command| matches!(command, $command),
+        },)+];
+        pub const USAGE: &str = concat!(
+            "craft-ext tool new <kind> --id <owned-id> | tool pack <tool.json> [--output <new.craftplugin>] | tool verify <tool.json> <package.craftplugin> | tool inspect <package.craftplugin>",
+            "\nKinds:", $(" ", $key,)+
+        );
     };
-    Ok(Tool { schema: SCHEMA_ID.into(), id: id.into(), version: [1, 0, 0], title: title.into(), command })
+}
+
+presets! {
+    "audio" => "VoiceLift", Command::Audio(_);
+    "quiet" => "SilenceLift", Command::Quiet(_);
+    "emitter" => "Crosswind", Command::Emitter(_);
+    "matte" => "BrightPlate", Command::Matte(_);
+    "retouch" => "ToneSplit", Command::Retouch(_);
+    "stroke" => "SoftWeave", Command::Stroke { .. };
+    "mix" => "ScreenPair", Command::Mix(_);
+    "guides" => "GridLines", Command::Guides(_);
+    "shake" => "HandheldShift", Command::Shake(_);
+    "delivery" => "ReviewMovie", Command::Delivery(_);
+    "pattern" => "MintIslands", Command::Pattern(_);
+    "surface" => "TidalPlane", Command::Surface(_);
+    "rig" => "ReachArm", Command::Rig(_);
+    "bodies" => "BlockFall", Command::Bodies(_);
+    "wipe" => "WindowSweep", Command::Wipe(_);
+    "restore" => "DustGuard", Command::Restore(_);
+    "picture" => "ProofFrame", Command::Picture(_);
+    "markers" => "Downstroke", Command::Markers(_);
+    "captions" => "HarborTitles", Command::Captions { .. };
+    "art" => "RibbonTransfer", Command::Art { .. };
+    "track" => "PinFollow", Command::Track { .. };
+}
+
+pub fn starter(kind: &str, id: &str) -> Result<Tool, String> {
+    let preset = PRESETS.iter().find(|p| p.key.eq_ignore_ascii_case(kind)).ok_or(USAGE)?;
+    let tool = Tool { id: id.into(), ..preset.load()? };
+    tool.validate()?;
+    Ok(tool)
 }
 
 fn read_source(path: &Path) -> Result<Vec<u8>, String> {
@@ -51,12 +93,25 @@ fn inspect(package: &[u8]) -> Result<Descriptor, String> {
     review.descriptor()
 }
 
+/// Report the reviewed route without implying that an editor granted access.
+pub fn target_line(target: &Target) -> String {
+    match &target.refusal {
+        Some(reason) => format!("{:?} · Unavailable · {reason}", target.host),
+        None => format!("{:?} · {} · {}", target.host, target.menu, target.selection),
+    }
+}
+
 fn summary(d: &Descriptor) -> String {
     let [major, minor, patch] = d.status.version;
-    format!(
+    let mut report = format!(
         "{:?} · {} {major}.{minor}.{patch} · {} · Off\n{} · {}\n{}\nSHA-256  {}",
         d.title, d.status.id, d.status.schema, d.operation, d.permission, d.detail, d.status.digest
-    )
+    );
+    for target in &d.targets {
+        report.push('\n');
+        report.push_str(&target_line(target));
+    }
+    report
 }
 
 pub fn verify(json: &Path, package: &Path) -> Result<Descriptor, String> {

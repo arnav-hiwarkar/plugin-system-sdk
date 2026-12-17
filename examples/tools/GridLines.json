@@ -1,0 +1,30 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.grid-lines",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Grid Lines",
+  "command": {
+    "Guides": {
+      "columns": 3,
+      "rows": 2,
+      "column_gutter_px": 24.0,
+      "row_gutter_px": 16.0,
+      "margins_px": {
+        "left": 48.0,
+        "right": 48.0,
+        "top": 32.0,
+        "bottom": 32.0
+      },
+      "baseline": {
+        "offset_px": 8.0,
+        "step_px": 24.0
+      },
+      "action_safe_percent": 5.0,
+      "title_safe_percent": 10.0
+    }
+  }
+}

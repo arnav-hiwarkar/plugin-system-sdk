@@ -31,12 +31,17 @@ pub struct Tool {
 #[non_exhaustive]
 pub enum Command {
     Audio(audio::Chain),
+    Delivery(crate::delivery::Delivery),
+    Guides(craft_field::guides::Guides),
+    Mix(craft_field::mix::Mix),
+    Shake(craft_field::shake::Shake),
     Quiet(craft_field::quiet::Quiet),
     Emitter(craft_field::emitter::Emitter),
     Matte(matte::Matte),
     Retouch(craft_field::retouch::Retouch),
     Stroke { brush: crate::brush::BrushSpec, style: crate::brush::strokes::StrokeStyle },
     Surface(craft_field::surfaces::Surface),
+    Pattern(craft_field::pattern::Pattern),
     Rig(rig::Rig),
     Bodies(bodies::Settings),
     Wipe(frames::Wipe),
@@ -79,6 +84,10 @@ impl Tool {
 impl Command {
     pub fn validate(&self) -> Result<(), String> {
         match self {
+            Self::Delivery(d) => d.validate(),
+            Self::Guides(g) => g.validate(),
+            Self::Mix(m) => m.validate(),
+            Self::Shake(s) => s.validate(),
             Self::Quiet(q) => q.validate(),
             Self::Emitter(e) => e.validate(),
             Self::Audio(chain) => chain.validate_for(audio::Format::new(48_000, 2)?),
@@ -89,6 +98,7 @@ impl Command {
                 style.validate()
             }
             Self::Surface(s) => s.validate(),
+            Self::Pattern(p) => p.validate(),
             Self::Rig(r) => r.validate(),
             Self::Bodies(b) => b.validate(),
             Self::Wipe(w) => w.validate().map_err(|_| "Check the sweep angle and softness."),
@@ -106,6 +116,10 @@ impl Command {
 
     pub fn name(&self) -> &'static str {
         match self {
+            Self::Delivery(_) => "Delivery settings",
+            Self::Guides(_) => "Layout guides",
+            Self::Mix(_) => "Layer blend",
+            Self::Shake(_) => "Handheld motion",
             Self::Quiet(_) => "Quiet edits",
             Self::Emitter(_) => "Particle emitter",
             Self::Audio(_) => "Audio Chain",
@@ -113,6 +127,7 @@ impl Command {
             Self::Retouch(_) => "Tone and texture",
             Self::Stroke { .. } => "Pressure brush",
             Self::Surface(_) => "Parametric surface",
+            Self::Pattern(_) => "Seamless pattern",
             Self::Rig(_) => "Two-bone rig",
             Self::Bodies(_) => "Rigid bodies",
             Self::Wipe(_) => "Wipe",
@@ -132,8 +147,14 @@ impl Command {
             Self::Audio(_) => "Read one audio clip and insert a local processing chain.",
             Self::Retouch(_) => "Read selected pixels and create a separate retouched layer with editable coverage.",
             Self::Stroke { .. } => "Use approved pen strokes within the selection to edit the target mask.",
+            Self::Delivery(_) => "Prepare local output settings. You choose the destination and start the render separately.",
+            Self::Mix(_) => "Read two approved layers in the same color space and create a blended result.",
+            Self::Guides(_) => "Read the approved bounds and add layout guides.",
+            Self::Shake(_) => "Bake motion keys on the approved target. Review any change to composition blur separately.",
+            Self::Matte(m) if m.operation == matte::Operation::CreateChannel => "Read approved coverage and create a named alpha channel.",
             Self::Matte(m) if m.operation == matte::Operation::LoadSelection => "Read approved coverage and replace the current selection.",
             Self::Matte(_) => "Read approved coverage and edit one mask or channel.",
+            Self::Pattern(_) => "Generate a new tile layer without sampling the document pixels.",
             Self::Surface(_) => "Create a native 3D mesh in the approved composition.",
             Self::Rig(_) => "Sample approved controller transforms and bake rotations on two bones.",
             Self::Bodies(_) => "Read selected shapes and bake their positions and rotations.",
@@ -151,10 +172,10 @@ impl Command {
         use Host::*;
         let hosts: &[Host] = match self {
             Self::Audio(_) | Self::Quiet(_) | Self::Restore(_) => &[FilmCraft],
-            Self::Matte(_) | Self::Retouch(_) | Self::Stroke { .. } => &[PhotoCraft],
-            Self::Art { .. } => &[EffectCraft, PhotoCraft],
-            Self::Surface(_) | Self::Emitter(_) | Self::Rig(_) | Self::Bodies(_) | Self::Track { .. } => &[EffectCraft],
-            Self::Wipe(_) | Self::Picture(_) | Self::Markers(_) | Self::Captions { .. } => &[EffectCraft, FilmCraft],
+            Self::Matte(_) | Self::Pattern(_) | Self::Retouch(_) | Self::Stroke { .. } => &[PhotoCraft],
+            Self::Art { .. } | Self::Guides(_) | Self::Mix(_) => &[EffectCraft, PhotoCraft],
+            Self::Surface(_) | Self::Shake(_) | Self::Emitter(_) | Self::Rig(_) | Self::Bodies(_) | Self::Track { .. } => &[EffectCraft],
+            Self::Delivery(_) | Self::Wipe(_) | Self::Picture(_) | Self::Markers(_) | Self::Captions { .. } => &[EffectCraft, FilmCraft],
         };
         hosts
             .iter()
@@ -167,6 +188,9 @@ impl Command {
                     }
                     Self::Audio(_) => ("Clip → Audio Chain…", "One file-backed audio clip at normal speed."),
                     Self::Stroke { .. } => ("Filter → Plugins → Plugin Package…", "Make a pixel selection and choose an editable raster mask."),
+                    Self::Pattern(_) => ("Filter → Plugins → Plugin Package…", "Open an editable RGB document and choose tile dimensions."),
+                    Self::Restore(_) => ("Clip → Temporal Repair…", "Choose a file-backed shot and review its neighboring frames."),
+                    Self::Matte(m) if m.operation == matte::Operation::CreateChannel => ("", ""),
                     Self::Matte(_) => ("Filter → Plugins → Plugin Package…", "Select a supported raster and an editable destination."),
                     Self::Rig(_) => ("Effect → Plugin Package…", "Select the two bones and their controllers in order."),
                     Self::Bodies(_) => ("Effect → Plugin Package…", "Select unlocked planar bodies in joint order."),
@@ -176,11 +200,34 @@ impl Command {
                     Self::Art { .. } if host == PhotoCraft => {
                         ("Filter → Plugins → Plugin Package…", "Select a work or saved path to export, or place paths in the current RGB document.")
                     }
+                    Self::Wipe(_) if host == FilmCraft => ("Clip → Package Wipe…", "Choose two adjacent clips with at least six frames of handles."),
+                    Self::Picture(p) if host == FilmCraft && p.profile == crate::picture::Profile::Srgb => {
+                        ("File → Export → QOI Snapshot…", "Pause the sequence at a frame and choose a new local .qoi file.")
+                    }
+                    Self::Track { .. } => {
+                        ("Effect → Plugin Package…", "Select an eligible layer and approve a region, four features and a time range.")
+                    }
+                    Self::Retouch(_) => ("Filter → Plugins → Plugin Package…", "Select pixels in an RGB8 layer and paint the coverage to repair."),
+                    Self::Picture(_) if host == EffectCraft => {
+                        ("Effect → Plugin Package…", "Open a square-pixel composition and choose a new QOI file.")
+                    }
+                    Self::Captions { .. } | Self::Markers(_) => {
+                        ("Effect → Plugin Package…", "Position the playhead and choose an SRT or PCM16 WAV file.")
+                    }
                     _ => ("", ""),
                 };
                 Target {
                     host,
-                    route: Route::Tool,
+                    route: match (host, self) {
+                        (FilmCraft, Self::Delivery(_)) => Route::Delivery,
+                        (FilmCraft, Self::Audio(_)) => Route::Audio,
+                        (FilmCraft, Self::Quiet(_)) => Route::Pauses,
+                        (FilmCraft, Self::Wipe(_)) => Route::Transition,
+                        (FilmCraft, Self::Restore(_)) => Route::Repair,
+                        (FilmCraft, Self::Picture(_)) => Route::Snapshot,
+                        (FilmCraft, Self::Markers(_) | Self::Captions { .. }) => Route::Cues,
+                        _ => Route::Tool,
+                    },
                     menu: menu.into(),
                     selection: selection.into(),
                     refusal: menu.is_empty().then(|| format!("The {} handler is not available in this editor revision.", self.name())),
@@ -329,8 +376,27 @@ mod tests {
             "ToneSplit",
             "SoftWeave",
             "TidalPlane",
-            "SilkHelix"
+            "SilkHelix",
+            "MintIslands",
+            "GridLines",
+            "HandheldShift",
+            "ReviewMovie",
+            "ChannelProof",
+            "ScreenPair"
         );
+    }
+
+    #[test]
+    fn dedicated_pickers_do_not_offer_unrelated_film_tools() {
+        let mut review = Review::default();
+        review.import(include_bytes!("../../../examples/tools/Downstroke.craftplugin")).unwrap();
+        let descriptor = review.descriptor().unwrap();
+        let target = descriptor.targets.iter().find(|t| t.host == Host::FilmCraft).unwrap();
+        assert!(Route::Tool.accepts(target.route));
+        assert!(Route::Cues.accepts(target.route));
+        assert!(!Route::Audio.accepts(target.route));
+        assert!(!Route::Cues.accepts(Route::Tool));
+        assert!(!Route::Tool.accepts(Route::Card));
     }
 
     #[test]

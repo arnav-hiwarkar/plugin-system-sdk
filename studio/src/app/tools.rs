@@ -1,29 +1,17 @@
+use craft_ext::tool::{PRESETS, starter, target_line};
 use craft_plugin_review::{
     Review,
-    field::{audio::Stage, cues::OnsetControls, frames::Wipe, rig::Bend},
-    glow::MAX_PACKAGE_BYTES,
+    field::{audio::Stage, rig::Bend, surfaces::Surface},
     library::Descriptor,
-    tool::{Command, Tool},
+    picture::Profile,
+    tool::{Command, MAX_BYTES, SCHEMA_ID, Tool},
 };
 use eframe::egui::{self, Ui};
 use rfd::FileDialog;
 use std::path::Path;
 
-fn starter(id: &str, title: &str, command: Command) -> Tool {
-    Tool { schema: "craft.tool.1".into(), id: format!("studio.example.{id}"), version: [1, 0, 0], title: title.into(), command }
-}
-
 fn voice() -> Result<Tool, String> {
-    Tool::read(include_bytes!("../../../examples/tools/VoiceLift.json"))
-}
-
-fn starters() -> [Tool; 4] {
-    [
-        starter("matte", "Matte", Command::Matte(Default::default())),
-        starter("rig", "Rig", Command::Rig(Default::default())),
-        starter("wipe", "Wipe", Command::Wipe(Wipe { softness: 0.12, slant: 0.25, reverse: false })),
-        starter("markers", "Markers", Command::Markers(OnsetControls { threshold: 0.35, spacing_ms: 250 })),
-    ]
+    starter("audio", "studio.example.voice-lift")
 }
 
 fn inspect(tool: &Tool) -> Result<Descriptor, String> {
@@ -56,7 +44,13 @@ impl Designer {
         match voice() {
             Ok(tool) => Self::from_tool(tool),
             Err(error) => {
-                let [matte, ..] = starters();
+                let matte = Tool {
+                    schema: SCHEMA_ID.into(),
+                    id: "studio.example.matte".into(),
+                    title: "Matte".into(),
+                    version: [1, 0, 0],
+                    command: Command::Matte(Default::default()),
+                };
                 let mut designer = Self::from_tool(matte);
                 designer.notice = Some(Err(format!("Cannot load Voice Lift. {error}")));
                 designer
@@ -126,15 +120,12 @@ impl Designer {
         }
         if ui.button("Open tool JSON…").clicked() {
             let path = FileDialog::new().add_filter("Tool source", &["json"]).pick_file()?;
-            return self.load(craft_ext::bounded(&path, MAX_PACKAGE_BYTES).map_err(|e| e.to_string()).and_then(|bytes| Tool::read(&bytes)));
+            return self.load(craft_ext::bounded(&path, MAX_BYTES).map_err(|e| e.to_string()).and_then(|bytes| Tool::read(&bytes)));
         }
         ui.label("New");
-        if ui.button("Voice Lift").clicked() {
-            return self.load(voice());
-        }
-        for tool in starters() {
-            if ui.button(tool.title.as_str()).clicked() {
-                return Some(Change::Load(Box::new(tool)));
+        for preset in PRESETS {
+            if ui.button(format!("{} · {}", preset.key, preset.example)).clicked() {
+                return self.load(preset.load());
             }
         }
         None
@@ -173,7 +164,7 @@ impl Designer {
                         .font(egui::TextStyle::Monospace)
                         .desired_rows(15)
                         .desired_width(ui.available_width())
-                        .char_limit(MAX_PACKAGE_BYTES),
+                        .char_limit(MAX_BYTES),
                 )
                 .labelled_by(label)
                 .changed()
@@ -202,13 +193,10 @@ impl Designer {
                     ui.strong(info.operation);
                     ui.label(info.detail);
                     for target in info.targets {
-                        ui.label(format!("{:?} · {} · {}", target.host, target.menu, target.selection));
-                        if let Some(reason) = target.refusal {
-                            ui.label(format!("Unavailable · {reason}"));
-                        }
+                        ui.label(target_line(&target));
                     }
                     ui.label(format!("Permission · {}", info.permission));
-                    ui.small("Saving grants no access. Review the selection in the editor.");
+                    ui.small("Off · Saving grants no access. Review the selection in the editor.");
                     if ui.button("Save JSON and .craftplugin…").clicked()
                         && let Some(folder) = FileDialog::new().pick_folder()
                     {
@@ -233,10 +221,40 @@ impl Designer {
     }
 }
 
+fn delivery_fields(ui: &mut Ui, d: &mut craft_plugin_review::delivery::Delivery) {
+    use craft_plugin_review::delivery::{Codec, Encoder, Signal};
+    ui.horizontal_wrapped(|ui| {
+        for (label, side) in [("Width ", &mut d.width), ("Height ", &mut d.height)] {
+            ui.add(egui::DragValue::new(side).prefix(label).range(64..=4096).speed(2));
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.radio_value(&mut d.signal, Signal::Rec709, "Rec. 709");
+        ui.radio_value(&mut d.signal, Signal::Rec2100Pq, "PQ");
+        ui.radio_value(&mut d.signal, Signal::Rec2100Hlg, "HLG");
+    });
+    if d.signal != Signal::Rec709 {
+        d.codec = Codec::Hevc;
+        d.encoder = Encoder::RequireHardware;
+        ui.small("HDR requires a hardware HEVC Main 10 encoder.");
+    } else {
+        ui.horizontal_wrapped(|ui| {
+            ui.radio_value(&mut d.codec, Codec::H264, "H.264");
+            ui.radio_value(&mut d.codec, Codec::Hevc, "HEVC");
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.radio_value(&mut d.encoder, Encoder::Software, "Software");
+            ui.radio_value(&mut d.encoder, Encoder::PreferHardware, "Prefer hardware");
+            ui.radio_value(&mut d.encoder, Encoder::RequireHardware, "Require hardware");
+        });
+    }
+    ui.small("Use even dimensions. The editor asks you to choose a destination separately.");
+}
+
 fn fields(ui: &mut Ui, tool: &mut Tool) {
     for (label, value) in [("Title", &mut tool.title), ("Package ID", &mut tool.id)] {
         let id = ui.label(label).id;
-        ui.add(egui::TextEdit::singleline(value).desired_width(ui.available_width()).char_limit(MAX_PACKAGE_BYTES)).labelled_by(id);
+        ui.add(egui::TextEdit::singleline(value).desired_width(ui.available_width()).char_limit(MAX_BYTES)).labelled_by(id);
     }
     ui.small("Use your own package ID. Increase the version for revisions.");
     ui.horizontal_wrapped(|ui| {
@@ -282,7 +300,130 @@ fn fields(ui: &mut Ui, tool: &mut Tool) {
                 });
             }
         }
+        Command::Quiet(q) => {
+            ui.add(egui::Slider::new(&mut q.min_pause_ms, q.window_ms..=60_000).text("Minimum pause (ms)"));
+            ui.add(egui::Slider::new(&mut q.after_ms, 0..=10_000).text("Keep after speech (ms)"));
+            ui.add(egui::Slider::new(&mut q.before_ms, 0..=10_000).text("Keep before speech (ms)"));
+        }
+        Command::Emitter(e) => {
+            ui.add(egui::Slider::new(&mut e.drag, 0.0..=20.0).text("Drag"));
+            for (label, value) in ["Horizontal velocity", "Vertical velocity"].into_iter().zip(&mut e.velocity) {
+                ui.add(egui::Slider::new(value, -8.0..=8.0).text(label));
+            }
+        }
+        Command::Retouch(r) => {
+            ui.add(egui::Slider::new(&mut r.detail_radius, 1..=r.tone_radius - 1).text("Detail radius (px)"));
+            ui.add(egui::Slider::new(&mut r.tone_radius, r.detail_radius + 1..=256).text("Tone radius (px)"));
+            ui.add(egui::Slider::new(&mut r.tone_smoothing, 0.0..=1.0).text("Tone smoothing"));
+            ui.add(egui::Slider::new(&mut r.texture_gain, 0.0..=2.0).text("Texture gain"));
+        }
+        Command::Stroke { brush, style } => {
+            ui.add(egui::Slider::new(&mut brush.radius, 0.5..=64.0).text("Brush radius (px)"));
+            ui.add(egui::Slider::new(&mut brush.hardness, 0.0..=1.0).text("Hardness"));
+            ui.add(egui::Slider::new(&mut brush.flow, 0.0..=1.0).text("Flow"));
+            ui.add(egui::Slider::new(&mut style.pressure_curve, -1.0..=1.0).text("Pressure curve"));
+            ui.add(egui::Slider::new(&mut style.tilt_flow, 0.0..=1.0).text("Tilt flow"));
+            ui.add(egui::Slider::new(&mut style.scatter, 0.0..=1.0).text("Scatter"));
+        }
+        Command::Guides(g) => {
+            ui.add(egui::Slider::new(&mut g.columns, 0..=1000).text("Columns"));
+            ui.add(egui::Slider::new(&mut g.rows, 0..=1000).text("Rows"));
+            for (label, count, gap) in [("Column gutter (px)", g.columns, &mut g.column_gutter_px), ("Row gutter (px)", g.rows, &mut g.row_gutter_px)]
+            {
+                if count < 2 {
+                    *gap = 0.0;
+                }
+                ui.add_enabled(count >= 2, egui::DragValue::new(gap).range(0.0..=300_000.0).prefix(label).speed(0.5));
+            }
+        }
+        Command::Shake(s) => {
+            ui.add(egui::Slider::new(&mut s.frequency_hz, 0.1..=40.0).text("Frequency (Hz)"));
+            for (label, offset) in ["X motion (px)", "Y motion (px)"].into_iter().zip(&mut s.translation_px) {
+                ui.add(egui::Slider::new(offset, 0.0..=4096.0).text(label));
+            }
+            ui.add(egui::Slider::new(&mut s.rotation_deg, 0.0..=45.0).text("Rotation (°)"));
+            ui.add(egui::Slider::new(&mut s.shutter_angle, 0.0..=360.0).text("Shutter (°)"));
+        }
+        Command::Mix(m) => {
+            use craft_plugin_review::field::mix::Mode::*;
+            ui.horizontal_wrapped(|ui| {
+                for (mode, name) in [
+                    (SourceOver, "Over"),
+                    (Multiply, "Multiply"),
+                    (Screen, "Screen"),
+                    (Overlay, "Overlay"),
+                    (Difference, "Difference"),
+                    (Darken, "Darken"),
+                    (Lighten, "Lighten"),
+                    (Add, "Add"),
+                ] {
+                    ui.radio_value(&mut m.mode, mode, name);
+                }
+            });
+            ui.add(egui::Slider::new(&mut m.strength, 0.0..=1.0).text("Strength"));
+        }
+        Command::Delivery(d) => delivery_fields(ui, d),
+        Command::Pattern(pattern) => {
+            ui.add(egui::Slider::new(&mut pattern.cells[0], 1..=256).text("Columns"));
+            ui.add(egui::Slider::new(&mut pattern.cells[1], 1..=256).text("Rows"));
+            ui.add(egui::Slider::new(&mut pattern.threshold, 0.0..=1.0).text("Cutout threshold"));
+            ui.add(egui::Slider::new(&mut pattern.feather, 0.005..=0.5).text("Edge softness"));
+            ui.add(egui::Slider::new(&mut pattern.detail, 0.0..=1.0).text("Detail"));
+            ui.add(egui::Slider::new(&mut pattern.relief, 0.0..=1.0).text("Normal strength"));
+        }
+        Command::Surface(surface) => {
+            let phase = match surface {
+                Surface::WaveSheet { amplitude, phase, .. } => {
+                    ui.add(egui::Slider::new(amplitude, 0.0..=0.5).text("Wave amplitude"));
+                    phase
+                }
+                Surface::TwistedRibbon { width, twist, cells, phase } => {
+                    let limit = (f32::from(cells[0]) / 8.0).min(8.0);
+                    ui.add(egui::Slider::new(width, 0.01..=1.0).text("Ribbon width"));
+                    ui.add(egui::Slider::new(twist, -limit..=limit).text("Twist (turns)"));
+                    phase
+                }
+            };
+            ui.add(egui::Slider::new(phase, -1.0..=1.0).text("Phase (turns)"));
+        }
+        Command::Bodies(b) => {
+            ui.add(egui::Slider::new(&mut b.bounce, 0.0..=1.0).text("Bounce"));
+            ui.add(egui::Slider::new(&mut b.friction, 0.0..=1.0).text("Friction"));
+        }
+        Command::Restore(r) => {
+            ui.add(egui::Slider::new(&mut r.strength, 0.0..=1.0).text("Repair strength"));
+        }
+        Command::Picture(picture) => {
+            ui.radio_value(&mut picture.profile, Profile::Srgb, "sRGB");
+            ui.radio_value(&mut picture.profile, Profile::Linear, "Linear");
+            let id = ui.label("Maximum output bytes").id;
+            ui.add(egui::DragValue::new(&mut picture.max_bytes).range(23..=83_886_102)).labelled_by(id);
+        }
+        Command::Captions { max_lines, offset_ms } => {
+            ui.add(egui::Slider::new(max_lines, 1..=512).text("Maximum caption entries"));
+            ui.add(egui::Slider::new(offset_ms, -60_000..=60_000).text("Offset (ms)"));
+        }
+        Command::Art { fit } => {
+            ui.checkbox(fit, "Fit paths to destination");
+        }
+        Command::Track { radius, stabilize } => {
+            ui.add(egui::Slider::new(radius, 1..=16).text("Search radius (px)"));
+            ui.checkbox(stabilize, "Stabilize");
+        }
         Command::Matte(matte) => {
+            use craft_plugin_review::field::matte::Operation;
+            ui.horizontal_wrapped(|ui| {
+                for (value, label) in [
+                    (Operation::CreateChannel, "New channel"),
+                    (Operation::LoadSelection, "Selection"),
+                    (Operation::ReplaceMask, "Replace mask"),
+                    (Operation::AddMask, "Add"),
+                    (Operation::SubtractMask, "Subtract"),
+                    (Operation::IntersectMask, "Intersect"),
+                ] {
+                    ui.radio_value(&mut matte.operation, value, label);
+                }
+            });
             ui.checkbox(&mut matte.invert, "Invert matte");
             ui.checkbox(&mut matte.limit_to_selection, "Limit to current selection");
             let mut limited = matte.range.is_some();
@@ -333,13 +474,15 @@ mod tests {
 
     #[test]
     fn starters_survive_json_and_have_review_targets() {
-        for tool in starters().into_iter().chain([voice().unwrap()]) {
+        for preset in PRESETS {
+            let tool = preset.load().unwrap();
             let mut designer = Designer::from_tool(tool.clone());
             designer.edit_json().unwrap();
             assert!(!designer.dirty());
             designer.use_json().unwrap();
             assert_eq!(designer.tool, tool);
             let info = inspect(&designer.tool).unwrap();
+            assert!(!info.status.enabled);
             assert!(!info.targets.is_empty());
             assert!(!info.permission.is_empty());
         }
@@ -347,7 +490,8 @@ mod tests {
 
     #[test]
     fn invalid_or_swapped_json_stays_dirty_and_preserves_controls() {
-        let [matte, rig, _, _] = starters();
+        let matte = starter("matte", "org.example.matte").unwrap();
+        let rig = starter("rig", "org.example.rig").unwrap();
         let mut designer = Designer::from_tool(matte.clone());
         designer.edit_json().unwrap();
         let mut invalid = matte.clone();
@@ -365,6 +509,30 @@ mod tests {
         designer.use_json().unwrap();
         assert!(designer.dirty());
         assert_eq!(designer.tool, edited);
+    }
+
+    #[test]
+    fn invalid_defaults_preserve_the_last_valid_tool_and_allow_correction() {
+        for (key, pointer, invalid, valid) in [
+            ("stroke", "/command/Stroke/style/scatter", serde_json::json!(1.5), serde_json::json!(0.75)),
+            ("retouch", "/command/Retouch/tone_radius", serde_json::json!(1), serde_json::json!(20)),
+            ("surface", "/command/Surface/amplitude", serde_json::json!(1.5), serde_json::json!(0.25)),
+        ] {
+            let original = starter(key, "org.example.demo").unwrap();
+            let mut designer = Designer::from_tool(original.clone());
+            designer.edit_json().unwrap();
+            let mut draft = serde_json::to_value(&original).unwrap();
+            *draft.pointer_mut(pointer).unwrap() = invalid;
+            designer.source.as_mut().unwrap().text = draft.to_string();
+            assert!(designer.use_json().is_err());
+            assert_eq!(designer.tool, original);
+            assert!(designer.dirty());
+            *draft.pointer_mut(pointer).unwrap() = valid;
+            designer.source.as_mut().unwrap().text = draft.to_string();
+            designer.use_json().unwrap();
+            assert_ne!(designer.tool, original);
+            assert!(!inspect(&designer.tool).unwrap().status.enabled);
+        }
     }
 
     #[test]

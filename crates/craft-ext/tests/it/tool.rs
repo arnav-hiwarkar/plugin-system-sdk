@@ -1,7 +1,8 @@
 use super::run;
-use craft_ext::tool::{save, verify};
+use craft_ext::tool::{PRESETS, save, verify};
 use craft_plugin_review::{
     card::Card,
+    library::Host::{EffectCraft, FilmCraft, PhotoCraft},
     tool::{Command, Tool},
 };
 use std::fs;
@@ -9,7 +10,10 @@ use tempfile::tempdir;
 
 #[test]
 fn starters_build_typed_packages_and_both_inspectors_report_the_same_import() {
-    for kind in ["Audio", "Matte", "Rig", "Bodies", "Wipe", "Markers"] {
+    for kind in [
+        "Audio", "Quiet", "Emitter", "Matte", "Retouch", "Stroke", "Surface", "Rig", "Bodies", "Wipe", "Restore", "Picture", "Markers", "Captions",
+        "Art", "Track", "Pattern", "Guides", "Shake", "Delivery", "Mix",
+    ] {
         let root = tempdir().unwrap();
         let dir = root.path();
         let json = "org.example.demo.json";
@@ -17,6 +21,9 @@ fn starters_build_typed_packages_and_both_inspectors_report_the_same_import() {
         run(dir, &["tool", "new", &kind.to_ascii_lowercase(), "--id", "org.example.demo"], true);
         let source = fs::read(dir.join(json)).unwrap();
         let tool = Tool::read(&source).unwrap();
+        let key = kind.to_ascii_lowercase();
+        let preset = PRESETS.iter().find(|p| p.key == key).unwrap();
+        assert_eq!(tool, Tool { id: "org.example.demo".into(), ..preset.load().unwrap() });
         let editable: serde_json::Value = serde_json::from_slice(&source).unwrap();
         assert!(editable["command"][kind].is_object());
         run(dir, &["tool", "pack", json], true);
@@ -26,8 +33,47 @@ fn starters_build_typed_packages_and_both_inspectors_report_the_same_import() {
         for report in
             [run(dir, &["tool", "inspect", package], true), run(dir, &["inspect", package], true), run(dir, &["tool", "verify", json, package], true)]
         {
+            for target in &d.targets {
+                assert!(report.contains(&format!("{:?}", target.host)));
+                if let Some(reason) = &target.refusal {
+                    assert!(report.contains(reason.as_str()), "{report}");
+                } else {
+                    assert!(!target.menu.is_empty() && !target.selection.is_empty());
+                    assert!(report.contains(&target.menu) && report.contains(&target.selection), "{report}");
+                }
+            }
             for field in [tool.id.as_str(), tool.schema.as_str(), &d.status.digest, &d.permission, &d.operation, "Off"] {
                 assert!(report.contains(field), "{report} missing {field}");
+            }
+        }
+    }
+}
+
+#[test]
+fn mixed_and_unavailable_targets_stay_explicit_and_off() {
+    for (key, expected) in [
+        ("markers", vec![(EffectCraft, true), (FilmCraft, true)]),
+        ("picture", vec![(EffectCraft, true), (FilmCraft, true)]),
+        ("stroke", vec![(PhotoCraft, true)]),
+        ("retouch", vec![(PhotoCraft, true)]),
+        ("pattern", vec![(PhotoCraft, true)]),
+        ("restore", vec![(FilmCraft, true)]),
+        ("surface", vec![(EffectCraft, false)]),
+    ] {
+        let root = tempdir().unwrap();
+        let tool = craft_ext::tool::starter(key, "org.example.demo").unwrap();
+        let receipt = save(root.path(), &tool).unwrap();
+        let descriptor = verify(&root.path().join("org.example.demo.json"), &root.path().join("org.example.demo.craftplugin")).unwrap();
+        assert!(!descriptor.status.enabled);
+        assert_eq!(descriptor.targets.len(), expected.len());
+        for (host, available) in expected {
+            let target = descriptor.targets.iter().find(|t| t.host == host).unwrap();
+            assert_eq!(target.refusal.is_none(), available);
+            let line = receipt.lines().find(|line| line.starts_with(&format!("{host:?} · "))).unwrap();
+            if let Some(reason) = &target.refusal {
+                assert!(line.contains("Unavailable") && line.contains(reason));
+            } else {
+                assert!(line.contains(&target.menu) && line.contains(&target.selection));
             }
         }
     }

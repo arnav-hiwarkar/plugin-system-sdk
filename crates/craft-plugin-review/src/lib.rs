@@ -26,6 +26,7 @@ pub use adapter::Destination;
 pub mod art;
 mod canvas;
 pub mod card;
+pub mod delivery;
 pub mod picture;
 pub mod tool;
 pub use craft_brush_pack as brush;
@@ -91,6 +92,10 @@ enum ReviewedPackage {
 pub struct Review(Option<Import>);
 
 impl Review {
+    pub fn has_package(&self) -> bool {
+        self.0.is_some()
+    }
+
     /// Every attempt retires the previous import and its comparison, even when the new file is invalid.
     pub fn import(&mut self, bytes: &[u8]) -> Result<Status, String> {
         self.clear();

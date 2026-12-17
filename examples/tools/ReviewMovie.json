@@ -1,0 +1,26 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.review-movie",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Review Movie",
+  "command": {
+    "Delivery": {
+      "name": "Review-01",
+      "width": 1920,
+      "height": 1080,
+      "codec": "H264",
+      "signal": "Rec709",
+      "encoder": "PreferHardware",
+      "range": {
+        "Trim": {
+          "start": 24,
+          "end": 144
+        }
+      }
+    }
+  }
+}

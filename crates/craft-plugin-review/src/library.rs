@@ -28,6 +28,22 @@ pub enum Route {
     Card,
     Receipt,
     Tool,
+    Audio,
+    Pauses,
+    Cues,
+    Transition,
+    Repair,
+    Snapshot,
+    Delivery,
+}
+
+impl Route {
+    /// A generic host picker may review any tool. A dedicated editor accepts only its own packages.
+    pub fn accepts(self, offered: Self) -> bool {
+        self == offered
+            || (self == Self::Tool
+                && matches!(offered, Self::Audio | Self::Pauses | Self::Cues | Self::Transition | Self::Repair | Self::Snapshot | Self::Delivery))
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]

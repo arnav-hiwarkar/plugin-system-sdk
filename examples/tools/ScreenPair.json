@@ -1,0 +1,16 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.screen-pair",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Screen Pair",
+  "command": {
+    "Mix": {
+      "mode": "screen",
+      "strength": 0.65
+    }
+  }
+}

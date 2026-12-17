@@ -23,7 +23,7 @@ impl Entry {
         if target.route == Route::Receipt {
             return Err("Inspection only. Open this receipt in Studio.".into());
         }
-        if !routes.is_empty() && !routes.contains(&target.route) {
+        if !routes.is_empty() && !routes.iter().any(|route| route.accepts(target.route)) {
             return Err(format!("Use {} for this package. It needs {}.", target.menu, target.selection));
         }
         Ok(())
