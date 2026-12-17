@@ -4,6 +4,7 @@ mod compare;
 mod compatibility;
 mod golden;
 mod library;
+mod local_copy;
 mod suite;
 mod tool;
 use craft_plugin_review::{Review, glow::ReceiptComparison};

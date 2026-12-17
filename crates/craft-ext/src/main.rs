@@ -19,6 +19,7 @@ mod cpp;
 mod fragment;
 mod library;
 mod live;
+mod local_copy;
 mod mesh;
 mod oracle;
 mod portable;
@@ -57,6 +58,7 @@ fn run() -> Result<()> {
             line(compatibility::CAPABILITIES_USAGE)?;
             line(compatibility::USAGE)?;
             line(compare::USAGE)?;
+            line(local_copy::USAGE)?;
             line("Append --for <editor> [--revision] to live, mesh, portable or spatial to verify and save both editable source and the Off package.")
         }
         ["library", args @ ..] => library::run(args),
@@ -64,6 +66,7 @@ fn run() -> Result<()> {
         ["capabilities", args @ ..] => compatibility::capabilities(args),
         ["compatibility", args @ ..] => compatibility::run(args),
         ["compare", args @ ..] => compare::run(args),
+        ["local-copy", args @ ..] => local_copy::run(args),
         ["portable", rest @ ..] => import_recipe(rest, portable::draft),
         ["audio", args @ ..] => audio::run(args),
         ["live", args @ ..] => import_recipe(args, live::draft),

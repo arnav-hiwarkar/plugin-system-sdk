@@ -16,3 +16,14 @@ Retire publishes `craft-local-<sha256>.retired` and removes only the checked act
 The host must keep the directory stable during confirmation. The SDK rejects linked leaf selections, resolves parents, repeats inspection and checks the record and file contents. Unix compares device and inode. Other targets compare creation times, a weaker check that requires a trusted directory. Portable path operations cannot exclude another process swapping names between checks. A record is local bookkeeping, never proof of authorship or trust.
 
 Publishing and unlinking are separate operations. On ordinary failure the service attempts to undo only names it just created and reports any unresolved cleanup. A crash may leave an incomplete record or both names. Inspect those paths manually and preserve the original. The service never sweeps the folder, overwrites collisions or automatically repairs ambiguous state.
+
+## Command line
+
+Choose an existing private local folder you control. Run the first line and review the resolved paths, action and affected entries. Repeat with the displayed operation key to commit the change.
+
+```sh
+craft-ext local-copy stage examples/suites/CutRoom.craftplugin Library
+craft-ext local-copy stage examples/suites/CutRoom.craftplugin Library --confirm <operation-key>
+```
+
+Substitute the printed key for the placeholder. Use `retire` with the staged destination, then `restore` with the retired destination. Inspect and confirm each separately. The key covers the action, paths, digest and entry details. It does not authenticate the publisher. The CLI reopens the selection each time, so keep the directory stable between invocations. Add `--json` last for a structured report with the operation key, confirmation state and summary.
