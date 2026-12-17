@@ -13,6 +13,7 @@ use std::{
 
 mod audio;
 mod audit;
+mod compare;
 mod compatibility;
 mod cpp;
 mod fragment;
@@ -55,12 +56,14 @@ fn run() -> Result<()> {
             line(craft_ext::suite::USAGE)?;
             line(compatibility::CAPABILITIES_USAGE)?;
             line(compatibility::USAGE)?;
+            line(compare::USAGE)?;
             line("Append --for <editor> [--revision] to live, mesh, portable or spatial to verify and save both editable source and the Off package.")
         }
         ["library", args @ ..] => library::run(args),
         ["audit", args @ ..] => audit::run(args),
         ["capabilities", args @ ..] => compatibility::capabilities(args),
         ["compatibility", args @ ..] => compatibility::run(args),
+        ["compare", args @ ..] => compare::run(args),
         ["portable", rest @ ..] => import_recipe(rest, portable::draft),
         ["audio", args @ ..] => audio::run(args),
         ["live", args @ ..] => import_recipe(args, live::draft),

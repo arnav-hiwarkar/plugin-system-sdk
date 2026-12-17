@@ -37,6 +37,7 @@ pub mod picture;
 pub mod suite;
 pub mod tool;
 pub mod track_data;
+pub mod update;
 pub use craft_brush_pack as brush;
 pub use craft_field as field;
 mod carrier;
