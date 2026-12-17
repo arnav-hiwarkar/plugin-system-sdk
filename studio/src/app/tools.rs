@@ -1,5 +1,6 @@
 mod compose;
 mod finish;
+mod inspection;
 
 use craft_ext::tool::{PRESETS, starter, target_line};
 use craft_plugin_review::{
@@ -18,7 +19,6 @@ fn voice() -> Result<Tool, String> {
 }
 
 fn inspect(tool: &Tool) -> Result<Descriptor, String> {
-    tool.validate()?;
     let mut review = Review::default();
     review.import(&tool.pack()?)?;
     review.descriptor()
@@ -50,6 +50,7 @@ struct Source {
 
 pub(super) struct Designer {
     tool: Tool,
+    report: inspection::Inspection,
     baseline: Option<Tool>,
     source: Option<Source>,
     pending: Option<Change>,
@@ -76,7 +77,7 @@ impl Designer {
     }
 
     fn from_tool(tool: Tool) -> Self {
-        Self { baseline: Some(tool.clone()), tool, source: None, pending: None, notice: None }
+        Self { report: Default::default(), baseline: Some(tool.clone()), tool, source: None, pending: None, notice: None }
     }
 
     pub(super) fn dirty(&self) -> bool {
@@ -239,9 +240,9 @@ impl Designer {
                 return false;
             }
             ui.separator();
-            match inspect(&self.tool) {
+            match self.report.current(&self.tool) {
                 Ok(info) => {
-                    inspection(ui, &info);
+                    inspection(ui, info);
                     if ui.button("Save JSON and .craftplugin…").clicked()
                         && let Some(folder) = FileDialog::new().pick_folder()
                     {
