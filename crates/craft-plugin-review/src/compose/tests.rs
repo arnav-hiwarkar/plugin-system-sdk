@@ -1,0 +1,88 @@
+use super::*;
+
+fn node(name: &str, op: Op) -> Node {
+    Node { name: name.into(), op }
+}
+
+fn edge(from: &str, port: Port, to: &str) -> Edge {
+    Edge { from: from.into(), to: to.into(), port }
+}
+
+fn curves() -> Graph {
+    let mut lifted = Curves::default();
+    lifted.master[0][1] = 12;
+    Graph {
+        schema: SCHEMA_ID.into(),
+        id: "studio.example.print".into(),
+        version: [1, 0, 0],
+        title: "Print".into(),
+        nodes: vec![node("base", Op::Selection), node("print", Op::Curves(Curves::default())), node("lift", Op::Curves(lifted))],
+        edges: vec![edge("lift", Port::Layers, "print"), edge("base", Port::Layers, "lift")],
+        output: "print".into(),
+    }
+}
+
+#[test]
+fn edge_order_survives_all_three_photo_routes() {
+    let mut g = curves();
+    let Command::CurveStack(adjustments) = g.compile().unwrap().command else { panic!() };
+    assert_eq!(Op::Curves(adjustments[0].clone()), g.nodes[2].op);
+    assert_eq!(Op::Curves(adjustments[1].clone()), g.nodes[1].op);
+    g.nodes[0].op = Op::Channels { blend: Combine::Subtract, invert: true };
+    assert_eq!(g.compile().unwrap().command, Command::Develop(Develop { blend: Combine::Subtract, invert: true, adjustments: adjustments.clone() }));
+
+    let matte = Matte { limit_to_selection: true, ..Default::default() };
+    g.nodes[0].op = Op::Mask(matte.clone());
+    g.edges[1].port = Port::Mask;
+    let mut plan = Finish { matte, retouch: None, adjustments };
+    assert_eq!(g.compile().unwrap().command, Command::Finish(plan.clone()));
+    g.nodes.push(node("repair", Op::Repair(Retouch::default())));
+    g.edges[1].to = "repair".into();
+    g.edges.push(edge("repair", Port::Layers, "lift"));
+    plan.retouch = Some(Retouch::default());
+    let tool = Graph::read(&serde_json::to_vec(&g).unwrap()).unwrap().compile().unwrap();
+    assert_eq!(tool.command, Command::Finish(plan));
+    assert_eq!(Tool::read(&serde_json::to_vec(&tool).unwrap()).unwrap(), tool);
+}
+
+#[test]
+fn invalid_connections_never_drop_a_node_or_choose_a_winner() {
+    let reject = |change: fn(&mut Graph), message: &str| {
+        let mut g = curves();
+        change(&mut g);
+        let reason = g.compile().unwrap_err();
+        assert!(reason.contains(message), "{reason}");
+    };
+    reject(|g| g.output = "gone".into(), "Unknown");
+    reject(|g| g.edges[0].from = "gone".into(), "Unknown");
+    reject(|g| g.nodes[0].name = "lift".into(), "Duplicate");
+    reject(|g| g.edges[1].to = "print".into(), "Conflicting");
+    reject(|g| g.edges[0].from = "base".into(), "branch");
+    reject(|g| g.edges[0].port = Port::Cuts, "Incompatible");
+    reject(|g| g.nodes[1].op = Op::Repair(Retouch::default()), "Incompatible");
+    reject(|g| g.output = "lift".into(), "unused");
+    reject(|g| g.edges[1].from = "print".into(), "Cycle");
+    reject(|g| g.nodes.resize(7, node("extra", Op::Selection)), "nodes");
+    reject(|g| g.edges.resize(6, edge("x", Port::Cuts, "y")), "edges");
+}
+
+#[test]
+fn cannot_override_scope_or_bypass_native_limits() {
+    let mut g = curves();
+    let mut json = serde_json::to_value(&g).unwrap();
+    json["permission"] = "custom".into();
+    assert!(Graph::read(&serde_json::to_vec(&json).unwrap()).is_err());
+    assert!(Graph::read(&vec![b' '; MAX_BYTES + 1]).is_err());
+
+    g.nodes[0].op = Op::Mask(Matte::default());
+    g.edges[1].port = Port::Mask;
+    assert!(g.compile().is_err()); // unscoped mask
+    g.nodes[0].op = Op::Mask(Matte { limit_to_selection: true, ..Default::default() });
+    for name in ["third", "fourth", "fifth"] {
+        g.nodes.push(node(name, Op::Curves(Curves::default())));
+        g.edges.push(edge(&g.output, Port::Layers, name));
+        g.output = name.into();
+    }
+    assert_eq!(g.nodes.len(), MAX_NODES);
+    assert!(g.compile().is_err()); // fifth adjustment
+}
