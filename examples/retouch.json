@@ -1,0 +1,6 @@
+{
+  "detail_radius": 3,
+  "tone_radius": 12,
+  "tone_smoothing": 0.45,
+  "texture_gain": 0.9
+}

@@ -1,0 +1,8 @@
+{
+  "pressure_curve": 0.5,
+  "tilt_offset": 0.75,
+  "tilt_flow": 0.25,
+  "spacing": 0.4,
+  "scatter": 0.12,
+  "seed": 731
+}

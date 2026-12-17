@@ -2,6 +2,7 @@
 //! check against the capabilities it offers, and paint into an 8-bit mask as ordered dabs.
 
 pub mod holdout;
+pub mod strokes;
 use serde::{Deserialize, Serialize};
 
 /// The only pack format this crate reads.
