@@ -95,3 +95,9 @@ binding. On cancel, stale preview, changed selection, transform or revision,
 discard the pending edit. Recheck identity, locks and native limits immediately
 before one undoable apply. Consume approval and retain only native editable
 paths. Adapters own these checks. The byte API has no approval state.
+
+For publication, call `Art::save_new` with the exact preview bytes and
+an absolute destination in a trusted local folder chosen by the user. The
+writer validates, synchronizes and rereads a private sibling before creating
+the final link. Existing destinations and filesystems without hard-link
+support refuse publication. Temporary-file cleanup is best effort.

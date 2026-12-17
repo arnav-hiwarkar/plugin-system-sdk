@@ -151,6 +151,13 @@ impl Import {
 }
 
 impl Art {
+    /// Publish the exact reviewed bytes to a new file in a host-approved local directory.
+    /// Validation and staging must both succeed before the destination becomes visible.
+    pub fn save_new(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+        Self::read(bytes)?;
+        crate::output::StagedFile::prepare(path, bytes, || Ok(()))?.publish()
+    }
+
     pub fn read(bytes: &[u8]) -> Result<Import, String> {
         if bytes.len() > MAX_BYTES {
             return Err("Art exceeds 512 KiB.".into());
@@ -209,6 +216,22 @@ impl Art {
 mod tests {
     use super::*;
     const EXAMPLE: &str = include_str!("../../../examples/art/ribbon.json");
+
+    #[test]
+    fn write_new_preserves_exact_bytes_and_an_existing_destination() {
+        let dir = std::env::temp_dir().join(format!("craft-art-new-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("shape.json");
+        assert!(Art::save_new(&file, b"{}").is_err());
+        assert!(!file.exists());
+        Art::save_new(&file, EXAMPLE.as_bytes()).unwrap();
+        let changed = format!("{EXAMPLE} ");
+        assert!(Art::save_new(&file, changed.as_bytes()).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), EXAMPLE.as_bytes());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_file(&file).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn exact_input_identity_and_native_round_trip() {
