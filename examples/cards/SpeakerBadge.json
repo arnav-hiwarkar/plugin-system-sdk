@@ -1,0 +1,21 @@
+{
+  "schema": "craft.card.1",
+  "id": "studio.example.speaker-badge",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Speaker Badge",
+  "headline": {
+    "id": "speaker",
+    "label": "Speaker and role",
+    "max_bytes": 200,
+    "default": "Mina Park · Design Lead"
+  },
+  "badge": {
+    "id": "live",
+    "label": "Show live indicator",
+    "default": true
+  }
+}

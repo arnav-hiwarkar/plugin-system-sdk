@@ -1,0 +1,21 @@
+{
+  "schema": "craft.card.1",
+  "id": "studio.example.league-score",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "League Score",
+  "headline": {
+    "id": "score",
+    "label": "Score line",
+    "max_bytes": 80,
+    "default": "North 3 – 2 West"
+  },
+  "badge": {
+    "id": "final",
+    "label": "Show final whistle badge",
+    "default": false
+  }
+}

@@ -447,10 +447,14 @@ impl Offer {
 /// Single-use adoption right. Drop on Cancel. T must identify the document, selection and content revision.
 #[derive(Debug)]
 pub struct Grant<T> {
-    import: Weak<Signals>,
-    target: T,
+    scope: Scope<T>,
     settings: Settings,
-    cancellation: Cancellation,
+}
+
+#[derive(Debug)]
+pub(super) struct Scope<T> {
+    target: T,
+    pub(super) cancellation: Cancellation,
 }
 
 #[derive(Default, Debug)]
@@ -527,7 +531,7 @@ impl Cancellation {
     }
 }
 
-impl<T> Drop for Grant<T> {
+impl<T> Drop for Scope<T> {
     fn drop(&mut self) {
         self.cancellation.cancel();
     }
@@ -544,6 +548,7 @@ const STALE: &str = "The package or target changed. Review again. Nothing was ap
 impl Review {
     /// A file picker may accept more than one explicit native operation.
     pub fn offer_one_of(&self, supported: &[Reference], capabilities: Capabilities) -> Result<Offer, String> {
+        self.require_recipe_picker()?;
         let operation = self.operation().ok_or("Choose an editor recipe or a reference package.")?;
         if !supported.contains(&operation) {
             let choices = supported.iter().map(|s| s.name()).collect::<Vec<_>>().join(" or ");
@@ -559,6 +564,7 @@ impl Review {
 
     pub fn offer_with(&self, supported: Reference, capabilities: Capabilities) -> Result<Offer, String> {
         let import = self.0.as_ref().ok_or("Import a package for review first.")?;
+        self.require_recipe_picker()?;
         let settings = import.package.settings().ok_or("Glow is available for receipt review only.")?;
         let wanted = settings.operation();
         if wanted != supported {
@@ -725,8 +731,31 @@ impl Review {
             return Err("Receipt did not match. Review the file again.".into());
         }
         let target = resolve()?;
-        let cancellation = Cancellation { import: current.import.clone(), grant: Arc::new(Signals::default()), request: None };
-        Ok(Grant { import: current.import, target, settings: current.settings, cancellation })
+        Ok(Grant { scope: Scope::new(current.import, target), settings: current.settings })
+    }
+
+    fn require_recipe_picker(&self) -> Result<(), String> {
+        if matches!(self.0.as_ref().map(|i| &i.package), Some(crate::ReviewedPackage::Card { .. })) {
+            return Err("This package edits template fields. Open the card tool and select a compatible template instance.".into());
+        }
+        Ok(())
+    }
+}
+
+impl<T: PartialEq> Scope<T> {
+    pub(super) fn new(import: Weak<Signals>, target: T) -> Self {
+        Self { target, cancellation: Cancellation { import, grant: Arc::new(Signals::default()), request: None } }
+    }
+
+    pub(super) fn check(&self, review: &Review, current: &T) -> Result<(), String> {
+        if self.cancellation.is_cancelled()
+            || !review.0.as_ref().is_some_and(|i| self.cancellation.import.ptr_eq(&Arc::downgrade(&i.identity)))
+            || current != &self.target
+        {
+            self.cancellation.cancel();
+            return Err(STALE.into());
+        }
+        Ok(())
     }
 }
 
@@ -761,22 +790,16 @@ impl BoundProgram {
 impl<T: PartialEq> Grant<T> {
     /// Recheck before reading input and when returning a private result. A failed check is terminal.
     pub fn check(&self, review: &Review, current: &T) -> Result<Settings, String> {
-        if self.cancellation.is_cancelled()
-            || !review.0.as_ref().is_some_and(|i| self.import.ptr_eq(&Arc::downgrade(&i.identity)))
-            || current != &self.target
-        {
-            self.cancel();
-            return Err(STALE.into());
-        }
+        self.scope.check(review, current)?;
         Ok(self.settings)
     }
 
     pub fn cancel(&self) {
-        self.cancellation.cancel();
+        self.scope.cancellation.cancel();
     }
 
     pub fn cancellation(&self) -> Cancellation {
-        self.cancellation.clone()
+        self.scope.cancellation.clone()
     }
 
     /// Borrow the expression from this import only, after validating the native target.

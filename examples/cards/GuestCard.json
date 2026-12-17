@@ -1,0 +1,21 @@
+{
+  "schema": "craft.card.1",
+  "id": "studio.example.guest-card",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Guest Card",
+  "headline": {
+    "id": "guest",
+    "label": "Guest name",
+    "max_bytes": 160,
+    "default": "Ada Reyes"
+  },
+  "badge": {
+    "id": "badge",
+    "label": "Show badge",
+    "default": true
+  }
+}

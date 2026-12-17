@@ -25,6 +25,7 @@ pub use adapter::Adapter;
 #[cfg(feature = "author")]
 pub use adapter::Destination;
 mod canvas;
+pub mod card;
 mod carrier;
 mod controls;
 pub mod panel;
@@ -73,6 +74,7 @@ struct Import {
 #[derive(Debug)]
 enum ReviewedPackage {
     Glow(Package),
+    Card { card: Box<card::Card>, digest: String },
     Recipe { recipe: Box<recipe::Recipe>, digest: String },
     Reference { operation: Reference, digest: String },
 }
@@ -130,6 +132,7 @@ impl Review {
 impl Import {
     fn status(&self) -> Status {
         let (id, version, finishes) = match &self.package {
+            ReviewedPackage::Card { card, .. } => (card.id.as_str(), card.version, Vec::new()),
             ReviewedPackage::Recipe { recipe, .. } => (recipe.id.as_str(), recipe.version, Vec::new()),
             ReviewedPackage::Glow(package) => (package.id(), package.version(), package.finishes().to_vec()),
             ReviewedPackage::Reference { operation, .. } => (operation.id(), reference::VERSION, Vec::new()),
@@ -142,6 +145,13 @@ impl Import {
 impl ReviewedPackage {
     fn read(bytes: &[u8]) -> Result<Self, String> {
         let data = carrier::read(bytes, glow::MAX_DECLARATION).ok_or_else(|| GlowValidationError::Framing.to_string())?;
+        if data.starts_with(br#"{"schema":"craft.card."#) {
+            let card = card::Card::read(data)?;
+            if serde_json::to_vec(&card).map_err(|e| e.to_string())? != data {
+                return Err("Repack this card to produce canonical bytes.".into());
+            }
+            return Ok(Self::Card { card: Box::new(card), digest: package_digest(bytes) });
+        }
         if data.starts_with(br#"{"schema":"craft.recipe."#) {
             return Ok(Self::Recipe { recipe: Box::new(recipe::Recipe::read_member(data)?), digest: package_digest(bytes) });
         }
@@ -156,12 +166,13 @@ impl ReviewedPackage {
         match self {
             Self::Reference { operation, .. } => Some(operation.defaults()),
             Self::Recipe { recipe, .. } => Some(recipe.settings),
-            Self::Glow(_) => None,
+            Self::Glow(_) | Self::Card { .. } => None,
         }
     }
 
     fn receipt_identity(&self) -> (&str, &'static str) {
         match self {
+            Self::Card { digest, .. } => (digest, card::SCHEMA_ID),
             Self::Glow(package) => (package.digest(), glow::SCHEMA_ID),
             Self::Recipe { digest, .. } => (digest, recipe::SCHEMA_ID),
             Self::Reference { digest, .. } => (digest, reference::SCHEMA_ID),
