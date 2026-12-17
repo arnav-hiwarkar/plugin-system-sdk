@@ -1,4 +1,5 @@
 mod fragment;
+mod graph;
 
 use craft_plugin_review::{Block, Combine, Draft, Op, Template, reference::Reference};
 use eframe::egui::{self, Ui};
@@ -22,6 +23,7 @@ pub struct Workspace {
     blocks: Vec<Block>,
     pad: Option<Pad>,
     fragment: Option<fragment::Panel>,
+    graph: Option<graph::Panel>,
     selected: usize,
     dirty: bool,
     detach: bool,
@@ -41,6 +43,7 @@ impl Workspace {
             source: draft.source()?,
             pad: None,
             fragment: None,
+            graph: None,
             selected: blocks.len().saturating_sub(1),
             blocks,
             dirty: false,
@@ -460,7 +463,23 @@ impl Workspace {
         if let Some(e) = &self.import_error {
             ui.colored_label(ui.visuals().error_fg_color, e.as_str());
         }
-        self.list(ui);
+        ui.horizontal(|ui| {
+            if ui.selectable_label(self.graph.is_none(), "List").clicked() {
+                self.graph = None;
+            }
+            if ui.selectable_label(self.graph.is_some(), "Graph").clicked() && self.graph.is_none() {
+                let mut panel = graph::Panel::default();
+                panel.predict(self.rebuild(&self.blocks).as_ref().ok());
+                self.graph = Some(panel);
+            }
+        });
+        if let Some(panel) = &mut self.graph {
+            if !changed {
+                changed |= panel.show(ui, &mut self.blocks, &mut self.selected, self.original.settings.operation());
+            }
+        } else {
+            self.list(ui);
+        }
         changed |= self.tools(ui);
         changed |= self.branch_tools(ui);
         if !changed {
@@ -538,10 +557,14 @@ impl Workspace {
         if changed || inspected != self.inspected() {
             self.import_error = None;
             self.dirty |= changed;
+            let full = (changed && self.graph.is_some()).then(|| self.rebuild(&self.blocks));
+            if let (Some(panel), Some(result)) = (&mut self.graph, &full) {
+                panel.predict(result.as_ref().ok());
+            }
             let preview = match self.inspected() {
                 Some(index) => Block::branch(&self.blocks, index).and_then(|branch| self.rebuild(&branch)),
                 None if !self.dirty => Ok(self.original.clone()),
-                None => self.rebuild(&self.blocks),
+                None => full.unwrap_or_else(|| self.rebuild(&self.blocks)),
             };
             match preview {
                 Ok(draft) => {
@@ -570,6 +593,16 @@ impl Workspace {
             }
         })
         .inner
+    }
+}
+
+fn port_names(op: Op, target: Reference) -> &'static [&'static str] {
+    if op == Op::Outputs && target == Reference::Dialogue {
+        &["votes", "mics", "fade"][..]
+    } else if op == Op::Outputs && target == Reference::Pulse {
+        &["weights", "color", "tone"][..]
+    } else {
+        op.ports()
     }
 }
 
@@ -627,13 +660,7 @@ fn properties(ui: &mut Ui, prior: &[Block], b: &mut Block, target: Reference, la
             "Shape = size, streak and ring fractions. Use 1 for the full setting."
         });
     }
-    let ports = if b.op == Op::Outputs && target == Reference::Dialogue {
-        &["votes", "mics", "fade"][..]
-    } else if b.op == Op::Outputs && target == Reference::Pulse {
-        &["weights", "color", "tone"][..]
-    } else {
-        b.op.ports()
-    };
+    let ports = port_names(b.op, target);
     for (i, label) in ports.iter().enumerate() {
         let input = &mut b.inputs[i];
         let selected = prior.get(usize::from(*input)).map_or("Choose…", |p| p.name.as_str());
