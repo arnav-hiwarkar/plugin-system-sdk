@@ -1,4 +1,5 @@
 mod cards;
+mod library;
 mod live;
 mod workspace;
 use crate::{
@@ -40,6 +41,7 @@ pub struct Studio {
     learner: Option<crate::learning::Learner>,
     baker: Option<crate::bake::Dialog>,
     cards: Option<cards::Designer>,
+    library: library::Browser,
     gallery: Option<crate::gallery::Gallery>,
     view: View,
     media: crate::media::SampleMedia,
@@ -95,6 +97,7 @@ impl Studio {
             notice: None,
             preview: Preview::new(),
             cards: None,
+            library: Default::default(),
             gallery: None,
             learner: None,
             baker: None,
@@ -338,6 +341,9 @@ impl Studio {
             if let Some(panel) = &self.presentation {
                 let changes = panel.changed_styles();
                 ui.label(format!("{} controls · {changes} styles changed", panel.controls.len()));
+                return;
+            }
+            if self.library.button(ui) {
                 return;
             }
             if ui.button("Card designer…").clicked() {
@@ -993,7 +999,9 @@ impl eframe::App for Studio {
         if ui.ctx().drag_started_id().is_some() || (ui.ctx().dragged_id().is_none() && ui.ctx().drag_stopped_id().is_none()) {
             self.gesture = None;
         }
-        self.update_sample(ui.ctx());
+        if !self.library.visible() {
+            self.update_sample(ui.ctx());
+        }
         egui::CentralPanel::default().show(ui, |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(10.0, 8.0);
             ui.spacing_mut().interact_size.y = 24.0;
@@ -1013,6 +1021,10 @@ impl eframe::App for Studio {
                 {
                     self.replace(ui.ctx(), action);
                 }
+                return;
+            }
+            if self.library.visible() {
+                self.library.show(ui);
                 return;
             }
             if let Some(cards) = &mut self.cards {
@@ -1070,7 +1082,7 @@ impl eframe::App for Studio {
                 ui.set_min_width(ui.available_width());
                 self.toolbar(ui);
             });
-            if self.pending.is_some() || self.gallery.is_some() || self.cards.is_some() {
+            if self.pending.is_some() || self.library.visible() || self.gallery.is_some() || self.cards.is_some() {
                 ui.ctx().request_repaint();
                 return;
             }

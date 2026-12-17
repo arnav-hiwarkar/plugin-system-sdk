@@ -8,6 +8,36 @@ Use the kit and editors from the same local handoff. These are development inter
 The source and package pairs in [examples/recipes](../examples/recipes/) are ready for the
 editor workflow. The desktop builds are local development builds.
 
+## Browse packages without enabling them
+
+In Studio choose **Package library…**, choose a local folder and search for a package.
+Use the favorites filter to revisit a short list. **Inspect** checks the selected file
+again and shows its requested access, digest, version and each recipient’s selection
+requirements or reason for refusal. An exact match to a bundled recipe also shows
+the example description. Changing a filename leaves that match intact.
+Use **Back to draft** to return to your work. To apply a package, open it separately
+in the recipient editor and review the actual selection there.
+
+```sh
+craft-ext library examples/recipes
+craft-ext library examples/cards --json
+```
+
+Both views scan only the selected folder’s immediate `.craftplugin` files. No source
+file is required. Nothing is installed, enabled or run. A complete scan succeeds
+even when individual files fail. A folder error or a scan limit stops the command
+without a partial report. Keep each folder within 1,024 entries and 256 packages.
+
+The JSON schema `craft.library.1` contains `entries` and `rejected`. Each entry has
+a file basename, a `descriptor` with Off status, operation, permission, detail and
+recipient targets, an optional `example` and a `conflict` flag. Check each target’s
+`refusal` before recommending an editor. Rejected files have a basename in `file`
+and an explanation in `reason`. Different bytes with the same ID and version
+block review of every conflicting copy. Move one revision out or give it a new
+version and repack, then refresh. Identical copies can coexist.
+
+Use the separate audit below when sharing editable recipes.
+
 ## Check a folder before sharing
 
 Keep each editable recipe and its package together, for example `Aureole.json` and

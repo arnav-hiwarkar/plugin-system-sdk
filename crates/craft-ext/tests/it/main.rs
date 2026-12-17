@@ -1,6 +1,7 @@
 mod audit;
 mod card;
 mod golden;
+mod library;
 use craft_plugin_review::{Review, glow::ReceiptComparison};
 use sha2::{Digest, Sha256};
 use std::{

@@ -230,6 +230,8 @@ impl Template {
 #[derive(Debug)]
 pub struct TemplateInfo {
     pub template: Template,
+    /// Digest of the canonical package before any edits or ID changes.
+    pub digest: String,
     pub api: [u16; 2],
     pub destinations: Vec<crate::Destination>,
     pub permission: &'static str,
@@ -256,7 +258,7 @@ impl Template {
         }
         let recipe = draft.lower()?;
         let mut review = crate::Review::default();
-        review.import(&recipe.pack()?)?;
+        let digest = review.import(&recipe.pack()?)?.digest;
         let offer = review.offer_with(self.operation, crate::Capabilities::ALL)?;
         let destinations = offer.destinations();
         if let Some(editor) = self.showcase {
@@ -321,6 +323,7 @@ impl Template {
         }
         Ok(TemplateInfo {
             template: self,
+            digest,
             api: recipe.api,
             destinations,
             permission: offer.permission,
@@ -336,6 +339,11 @@ impl Template {
     pub fn index() -> &'static [Result<TemplateInfo, String>] {
         static INDEX: std::sync::OnceLock<Vec<Result<TemplateInfo, String>>> = std::sync::OnceLock::new();
         INDEX.get_or_init(|| Self::ALL.iter().map(|t| t.info().map_err(|e| format!("{} · {e}", t.name))).collect())
+    }
+
+    /// Match bundled metadata by content, even if the package file was renamed.
+    pub fn by_digest(digest: &str) -> Option<&'static TemplateInfo> {
+        Self::index().iter().flatten().find(|info| info.digest == digest)
     }
 
     /// Match every search term against a template. Only compatible destinations satisfy the editor filter.
