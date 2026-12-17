@@ -1,4 +1,5 @@
 //! Offline discovery. A list entry is descriptive only. A fresh import starts Off.
+use crate::contract::Contract;
 use crate::{Capabilities, PreviewTask, Review, ReviewedPackage, Status, adapter::Surface, read_package};
 use serde::Serialize;
 use std::{
@@ -61,6 +62,7 @@ pub struct Target {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Descriptor {
+    pub contract: Contract,
     pub status: Status,
     pub title: String,
     pub operation: String,
@@ -119,6 +121,7 @@ impl Review {
                     *illustration = Illustration::Wipe { slant: w.slant, reverse: w.reverse, softness: w.softness };
                 }
                 Ok(Descriptor {
+                    contract: Contract::tool(&tool.command),
                     title: tool.title.clone(),
                     status,
                     operation: tool.command.name().into(),
@@ -142,6 +145,7 @@ impl Review {
                 .collect();
                 Ok(Descriptor {
                     status,
+                    contract: Contract::card(),
                     title: card.title.clone(),
                     operation: "Card".into(),
                     targets,
@@ -159,6 +163,7 @@ impl Review {
                 title,
                 status,
                 operation: "Glow receipt".into(),
+                contract: Contract::receipt(),
                 permission: "Inspect only".into(),
                 detail: "Receipt comparison only. Choose a Grade optical stack for an editable glow.".into(),
                 targets: vec![Target {
@@ -196,7 +201,12 @@ impl Review {
                     detail.push_str(" · ");
                     detail.push_str(summary);
                 }
-                Ok(Descriptor { status, title, operation: op.name().into(), permission: offer.permission.into(), detail, targets })
+                let api = match &import.package {
+                    ReviewedPackage::Recipe { recipe, .. } => Some(recipe.api),
+                    _ => None,
+                };
+                let contract = Contract::recipe(op, offer.required, api);
+                Ok(Descriptor { contract, status, title, operation: op.name().into(), permission: offer.permission.into(), detail, targets })
             }
         }
     }
@@ -221,17 +231,7 @@ pub struct Entry {
 impl Entry {
     pub fn target(&self, host: Host) -> Result<&Target, String> {
         self.check_conflict()?;
-        let target = self.descriptor.targets.iter().find(|t| t.host == host).ok_or_else(|| {
-            if self.descriptor.operation == "Glow receipt" {
-                self.descriptor.detail.clone()
-            } else {
-                format!("{} does not have a handler in {host:?}.", self.descriptor.operation)
-            }
-        })?;
-        match &target.refusal {
-            Some(reason) => Err(reason.clone()),
-            None => Ok(target),
-        }
+        self.descriptor.target(host)
     }
 
     fn check_conflict(&self) -> Result<(), String> {

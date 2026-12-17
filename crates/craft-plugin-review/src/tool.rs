@@ -52,6 +52,7 @@ pub enum Command {
     Mix(craft_field::mix::Mix),
     Shake(craft_field::shake::Shake),
     Quiet(craft_field::quiet::Quiet),
+    CutNotes { quiet: craft_field::quiet::Quiet, prefix: String },
     Emitter(craft_field::emitter::Emitter),
     Matte(matte::Matte),
     Retouch(craft_field::retouch::Retouch),
@@ -137,7 +138,10 @@ impl Command {
                 }
             }
             Self::Shake(s) => s.validate(),
-            Self::Quiet(q) => q.validate(),
+            Self::CutNotes { prefix, .. } if prefix.trim().is_empty() || prefix.chars().count() > 32 || prefix.chars().any(char::is_control) => {
+                Err("Choose a nonblank marker prefix of up to 32 printable characters.")
+            }
+            Self::Quiet(q) | Self::CutNotes { quiet: q, .. } => q.validate(),
             Self::Emitter(e) => e.validate(),
             Self::Audio(chain) => chain.validate_for(audio::Format::new(48_000, 2)?),
             Self::Matte(m) => m.validate(),
@@ -188,6 +192,7 @@ impl Command {
             Self::Flow(_) => "Pixel motion",
             Self::Shake(_) => "Handheld motion",
             Self::Quiet(_) => "Quiet edits",
+            Self::CutNotes { .. } => "Annotated cuts",
             Self::Emitter(_) => "Particle emitter",
             Self::Audio(_) => "Audio Chain",
             Self::Matte(_) => "Luminosity Mask",
@@ -209,6 +214,9 @@ impl Command {
 
     pub fn permission(&self) -> &'static str {
         match self {
+            Self::CutNotes { .. } => {
+                "Read approved audio, trim linked ranges, remap approved captions, shift individually approved markers and add approved join comments."
+            }
             Self::Quiet(_) => "Read approved audio, trim linked ranges and remap only approved caption tracks.",
             Self::Emitter(_) => "Sample the approved emission source and bake a particle layer.",
             Self::Audio(_) => "Read one audio clip and add a processing chain, replacing its existing Audio Chain if present.",
@@ -239,7 +247,7 @@ impl Command {
             Self::Matte(m) if m.operation == matte::Operation::LoadSelection => "Read approved coverage and replace the current selection.",
             Self::Matte(_) => "Read approved coverage and edit one mask or channel.",
             Self::Pattern(_) => "Create or regenerate a tile layer and four material channels. Re-edit checks the saved output.",
-            Self::Surface(_) => "Create a native 3D mesh in the approved composition.",
+            Self::Surface(_) => "Create a native 3D mesh or regenerate approved, unmodified geometry in the composition.",
             Self::Rig(_) => "Sample approved controller transforms and bake rotations on two bones.",
             Self::Bodies(_) => "Read selected shapes and bake their positions and rotations.",
             Self::Wipe(_) => "Read both approved sources and apply one transition.",
@@ -254,34 +262,7 @@ impl Command {
 
     pub(crate) fn targets(&self) -> Vec<Target> {
         use Host::*;
-        let hosts: &[Host] = match self {
-            Self::ReviewNotes { .. } | Self::Spectrum(_) | Self::Audio(_) | Self::Quiet(_) | Self::Restore(_) => &[FilmCraft],
-            Self::Finish(_)
-            | Self::Develop(_)
-            | Self::Place { .. }
-            | Self::Fusion(_)
-            | Self::CurveStack(_)
-            | Self::Matte(_)
-            | Self::Pattern(_)
-            | Self::Retouch(_)
-            | Self::Stroke { .. } => &[PhotoCraft],
-            Self::Curves(_) | Self::Match(_) => &[FilmCraft, PhotoCraft],
-            Self::Art { .. } | Self::Guides(_) | Self::Mix(_) | Self::Filter(_) => &[EffectCraft, PhotoCraft],
-            Self::Lighting { .. }
-            | Self::Reveal(_)
-            | Self::Duplicate { .. }
-            | Self::CloneKeys { .. }
-            | Self::Surface(_)
-            | Self::Shake(_)
-            | Self::Emitter(_)
-            | Self::Rig(_)
-            | Self::Bodies(_)
-            | Self::Track { .. } => &[EffectCraft],
-            Self::Beats(_) | Self::Flow(_) | Self::Delivery(_) | Self::Wipe(_) | Self::Picture(_) | Self::Markers(_) | Self::Captions { .. } => {
-                &[EffectCraft, FilmCraft]
-            }
-        };
-        hosts
+        self.registration().hosts
             .iter()
             .map(|&host| {
                 let (menu, selection) = match self {
@@ -298,7 +279,7 @@ impl Command {
                     Self::Spectrum(_) => ("Clip → Audio Chain…", "Select one sample-aligned mono or stereo clip up to ten seconds long at the sequence rate."),
                     Self::Finish(_) => ("Filter → Plugins → Plugin Package…","Select pixels on one unmasked 8-bit sRGB layer. Review the mask and each new layer."),
                     Self::Develop(_) => ("Filter → Plugins → Plugin Package…", "Choose two saved alpha channels in an 8-bit sRGB document and a new channel name."),
-                    Self::Quiet(_) => ("Clip → Shorten Pauses…", "Select one linked picture and audio pair."),
+                    Self::Quiet(_) | Self::CutNotes { .. } => ("Clip → Shorten Pauses…", "Select one linked picture and audio pair."),
                     Self::Emitter(_) => ("Effect → Plugin Package…", "Choose a composition. Mask emitters require one closed manual mask."),
                     Self::Art { .. } if host == EffectCraft => {
                         ("Effect → Plugin Package…", "Select one unlocked 2D layer to export or append editable masks.")
@@ -368,7 +349,7 @@ impl Command {
                     route: match (host, self) {
                         (FilmCraft, Self::Delivery(_)) => Route::Delivery,
                         (FilmCraft, Self::Audio(_) | Self::Spectrum(_)) => Route::Audio,
-                        (FilmCraft, Self::Quiet(_)) => Route::Pauses,
+                        (FilmCraft, Self::Quiet(_) | Self::CutNotes { .. }) => Route::Pauses,
                         (FilmCraft, Self::Wipe(_)) => Route::Transition,
                         (FilmCraft, Self::Curves(_) | Self::Match(_)) => Route::Curves,
                         (FilmCraft, Self::Restore(_) | Self::Flow(_)) => Route::Repair,

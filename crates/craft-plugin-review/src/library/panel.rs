@@ -337,6 +337,9 @@ macro_rules! library_panel {
             if let Some(preview) = library.illustration(index) {
                 show_defaults(ui, preview);
             }
+            ui.collapsing("Requirements", |ui| {
+                ui.label(d.contract.summary());
+            });
             ui.label(format!("Permission requested — {}", d.permission));
             for target in &d.targets {
                 if host == Host::Studio || target.host == host {
@@ -421,6 +424,7 @@ mod tests {
             suite: None,
             conflict: false,
             descriptor: Descriptor {
+                contract: crate::contract::Contract::card(),
                 status: Status {
                     id: format!("sample.{digest}"),
                     version: [1, 0, 0],

@@ -26,6 +26,7 @@ pub use adapter::Destination;
 pub mod art;
 mod canvas;
 pub mod card;
+pub mod contract;
 pub mod delivery;
 pub mod develop;
 pub mod finish;

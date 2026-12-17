@@ -1,0 +1,23 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.join-notes",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Join Notes",
+  "command": {
+    "CutNotes": {
+      "quiet": {
+        "enter": 0.01,
+        "leave": 0.02,
+        "window_ms": 10,
+        "min_pause_ms": 500,
+        "after_ms": 120,
+        "before_ms": 80
+      },
+      "prefix": "Check join"
+    }
+  }
+}

@@ -37,6 +37,7 @@ impl Inspection {
         ui.strong("Requested access");
         ui.label(&d.permission);
         ui.label(&d.detail);
+        ui.label(d.contract.summary());
         if let Some(example) = self.example {
             ui.separator();
             ui.strong(format!("Bundled example · {}", example.name));

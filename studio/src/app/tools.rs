@@ -452,6 +452,15 @@ fn fields(ui: &mut Ui, tool: &mut Tool) {
                 });
             }
         }
+        Command::CutNotes { quiet: q, prefix } => {
+            ui.label("Join marker prefix");
+            ui.add(egui::TextEdit::singleline(prefix).char_limit(32));
+            ui.weak("The editor reviews each marker separately.");
+
+            ui.add(egui::Slider::new(&mut q.min_pause_ms, q.window_ms..=60_000).text("Minimum pause (ms)"));
+            ui.add(egui::Slider::new(&mut q.after_ms, 0..=10_000).text("Keep after speech (ms)"));
+            ui.add(egui::Slider::new(&mut q.before_ms, 0..=10_000).text("Keep before speech (ms)"));
+        }
         Command::Quiet(q) => {
             ui.add(egui::Slider::new(&mut q.min_pause_ms, q.window_ms..=60_000).text("Minimum pause (ms)"));
             ui.add(egui::Slider::new(&mut q.after_ms, 0..=10_000).text("Keep after speech (ms)"));

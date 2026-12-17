@@ -106,6 +106,7 @@ pub(super) fn describe(d: &Descriptor) -> Result<()> {
         "Off · {} · {} · {} v{major}.{minor}.{patch}\n  {} · SHA-256 {}\n  {}\n  {}",
         d.title, d.operation, d.status.id, d.status.schema, d.status.digest, d.permission, d.detail
     ))?;
+    line(&format!("  Requirements · {}", d.contract.summary()))?;
     for target in &d.targets {
         line(&format!("  {:?} · {:?} · {} · {}", target.host, target.route, target.menu, target.selection))?;
         if let Some(reason) = &target.refusal {

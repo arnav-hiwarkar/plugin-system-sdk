@@ -42,6 +42,7 @@ macro_rules! presets {
 
 presets! {
     "audio" => "VoiceLift", Command::Audio(_);
+    "cutnotes" => "JoinNotes", Command::CutNotes { .. };
     "quiet" => "SilenceLift", Command::Quiet(_);
     "emitter" => "Crosswind", Command::Emitter(_);
     "matte" => "BrightPlate", Command::Matte(_);
