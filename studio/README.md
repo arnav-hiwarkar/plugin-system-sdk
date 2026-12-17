@@ -4,6 +4,16 @@ A standalone Rust desktop editor for the kit’s data-only packages. Its own wor
 keeps windowing, file dialogs and rendering dependencies out of the kit CLI and
 editor adapters.
 
+Open **Templates… → Browse and preview… → Showcase** to explore [ten examples per editor](../docs/showcase.md). Remove the Showcase filter to see every compatible template.
+
+## Save a sample without opening a window
+
+Run `craft-plugin-studio --sample recipe.json new-folder` using a new output directory. The command uses only Studio’s generated inputs and defaults. It writes `sample.json` last, with the package SHA-256, controls and result. Picture results include before and after PNGs. Formation gets a scene PNG. Pulse reports per-frame curves and shot boundaries. Dialogue reports levels, camera decisions and optional Volume keys. A failed save may leave a partial directory. Choose a fresh name to retry.
+
+Generated single-layer offset examples include isolated bright and dark pixels. Three-layer examples get aligned bright and dark copies. These changes never affect media you open yourself.
+
+## Run Studio
+
 Build the package in this directory using its lockfile
 and open the resulting `craft-plugin-studio` executable.
 

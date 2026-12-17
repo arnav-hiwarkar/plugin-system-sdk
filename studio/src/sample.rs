@@ -315,9 +315,35 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
             let pass = Pass { radius, detail_gain, tone_gain, field: recipe.field };
             let paired = pass.field.as_ref().is_some_and(|f| f.uses_reference());
             pass.admit(w, h)?;
+            let triple = pass.field.as_ref().is_some_and(|f| f.uses_second_reference());
+            // Give offset samplers isolated outliers, leaving the supplied media and
+            // the rest of the test chart clean for comparison.
+            let specks = generated
+                && !paired
+                && pass.field.as_ref().is_some_and(|f| f.nodes.iter().any(|n| matches!(n, craft_plugin_review::recipe::Node::Offset(_))));
+            if specks {
+                for y in (16..h - 8).step_by(19) {
+                    for x in (16 + y % 13..w - 8).step_by(27) {
+                        let v = if (x + y) % 2 == 0 { 255 } else { 0 };
+                        input[y * w + x] = [v, v, v, 255];
+                    }
+                }
+            }
+            // Generate both aligned donors before moving the middle exposure into the selection.
+            let bracket = |gain: f32| {
+                input
+                    .iter()
+                    .map(|p| {
+                        let channel = |v: u8| (f32::from(v) * gain).round() as u8;
+                        [channel(p[0]), channel(p[1]), channel(p[2]), p[3]]
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let dark = (generated && triple).then(|| bracket(0.65));
             let layer = if paired {
                 Some(match media {
                     Some(Media::Pair { reference, .. }) => reference.pixels.clone(),
+                    None if triple => bracket(1.5),
                     None => (0..w * h)
                         .map(|i| {
                             let (x, y) = (i % w, i / w);
@@ -335,23 +361,20 @@ pub fn render(recipe: Recipe, view: View, media: Option<&Media>, stop: &AtomicBo
             if let Some(other) = layer {
                 selection = selection.with_reference(other)?;
             }
-            let triple = pass.field.as_ref().is_some_and(|f| f.uses_second_reference());
             if triple {
                 let extra = match media {
                     Some(Media::Pair { second: Some(p), .. }) => p.pixels.clone(),
-                    None => (0..w * h)
-                        .map(|i| {
-                            let (x, y) = (i % w, i / w);
-                            let t = if (x / 28 + y / 28) % 2 == 0 { [68, 208, 143] } else { [183, 74, 188] };
-                            [t[0], t[1], t[2], (88 + 167 * y / (h - 1)) as u8]
-                        })
-                        .collect(),
+                    None => dark.ok_or("Missing generated dark reference.")?,
                     _ => return Err("Choose a target and two reference images together.".into()),
                 };
                 selection = selection.with_second_reference(extra)?;
             }
             let (out, mode) = checked_picture(backend, cancelled, |device| selection.render_using(&pass, paint.as_ref(), None, device, cancelled))?;
-            let layers = if triple {
+            let layers = if specks {
+                "test specks"
+            } else if generated && triple {
+                "aligned bright and dark references"
+            } else if triple {
                 "three layers"
             } else if paired {
                 "two layers"
@@ -586,6 +609,9 @@ mod tests {
             match output {
                 Output::Picture { size, before, after, .. } => {
                     assert_eq!(before.len(), after.len(), "{}", template.name);
+                    if template.showcase.is_some() {
+                        assert!(before != after, "{} has no visible effect on its default sample", template.name);
+                    }
                     assert_eq!(after.len(), size[0] * size[1] * 4, "{}", template.name);
                 }
                 Output::Scene(rgb) => assert!(!rgb.is_empty()),

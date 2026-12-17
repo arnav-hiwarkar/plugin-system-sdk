@@ -15,6 +15,7 @@ pub enum Action {
 #[derive(Default)]
 pub struct Gallery {
     query: String,
+    showcase: bool,
     editor: Option<&'static str>,
     operation: Option<Reference>,
     results: Vec<&'static TemplateInfo>,
@@ -57,6 +58,9 @@ impl Selection {
     fn show(&mut self, ui: &mut Ui) -> Action {
         let template = self.info.template;
         ui.heading(template.name);
+        if let Some(editor) = template.showcase {
+            ui.weak(format!("{editor} showcase"));
+        }
         ui.label(template.description);
         let mut change = false;
         if !self.info.variations.is_empty() {
@@ -128,8 +132,10 @@ impl Gallery {
     }
 
     fn refresh(&mut self, ctx: &egui::Context, prefer: Option<Reference>) {
-        self.results =
-            Template::search(&self.query, self.editor).filter(|info| self.operation.is_none_or(|op| info.template.operation == op)).collect();
+        self.results = Template::search(&self.query, self.editor)
+            .filter(|info| !self.showcase || info.template.featured_for(self.editor))
+            .filter(|info| self.operation.is_none_or(|op| info.template.operation == op))
+            .collect();
         if self.selection.as_ref().is_some_and(|s| self.results.iter().any(|card| card.template.name == s.info.template.name)) {
             return;
         }
@@ -148,10 +154,15 @@ impl Gallery {
             close = ui.button("Back to draft").clicked();
             ui.heading("Templates");
             changed |= ui
+                .toggle_value(&mut self.showcase, "Showcase")
+                .on_hover_text("Ten featured examples per editor. Turn off to see all compatible templates.")
+                .changed();
+            changed |= ui
                 .add(egui::TextEdit::singleline(&mut self.query).hint_text("Search by name, control or block").char_limit(128).desired_width(260.0))
                 .changed();
             if ui.button("Clear filters").clicked() {
                 self.query.clear();
+                self.showcase = false;
                 self.editor = None;
                 self.operation = None;
                 changed = true;
@@ -197,9 +208,15 @@ impl Gallery {
                 for &info in &self.results {
                     let t = info.template;
                     let selected = self.selection.as_ref().is_some_and(|s| s.info.template.name == t.name);
-                    if ui.selectable_label(selected, format!("{} · {}", t.name, t.operation.name())).on_hover_text(t.description).clicked()
-                        && !selected
+                    let mut label = format!("{} · {}", t.name, t.operation.name());
+                    if self.showcase
+                        && self.editor.is_none()
+                        && let Some(editor) = t.showcase
                     {
+                        label.push_str(" · ");
+                        label.push_str(editor);
+                    }
+                    if ui.selectable_label(selected, label).on_hover_text(t.description).clicked() && !selected {
                         self.selection = Some(Selection::new(info, ui.ctx()));
                     }
                 }
@@ -211,5 +228,30 @@ impl Gallery {
             }
         });
         action
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn showcase_switches_editor_and_clears_filtered_previews() {
+        let ctx = egui::Context::default();
+        let mut gallery = Gallery { showcase: true, ..Default::default() };
+        for editor in ["PhotoCraft", "EffectCraft", "FilmCraft"] {
+            gallery.editor = Some(editor);
+            gallery.refresh(&ctx, None);
+            assert_eq!(gallery.results.len(), 10);
+            let selected = gallery.selection.as_ref().unwrap();
+            assert_eq!(selected.info.template.showcase, Some(editor));
+            assert!(selected.draft.is_ok());
+        }
+        gallery.query = "HoneyAnamorph".into();
+        gallery.refresh(&ctx, None);
+        assert!(gallery.selection.is_none());
+        gallery.showcase = false;
+        gallery.refresh(&ctx, None);
+        assert_eq!(gallery.selection.as_ref().unwrap().info.template.name, "HoneyAnamorph");
     }
 }

@@ -1,5 +1,7 @@
 # craft-extensions
 
+Start with the [30-plugin showcase](docs/showcase.md) for importable examples, matching sources and suggested controls in each editor.
+
 ## Make a local plugin
 
 Open [Craft Plugin Studio](studio/README.md) for the desktop authoring path or use the

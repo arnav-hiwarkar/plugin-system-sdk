@@ -16,6 +16,7 @@ mod preview;
 mod sample;
 mod sampled;
 mod snapshot;
+mod synthetic;
 mod variations;
 mod wave;
 mod widgets;
@@ -23,6 +24,13 @@ mod widgets;
 fn main() -> eframe::Result {
     if let Some(ok) = craft_ext::bake::worker_entry() {
         std::process::exit(if ok { 0 } else { 1 });
+    }
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--sample")) {
+        if let Err(error) = synthetic::run() {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return Ok(());
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1100.0, 760.0]).with_min_inner_size([820.0, 550.0]),

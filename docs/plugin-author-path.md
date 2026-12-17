@@ -1,5 +1,7 @@
 # Make a Craft plugin
 
+Choose a [showcase recipe](showcase.md) or run `craft-ext templates --showcase --for filmcraft`. The filter selects ten featured examples per editor. Omit `--showcase` to include other compatible recipes.
+
 For a graphical authoring path see [Craft Plugin Studio](../studio/README.md). The CLI and desktop editor share `Draft`, the recipe validator and the same package writer.
 
 Use the kit and editors from the same local handoff. These are development interfaces.
