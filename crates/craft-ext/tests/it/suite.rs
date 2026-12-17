@@ -104,3 +104,27 @@ fn library_rechecks_the_whole_suite_even_for_an_unchanged_member() {
     assert_eq!(scan.entries.len(), 4);
     assert!(scan.entries.iter().all(|e| e.conflict && e.read().is_err()));
 }
+
+#[test]
+fn changing_a_sibling_revokes_unrelated_retained_requests_before_consent() {
+    use craft_plugin_review::{Review, card::Card, library::Catalog};
+    let root = tempdir().unwrap();
+    let path = root.path().join("cards.craftplugin");
+    let make = |title: &str| {
+        let mut other = Card::guest();
+        other.id = "org.example.other".into();
+        other.title = title.into();
+        Suite::build("org.example.cards", "Two cards", [1, 0, 0], &[Card::guest().pack().unwrap(), other.pack().unwrap()]).unwrap()
+    };
+    fs::write(&path, make("Original")).unwrap();
+    let library = Catalog::scan(root.path(), || false).unwrap();
+    let mut review = Review::default();
+    library.entries[0].open(&mut review).unwrap();
+    let offer = review.card_offer().unwrap();
+    let grant = review.enable_card(&offer, 1).unwrap();
+    fs::write(&path, make("Changed")).unwrap();
+    assert!(review.enable_card(&offer, 2).is_err());
+    assert!(grant.check(&review, &1).is_err());
+    fs::write(&path, make("Original")).unwrap();
+    assert!(review.enable_card(&offer, 1).is_err());
+}

@@ -211,7 +211,7 @@ impl Command {
         match self {
             Self::Quiet(_) => "Read approved audio, trim linked ranges and remap only approved caption tracks.",
             Self::Emitter(_) => "Sample the approved emission source and bake a particle layer.",
-            Self::Audio(_) => "Read one audio clip and insert a local processing chain.",
+            Self::Audio(_) => "Read one audio clip and add a processing chain, replacing its existing Audio Chain if present.",
             Self::Retouch(_) => "Read selected pixels and create a separate retouched layer with editable coverage.",
             Self::Stroke { .. } => "Use approved pen strokes within the selection to edit the target mask.",
             Self::Delivery(_) => "Prepare local output settings. You choose the destination and start the render separately.",
@@ -238,7 +238,7 @@ impl Command {
             Self::Matte(m) if m.operation == matte::Operation::CreateChannel => "Read approved coverage and create a named alpha channel.",
             Self::Matte(m) if m.operation == matte::Operation::LoadSelection => "Read approved coverage and replace the current selection.",
             Self::Matte(_) => "Read approved coverage and edit one mask or channel.",
-            Self::Pattern(_) => "Generate a new tile layer without sampling the document pixels.",
+            Self::Pattern(_) => "Create or regenerate a tile layer and four material channels. Re-edit checks the saved output.",
             Self::Surface(_) => "Create a native 3D mesh in the approved composition.",
             Self::Rig(_) => "Sample approved controller transforms and bake rotations on two bones.",
             Self::Bodies(_) => "Read selected shapes and bake their positions and rotations.",
@@ -443,6 +443,7 @@ impl Review {
         {
             return Err("The reviewed tool or receipt changed. Review it again.".into());
         }
+        self.verify_source()?;
         Ok(ToolGrant { scope: Scope::new(fresh.import, target), latest: Mutex::default() })
     }
 }

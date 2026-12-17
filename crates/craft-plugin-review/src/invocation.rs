@@ -526,7 +526,7 @@ impl Cancellation {
 
     pub fn is_cancelled(&self) -> bool {
         self.grant.revoked.load(Ordering::Acquire)
-            || self.import.strong_count() == 0
+            || self.import.upgrade().is_none_or(|s| s.revoked.load(Ordering::Acquire))
             || self.request.as_ref().is_some_and(|flag| flag.load(Ordering::Acquire))
     }
 }
@@ -713,6 +713,21 @@ impl Review {
         })
     }
 
+    // Check the container once at consent, never per frame or paint event.
+    pub(super) fn verify_source(&self) -> Result<(), String> {
+        let import = self.0.as_ref().ok_or(STALE)?;
+        if import.identity.revoked.load(Ordering::Acquire) {
+            return Err(STALE.into());
+        }
+        if let Some((path, digest)) = &import.source
+            && !crate::read_package(path).is_ok_and(|bytes| crate::package_digest(&bytes) == *digest)
+        {
+            import.identity.revoke();
+            return Err("This package changed or is missing. Refresh the library and review it again.".into());
+        }
+        Ok(())
+    }
+
     /// Call from explicit consent only. A receipt comparison alone never takes this step.
     pub fn enable<T: PartialEq>(&self, offer: &Offer, target: T) -> Result<Grant<T>, String> {
         self.enable_with(offer, || Ok(target))
@@ -737,6 +752,7 @@ impl Review {
         if matches!(current.status.comparison, Some(ReceiptComparison::Invalid | ReceiptComparison::Mismatch)) {
             return Err("Receipt did not match. Review the file again.".into());
         }
+        self.verify_source()?;
         let target = resolve()?;
         Ok(Grant { scope: Scope::new(current.import, target), settings: current.settings })
     }

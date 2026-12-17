@@ -82,6 +82,7 @@ pub struct Status {
 struct Import {
     identity: Arc<invocation::Signals>,
     package: ReviewedPackage,
+    source: Option<(std::path::PathBuf, String)>,
     comparison: Option<ReceiptComparison>,
 }
 
@@ -106,7 +107,7 @@ impl Review {
     pub fn import(&mut self, bytes: &[u8]) -> Result<Status, String> {
         self.clear();
         let package = ReviewedPackage::read(bytes)?;
-        let import = self.0.insert(Import { identity: Arc::new(invocation::Signals::default()), package, comparison: None });
+        let import = self.0.insert(Import { identity: Arc::new(invocation::Signals::default()), package, source: None, comparison: None });
         Ok(import.status())
     }
 
@@ -114,7 +115,15 @@ impl Review {
     pub fn import_file(&mut self, path: &Path) -> Result<Status, String> {
         self.clear();
         let bytes = read_package(path)?;
-        self.import(&bytes)
+        self.import_from(path, &bytes, None)
+    }
+
+    fn import_from(&mut self, path: &Path, bytes: &[u8], outer: Option<&str>) -> Result<Status, String> {
+        let status = self.import(bytes)?;
+        if let Some(import) = &mut self.0 {
+            import.source = Some((path.to_owned(), outer.unwrap_or(&status.digest).to_owned()));
+        }
+        Ok(status)
     }
 
     /// Replace the previous comparison, including on blank or malformed input.

@@ -260,7 +260,7 @@ impl Entry {
 
     pub fn open(&self, review: &mut Review) -> Result<Status, String> {
         review.clear();
-        review.import(&self.read()?)
+        review.import_from(&self.path, &self.read()?, self.suite.as_ref().map(|s| s.digest.as_str()))
     }
 }
 

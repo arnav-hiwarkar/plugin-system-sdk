@@ -163,6 +163,7 @@ impl Review {
         if matches!(current.status.comparison, Some(ReceiptComparison::Invalid | ReceiptComparison::Mismatch)) {
             return Err("Receipt did not match. Review the file again.".into());
         }
+        self.verify_source()?;
         Ok(CardGrant { scope: Scope::new(current.import, target), card: current.card, latest: Default::default() })
     }
 }
