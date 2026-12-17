@@ -1,6 +1,8 @@
 //! Explicit local package copies. The host owns directory selection and confirmation.
 use crate::{
-    Review, Status, package_digest, read_package,
+    Review, Status,
+    output::same_file,
+    package_digest, read_package,
     suite::{self, Suite},
 };
 use serde::Serialize;
@@ -69,17 +71,6 @@ fn selected(path: &Path, directory: bool) -> Result<(PathBuf, Metadata), String>
     }
     let resolved = path.canonicalize().map_err(|e| e.to_string())?;
     Ok((resolved, info))
-}
-
-#[cfg(unix)]
-fn same_file(a: &Metadata, b: &Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    (a.dev(), a.ino()) == (b.dev(), b.ino())
-}
-
-#[cfg(not(unix))]
-fn same_file(a: &Metadata, b: &Metadata) -> bool {
-    a.created().is_ok_and(|time| b.created().ok() == Some(time))
 }
 
 fn verified(path: &Path, digest: &str) -> Result<Metadata, String> {

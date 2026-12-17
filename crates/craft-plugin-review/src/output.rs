@@ -145,9 +145,19 @@ pub(crate) fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
 
 pub(crate) fn unchanged(a: &fs::Metadata, b: &fs::Metadata) -> bool {
     #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::nlink(b) != 1 {
+        return false;
+    }
+    same_revision(a, b)
+}
+
+// Managed package copies intentionally use multiple names for one file.
+// A link count change *during* a read still invalidates the snapshot.
+pub(crate) fn same_revision(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        if (a.ctime(), a.ctime_nsec()) != (b.ctime(), b.ctime_nsec()) || b.nlink() != 1 {
+        if (a.ctime(), a.ctime_nsec(), a.nlink()) != (b.ctime(), b.ctime_nsec(), b.nlink()) {
             return false;
         }
     }

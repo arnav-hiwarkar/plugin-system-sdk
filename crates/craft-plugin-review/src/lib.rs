@@ -63,7 +63,7 @@ mod preview;
 pub use budget::{PortraitBudget, SelectionFit};
 pub use invocation::{BoundProgram, Cancellation, Capabilities, Grant, Offer, PortraitResources, Settings};
 pub use preview::PreviewTask;
-use std::{fs, io::Read, path::Path, sync::Arc};
+use std::{fs, path::Path, sync::Arc};
 pub mod geometry;
 pub mod glow;
 pub mod recipe;
@@ -187,13 +187,7 @@ fn read_package(path: &Path) -> Result<Vec<u8>, String> {
     if !info.is_file() || info.len() > glow::MAX_PACKAGE_BYTES as u64 {
         return Err(format!("Choose a regular .craftplugin file up to {} bytes.", glow::MAX_PACKAGE_BYTES));
     }
-    let file = fs::File::open(path).map_err(|e| format!("Cannot open package. {e}"))?;
-    let mut bytes = Vec::with_capacity(info.len() as usize);
-    file.take(info.len() + 1).read_to_end(&mut bytes).map_err(|e| format!("Cannot read package. {e}"))?;
-    if bytes.len() as u64 != info.len() {
-        return Err("The file changed. Choose the package again.".into());
-    }
-    Ok(bytes)
+    input::read_snapshot(path, &info)
 }
 
 impl Import {
