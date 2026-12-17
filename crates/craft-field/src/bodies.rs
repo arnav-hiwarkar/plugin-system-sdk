@@ -483,7 +483,9 @@ mod tests {
         for point in &mut b.vertices {
             *point = mul(*point, 0.1);
         }
-        assert!(contact(&poly, &State::new(&b).unwrap().polygon()).unwrap().depth > 7.);
+        let depth = contact(&poly, &State::new(&b).unwrap().polygon()).unwrap().depth;
+        let expected = 5. + 0.5 * std::f64::consts::SQRT_2;
+        assert!((depth - expected).abs() < 1e-12);
     }
 
     #[test]

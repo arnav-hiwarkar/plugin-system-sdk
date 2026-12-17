@@ -22,7 +22,8 @@ fn starters_build_typed_packages_and_both_inspectors_report_the_same_import() {
         let tool = Tool::read(&source).unwrap();
         assert_eq!(tool, Tool { id: "org.example.demo".into(), ..preset.load().unwrap() });
         let editable: serde_json::Value = serde_json::from_slice(&source).unwrap();
-        assert_eq!(editable["command"], serde_json::to_value(&tool.command).unwrap());
+        let command_json = serde_json::to_vec(&tool.command).unwrap();
+        assert_eq!(editable["command"], serde_json::from_slice::<serde_json::Value>(&command_json).unwrap());
         run(dir, &["tool", "pack", json], true);
         assert_eq!(fs::read(dir.join(package)).unwrap(), tool.pack().unwrap());
         let d = verify(&dir.join(json), &dir.join(package)).unwrap();
