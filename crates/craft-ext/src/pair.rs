@@ -58,6 +58,13 @@ fn available(path: &Path, bytes: &[u8]) -> Result<()> {
 pub fn save(folder: &Path, source: &[u8], package: &[u8], editor: &str, revision: bool) -> Result<String> {
     let pair = check(source, package, editor)?;
     let name = if revision { format!("{}-{}", pair.status.id, &pair.status.digest[..12]) } else { pair.status.id };
+    let paths = publish_pair(folder, &name, source, package)?;
+    let d = pair.destination;
+    Ok(format!("{paths}\n{} · {} · Off\n{}\nSHA-256  {}", d.editor, d.menu, d.selection, pair.status.digest))
+}
+
+/// The caller must validate the ID and verify the package against its source first.
+pub(crate) fn publish_pair(folder: &Path, name: &str, source: &[u8], package: &[u8]) -> Result<String> {
     let json = folder.join(format!("{name}.json"));
     let binary = folder.join(format!("{name}.craftplugin"));
     available(&json, source)?;
@@ -67,14 +74,17 @@ pub fn save(folder: &Path, source: &[u8], package: &[u8], editor: &str, revision
     if bounded(&json, source.len())? != source || bounded(&binary, package.len())? != package {
         return Err("A saved file changed. Check the destination before importing.".into());
     }
-    let d = pair.destination;
-    Ok(format!(
-        "Saved {} and {}\n{} · {} · Off\n{}\nSHA-256  {}",
-        json.display(),
-        binary.display(),
-        d.editor,
-        d.menu,
-        d.selection,
-        pair.status.digest
-    ))
+    Ok(format!("Saved {} and {}", json.display(), binary.display()))
+}
+
+pub(crate) fn read(path: &Path) -> std::result::Result<Vec<u8>, String> {
+    bounded(path, MAX_PACKAGE_BYTES).map_err(|e| e.to_string())
+}
+
+pub(crate) fn write(path: &Path, bytes: &[u8]) -> std::result::Result<(), String> {
+    publish(path, bytes, false).map_err(|e| format!("{}: {e}", path.display()))?;
+    if read(path)? != bytes {
+        return Err(format!("{} changed during export. Check the destination.", path.display()));
+    }
+    Ok(())
 }

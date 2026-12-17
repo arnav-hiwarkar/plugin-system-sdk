@@ -2,6 +2,7 @@ pub mod bake;
 pub mod card;
 pub mod pair;
 pub mod profile;
+pub mod tool;
 
 use std::{
     fs::{self, File},

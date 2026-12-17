@@ -1,16 +1,11 @@
-use crate::{bounded, publish};
+use crate::pair::{publish_pair, read, write};
 use craft_plugin_review::{
     Review,
     card::{Card, CardOffer},
-    glow::MAX_PACKAGE_BYTES,
 };
-use std::{fs, io, path::Path};
+use std::path::Path;
 
 pub const USAGE: &str = "craft-ext card new --id <owned-id> | card pack <card.json> [--output <new.craftplugin>] | card verify <card.json> <package.craftplugin> | card inspect <package.craftplugin>";
-
-fn read(path: &Path) -> Result<Vec<u8>, String> {
-    bounded(path, MAX_PACKAGE_BYTES).map_err(|e| e.to_string())
-}
 
 fn source(card: &Card) -> Result<Vec<u8>, String> {
     let mut bytes = serde_json::to_vec_pretty(card).map_err(|e| e.to_string())?;
@@ -60,23 +55,6 @@ fn summary(offer: &CardOffer) -> String {
     )
 }
 
-fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    publish(path, bytes, false).map_err(|e| format!("{}: {e}", path.display()))?;
-    if read(path)? != bytes {
-        return Err(format!("{} changed during export. Check the destination.", path.display()));
-    }
-    Ok(())
-}
-
-fn available(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    match fs::symlink_metadata(path) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.to_string()),
-        Ok(m) if m.is_file() && read(path)? == bytes => Ok(()),
-        Ok(_) => Err(format!("{} already exists. Choose another folder or ID.", path.display())),
-    }
-}
-
 fn finish(json: &Path, binary: &Path, card: &Card, package: &[u8]) -> Result<String, String> {
     write(binary, package)?;
     let offer = verify(json, binary)?;
@@ -90,14 +68,9 @@ fn finish(json: &Path, binary: &Path, card: &Card, package: &[u8]) -> Result<Str
 pub fn save(folder: &Path, card: &Card) -> Result<String, String> {
     let bytes = source(card)?;
     let package = card.pack()?;
-    check(card, &package)?;
-    let json = folder.join(format!("{}.json", card.id));
-    let binary = folder.join(format!("{}.craftplugin", card.id));
-    available(&json, &bytes)?;
-    available(&binary, &package)?;
-    write(&json, &bytes)?;
-    let report = finish(&json, &binary, card, &package)?;
-    Ok(format!("Saved {} and {}\n{report}", json.display(), binary.display()))
+    let offer = check(card, &package)?;
+    let paths = publish_pair(folder, &card.id, &bytes, &package).map_err(|e| e.to_string())?;
+    Ok(format!("{paths}\n{}", summary(&offer)))
 }
 
 fn pack(json: &Path, output: Option<&Path>) -> Result<String, String> {

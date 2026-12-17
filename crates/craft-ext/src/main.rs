@@ -50,6 +50,7 @@ fn run() -> Result<()> {
         ["--help" | "-h"] => {
             line(USAGE)?;
             line(craft_ext::card::USAGE)?;
+            line(craft_ext::tool::USAGE)?;
             line("Append --for <editor> [--revision] to live, mesh, portable or spatial to verify and save both editable source and the Off package.")
         }
         ["library", args @ ..] => library::run(args),
@@ -68,6 +69,7 @@ fn run() -> Result<()> {
             let draft = model.draft(id, operation(op)?)?;
             write_recipe(id, &draft.source()?)
         }
+        ["tool", args @ ..] => line(&craft_ext::tool::command(args)?),
         ["card", args @ ..] => line(&craft_ext::card::command(args)?),
         ["guide"] => line(include_str!("../../../docs/plugin-author-path.md")),
         ["profile", path, width, height, "--allow-synthetic"] => {
@@ -502,7 +504,7 @@ fn inspect(path: &Path) -> Result<()> {
     let bytes = bounded(path, MAX_PACKAGE_BYTES).map_err(|_| invalid)?;
     let mut review = Review::default();
     let status = review.import(&bytes)?;
-    if status.schema == craft_plugin_review::card::SCHEMA_ID {
+    if matches!(status.schema, craft_plugin_review::card::SCHEMA_ID | craft_plugin_review::tool::SCHEMA_ID) {
         return library::describe(&review.descriptor()?);
     }
     if let Some(entry) = review.operation() {

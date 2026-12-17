@@ -1,6 +1,7 @@
 mod cards;
 mod library;
 mod live;
+mod tools;
 mod workspace;
 use crate::{
     document::{self, Artifact, Editor, TextKind},
@@ -41,6 +42,7 @@ pub struct Studio {
     learner: Option<crate::learning::Learner>,
     baker: Option<crate::bake::Dialog>,
     cards: Option<cards::Designer>,
+    tools: Option<tools::Designer>,
     library: library::Browser,
     gallery: Option<crate::gallery::Gallery>,
     view: View,
@@ -97,6 +99,7 @@ impl Studio {
             notice: None,
             preview: Preview::new(),
             cards: None,
+            tools: None,
             library: Default::default(),
             gallery: None,
             learner: None,
@@ -114,6 +117,7 @@ impl Studio {
     fn should_confirm_discard(&self) -> bool {
         !self.saved()
             || self.cards.as_ref().is_some_and(cards::Designer::dirty)
+            || self.tools.as_ref().is_some_and(tools::Designer::dirty)
             || self.last_formula.as_ref().is_some_and(|e| e.formula_dirty)
             || self.editor.is_some()
             || self.blocks.is_some()
@@ -344,6 +348,10 @@ impl Studio {
                 return;
             }
             if self.library.button(ui) {
+                return;
+            }
+            if ui.button("Tool designer…").clicked() {
+                self.tools = Some(tools::Designer::new());
                 return;
             }
             if ui.button("Card designer…").clicked() {
@@ -1007,6 +1015,9 @@ impl eframe::App for Studio {
             ui.spacing_mut().interact_size.y = 24.0;
             if self.pending.is_some() {
                 ui.heading("Discard unsaved source changes?");
+                if self.tools.as_ref().is_some_and(tools::Designer::dirty) {
+                    ui.label("Closing will discard your tool edits, including unfinished JSON.");
+                }
                 if self.last_formula.as_ref().is_some_and(|e| e.formula_dirty) {
                     ui.label("Resume formula and save the .live text to keep comments and loops.");
                 }
@@ -1025,6 +1036,13 @@ impl eframe::App for Studio {
             }
             if self.library.visible() {
                 self.library.show(ui);
+                return;
+            }
+            if let Some(tools) = &mut self.tools {
+                if egui::ScrollArea::vertical().id_salt("tools").show(ui, |ui| tools.show(ui)).inner {
+                    self.tools = None;
+                    ui.ctx().request_repaint();
+                }
                 return;
             }
             if let Some(cards) = &mut self.cards {
@@ -1082,7 +1100,7 @@ impl eframe::App for Studio {
                 ui.set_min_width(ui.available_width());
                 self.toolbar(ui);
             });
-            if self.pending.is_some() || self.library.visible() || self.gallery.is_some() || self.cards.is_some() {
+            if self.pending.is_some() || self.library.visible() || self.gallery.is_some() || self.cards.is_some() || self.tools.is_some() {
                 ui.ctx().request_repaint();
                 return;
             }
