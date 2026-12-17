@@ -34,6 +34,7 @@ pub mod inspection;
 pub mod notes;
 mod output;
 pub mod picture;
+pub mod preferences;
 pub mod suite;
 pub mod tool;
 pub mod track_data;
