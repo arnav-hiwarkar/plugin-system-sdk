@@ -49,6 +49,7 @@ pub struct Receipt {
 pub struct Preview {
     receipt: Receipt,
     bytes: Vec<u8>,
+    display: ([usize; 2], Vec<u8>),
 }
 
 fn check(cancelled: &mut impl FnMut() -> bool) -> Result<(), String> {
@@ -124,8 +125,40 @@ impl Picture {
         check(&mut cancelled)?;
         let receipt =
             Receipt { destination, width, height, profile, size: bytes.len(), sha256: hash.finalize().iter().map(|b| format!("{b:02x}")).collect() };
-        Ok(Preview { receipt, bytes })
+        let display = thumbnail(width as usize, height as usize, rgba, profile, &mut cancelled)?;
+        Ok(Preview { receipt, bytes, display })
     }
+}
+
+fn thumbnail(
+    width: usize,
+    height: usize,
+    rgba: &[u8],
+    profile: Profile,
+    cancelled: &mut impl FnMut() -> bool,
+) -> Result<([usize; 2], Vec<u8>), String> {
+    let side = width.max(height);
+    let size = [width, height].map(|n| (n * side.min(720) / side).max(1));
+    let [w, h] = size;
+    let table: [u8; 256] = std::array::from_fn(|i| {
+        if profile == Profile::Srgb {
+            return i as u8;
+        }
+        let x = i as f32 / 255.;
+        let v = if x <= 0.0031308 { 12.92 * x } else { 1.055 * x.powf(1. / 2.4) - 0.055 };
+        (v * 255.).round() as u8
+    });
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        check(cancelled)?;
+        let row = ((2 * y + 1) as u64 * height as u64 / (2 * h) as u64) as usize * width;
+        for x in 0..w {
+            let column = ((2 * x + 1) as u64 * width as u64 / (2 * w) as u64) as usize;
+            let i = 4 * (row + column);
+            out.extend_from_slice(&[table[rgba[i] as usize], table[rgba[i + 1] as usize], table[rgba[i + 2] as usize], rgba[i + 3]]);
+        }
+    }
+    Ok((size, out))
 }
 
 fn chosen_file(path: &Path) -> Result<PathBuf, String> {
@@ -145,6 +178,11 @@ fn chosen_file(path: &Path) -> Result<PathBuf, String> {
 }
 
 impl Preview {
+    /// Straight sRGB display sample, up to 720 pixels on the long edge.
+    pub fn thumbnail(&self) -> ([usize; 2], &[u8]) {
+        (self.display.0, &self.display.1)
+    }
+
     pub fn receipt(&self) -> &Receipt {
         &self.receipt
     }
@@ -154,6 +192,13 @@ impl Preview {
 
     /// Call after native confirmation. Publication is the commit point.
     pub fn write(self, mut cancelled: impl FnMut() -> bool) -> Result<Receipt, String> {
+        let staged = self.stage(&mut cancelled)?;
+        check(&mut cancelled)?;
+        staged.publish()
+    }
+
+    /// Prepare the file privately. Only the editor with a current grant may publish it.
+    pub fn stage(self, mut cancelled: impl FnMut() -> bool) -> Result<Staged, String> {
         check(&mut cancelled)?;
         let target = &self.receipt.destination;
         if chosen_file(target)? != *target {
@@ -167,7 +212,23 @@ impl Preview {
         file.sync_all().map_err(|e| e.to_string())?;
         drop(file);
         check(&mut cancelled)?;
-        fs::hard_link(&stage.0, target).map_err(|e| format!("Cannot publish a new picture. {e}"))?;
+        Ok(Staged { stage, receipt: self.receipt })
+    }
+}
+
+pub struct Staged {
+    stage: Stage,
+    receipt: Receipt,
+}
+
+impl Staged {
+    /// Call while holding the native target stable, after the last live check.
+    pub fn publish(self) -> Result<Receipt, String> {
+        let target = &self.receipt.destination;
+        if chosen_file(target)? != *target {
+            return Err("The destination changed. Review the file again.".into());
+        }
+        fs::hard_link(&self.stage.0, target).map_err(|e| format!("Cannot publish a new picture. {e}"))?;
         Ok(self.receipt)
     }
 }
@@ -232,6 +293,13 @@ mod tests {
 
     fn frame(rgba: &[u8]) -> Frame<'_> {
         Frame { width: (rgba.len() / 4) as u32, height: 1, profile: Profile::Srgb, rgba }
+    }
+
+    #[test]
+    fn sampled_linear_display_preserves_alpha_and_bounds() {
+        let (size, pixels) = thumbnail(1, 2048, &[128, 0, 255, 90].repeat(2048), Profile::Linear, &mut || false).unwrap();
+        assert_eq!(size, [1, 720]);
+        assert_eq!(pixels, [188, 0, 255, 90].repeat(720));
     }
 
     #[test]
