@@ -18,6 +18,7 @@ pub mod filters;
 pub mod flow;
 pub mod formation;
 pub mod frames;
+pub mod fusion;
 mod geometry;
 pub mod guides;
 mod layout;
