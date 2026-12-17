@@ -317,7 +317,13 @@ mod tests {
         assert!(grant.finish(&review, &(), &ticket).is_err());
         confirm(folder.inspect(Action::Restore, &retired.destination));
         assert!(sibling.cancellation().is_cancelled());
+        assert!(!offer.is_current(&review));
+        assert!(review.tool_offer(crate::library::Host::EffectCraft).is_err());
+        assert!(review.compare("new receipt").is_err());
         assert!(review.enable_tool(&offer, ()).is_err());
+        assert!(!review.import_file(&staged.destination).unwrap().enabled);
+        assert!(!offer.is_current(&review));
+        assert!(review.tool_offer(crate::library::Host::EffectCraft).unwrap().is_current(&review));
     }
 
     #[test]
@@ -335,6 +341,8 @@ mod tests {
         let proposal = grant.propose(&review, &(), &offer.card.defaults()).unwrap();
         fs::write(&path, build(include_bytes!("../../../examples/tools/VoiceLift.craftplugin"))).unwrap();
         assert!(grant.finish_preview(&review, &(), &proposal).is_err());
+        assert!(!offer.is_current(&review));
+        assert!(review.card_offer().is_err());
     }
 
     #[test]
@@ -353,6 +361,8 @@ mod tests {
             let grant = review.enable(&offer, ()).unwrap();
             fs::write(&path, CARD).unwrap();
             assert_eq!(grant.finish(&review, &()).is_err(), from_file);
+            assert_eq!(offer.is_current(&review), !from_file);
+            assert_eq!(review.offer_for(crate::Adapter::EffectLayerV17).is_err(), from_file);
         }
     }
 

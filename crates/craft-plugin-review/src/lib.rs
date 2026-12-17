@@ -158,6 +158,7 @@ impl Review {
     /// Replace the previous comparison, including on blank or malformed input.
     pub fn compare(&mut self, line: &str) -> Result<Status, String> {
         let import = self.0.as_mut().ok_or("Import a package for review first.")?;
+        import.identity.ensure_live()?;
         self.2.record(events::Kind::ReceiptChanged);
         import.identity.revoke();
         import.identity = Arc::new(invocation::Signals::default());

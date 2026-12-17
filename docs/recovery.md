@@ -39,9 +39,16 @@ identity cannot establish which suite originally carried it. On failure, keep
 the native result and offer a refresh. Revalidate the document and selection
 before apply. Never restore approval from a saved record.
 
+If a file check retires an import, the last status remains available for
+inspection. All associated offers stop being current. Restoring the same
+file or changing the receipt cannot reactivate that import. Reopen the exact
+entry, check the newly displayed scope, then request fresh consent. Check
+[record readers](host-profiles.md#can-a-recipient-change-a-saved-result)
+separately from support for creating new results.
+
 ## Existing editor records
 
-Native record versions are separate from package versions. Surface, Pattern and FilmCraft audio use schema 1. New FilmCraft wipes use schema 2. The
+Native record versions are separate from package versions. Wave sheets, twisted ribbons, PhotoCraft patterns and FilmCraft audio use schema 1. Lathes and new FilmCraft wipes use schema 2. The
 editor must bound and decode the record before using this helper. If a strict
 decoder cannot extract a newer record's identity, report the unsupported format
 locally without fabricating a hint.

@@ -177,13 +177,14 @@ impl CardRequest {
 impl CardOffer {
     /// Reimporting identical bytes still requires a fresh offer and consent.
     pub fn is_current(&self, review: &Review) -> bool {
-        review.0.as_ref().is_some_and(|i| self.import.ptr_eq(&Arc::downgrade(&i.identity)))
+        review.recognizes(&self.import)
     }
 }
 
 impl Review {
     pub fn card_offer(&self) -> Result<CardOffer, String> {
         let import = self.0.as_ref().ok_or("Import a card first.")?;
+        import.identity.ensure_live()?;
         let ReviewedPackage::Card { card, .. } = &import.package else {
             return Err("Choose a template card package with text and badge slots.".into());
         };

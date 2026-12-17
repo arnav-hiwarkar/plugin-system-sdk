@@ -465,6 +465,13 @@ pub(super) struct Signals {
 }
 
 impl Signals {
+    pub(super) fn ensure_live(&self) -> Result<(), &'static str> {
+        if self.revoked.load(Ordering::Acquire) {
+            return Err("This package was retired. Choose it again for a fresh review.");
+        }
+        Ok(())
+    }
+
     fn attach(&self, stop: &Arc<AtomicBool>) -> bool {
         let Ok(mut workers) = self.workers.lock() else { return false };
         if self.revoked.load(Ordering::Acquire) {
@@ -559,11 +566,17 @@ const STALE: &str = "The package or target changed. Review again. Nothing was ap
 impl Offer {
     /// Reimporting identical bytes still requires a fresh offer and consent.
     pub fn is_current(&self, review: &Review) -> bool {
-        review.0.as_ref().is_some_and(|i| self.import.ptr_eq(&Arc::downgrade(&i.identity)))
+        review.recognizes(&self.import)
     }
 }
 
 impl Review {
+    // A retained import may still supply an inert status after source verification fails.
+    // Identical bytes on disk cannot revive an invalidated offer.
+    pub(super) fn recognizes(&self, identity: &Weak<Signals>) -> bool {
+        self.0.as_ref().is_some_and(|i| identity.ptr_eq(&Arc::downgrade(&i.identity)) && i.identity.ensure_live().is_ok())
+    }
+
     /// A file picker may accept more than one explicit native operation.
     pub fn offer_one_of(&self, supported: &[Reference], capabilities: Capabilities) -> Result<Offer, String> {
         self.require_recipe_picker()?;
@@ -582,6 +595,7 @@ impl Review {
 
     pub fn offer_with(&self, supported: Reference, capabilities: Capabilities) -> Result<Offer, String> {
         let import = self.0.as_ref().ok_or("Import a package for review first.")?;
+        import.identity.ensure_live()?;
         self.require_recipe_picker()?;
         let settings = import.package.settings().ok_or("Glow is available for receipt review only.")?;
         let wanted = settings.operation();
@@ -731,9 +745,7 @@ impl Review {
         }
         let import = self.0.as_ref().ok_or(STALE)?;
         crate::health::check(import.package.receipt_identity().0)?;
-        if import.identity.revoked.load(Ordering::Acquire) {
-            return Err(STALE.into());
-        }
+        import.identity.ensure_live()?;
         if let Some((path, digest)) = &import.source
             && !crate::read_package(path).is_ok_and(|bytes| crate::package_digest(&bytes) == *digest)
         {
@@ -815,7 +827,7 @@ impl<T: PartialEq> Scope<T> {
 
     pub(super) fn check(&self, review: &Review, current: &T) -> Result<(), String> {
         if self.cancellation.is_cancelled()
-            || !review.0.as_ref().is_some_and(|i| self.cancellation.import.ptr_eq(&Arc::downgrade(&i.identity)))
+            || !review.recognizes(&self.cancellation.import)
             || current != &self.target
             // A host comparison can itself observe a replacement and revoke access.
             || self.cancellation.is_cancelled()

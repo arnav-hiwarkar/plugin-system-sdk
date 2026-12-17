@@ -432,13 +432,14 @@ impl Ticket {
 impl ToolOffer {
     /// Reimporting identical bytes still requires a fresh offer and consent.
     pub fn is_current(&self, review: &Review) -> bool {
-        review.0.as_ref().is_some_and(|i| self.import.ptr_eq(&Arc::downgrade(&i.identity)))
+        review.recognizes(&self.import)
     }
 }
 
 impl Review {
     pub fn tool_offer(&self, host: Host) -> Result<ToolOffer, String> {
         let import = self.0.as_ref().ok_or("Choose a tool first.")?;
+        import.identity.ensure_live()?;
         let ReviewedPackage::Tool { tool, .. } = &import.package else { return Err("Choose a native tool package.".into()) };
         let target = tool
             .command
