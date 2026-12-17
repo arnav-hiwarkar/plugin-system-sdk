@@ -29,3 +29,9 @@ craft-ext local-copy stage examples/suites/CutRoom.craftplugin Library --confirm
 Substitute the printed key for the placeholder. Use `retire` with the staged destination, then `restore` with the retired destination. Inspect and confirm each separately. The key covers the action, paths, digest and entry details. It does not authenticate the publisher. The CLI reopens the selection each time, so keep the directory stable between invocations. Add `--json` last for a structured report with the operation key, confirmation state and summary.
 
 If the file operation succeeds but printing the receipt fails, the command exits with status 2. Check the destination before attempting any further operation.
+
+## Active reviews
+
+The file picker and the library bind a review to the exact bytes read. At consent and again when consuming the grant, the SDK reads at most one bounded package and checks its digest. For a suite this includes every sibling. If the file is missing or different at either checkpoint, review the package again. Restoring a retired copy cannot revive an invalidated grant. A change and restoration between checks is not observable. There is no watcher and no file read on every repaint or rendered frame.
+
+An import supplied directly as bytes has no source path. Hosts that need file revalidation must use `Review::import_file` or `Entry::open`. Saved native results never depend on those files remaining installed.

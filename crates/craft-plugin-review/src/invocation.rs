@@ -477,7 +477,7 @@ impl Signals {
         true
     }
 
-    fn revoke(&self) {
+    pub(super) fn revoke(&self) {
         self.revoked.store(true, Ordering::Release);
         let mut workers = self.workers.lock().unwrap_or_else(|e| e.into_inner());
         for flag in workers.drain(..).filter_map(|w| w.upgrade()) {
@@ -713,7 +713,7 @@ impl Review {
         })
     }
 
-    // Check the container once at consent, never per frame or paint event.
+    // Check the container at consent and adoption, never per frame or paint event.
     pub(super) fn verify_source(&self) -> Result<(), String> {
         if self.is_inspection_only() {
             return Err("Plugin access is off in inspection-only mode. Return to normal mode and review the package again.".into());
@@ -775,6 +775,13 @@ impl Review {
 impl<T: PartialEq> Scope<T> {
     pub(super) fn new(import: Weak<Signals>, target: T) -> Self {
         Self { target, cancellation: Cancellation { import, grant: Arc::new(Signals::default()), request: None } }
+    }
+
+    pub(super) fn finish(&self, review: &Review, current: &T) -> Result<(), String> {
+        self.check(review, current)?;
+        review.verify_source()?;
+        // A worker may cancel during the bounded source read.
+        self.check(review, current)
     }
 
     pub(super) fn check(&self, review: &Review, current: &T) -> Result<(), String> {
@@ -913,6 +920,6 @@ impl<T: PartialEq> Grant<T> {
 
     /// Consume immediately before native adoption, under the same editor write access as the edit.
     pub fn finish(self, review: &Review, current: &T) -> Result<(), String> {
-        self.check(review, current).map(drop)
+        self.scope.finish(review, current)
     }
 }

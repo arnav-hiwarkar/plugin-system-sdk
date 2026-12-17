@@ -276,6 +276,60 @@ mod tests {
     }
 
     #[test]
+    fn retiring_a_source_between_preview_and_adoption_revokes_sibling_grants() {
+        let folder = Folder::new();
+        let original = folder.original(LIGHT);
+        let staged = confirm(folder.inspect(Action::Stage, &original));
+        let mut review = Review::default();
+        review.import_file(&staged.destination).unwrap();
+        let offer = review.tool_offer(crate::library::Host::EffectCraft).unwrap();
+        let grant = review.enable_tool(&offer, ()).unwrap();
+        let sibling = review.enable_tool(&offer, ()).unwrap();
+        let ticket = grant.begin(&review, &()).unwrap();
+        let retired = confirm(folder.inspect(Action::Retire, &staged.destination));
+        assert!(grant.finish(&review, &(), &ticket).is_err());
+        confirm(folder.inspect(Action::Restore, &retired.destination));
+        assert!(sibling.cancellation().is_cancelled());
+        assert!(review.enable_tool(&offer, ()).is_err());
+    }
+
+    #[test]
+    fn replacing_only_the_suite_sibling_invalidates_the_card_preview() {
+        let folder = Folder::new();
+        let build = |other: &[u8]| Suite::build("org.example.production", "Production", [1, 2, 3], &[CARD.to_vec(), other.to_vec()]).unwrap();
+        let path = folder.0.join("test.craftplugin");
+        fs::write(&path, build(LIGHT)).unwrap();
+        let mut review = Review::default();
+        let report = Catalog::scan(&folder.0, || false).unwrap();
+        let entry = report.entries.iter().find(|e| e.descriptor.status.schema == crate::card::SCHEMA_ID).unwrap();
+        entry.open(&mut review).unwrap();
+        let offer = review.card_offer().unwrap();
+        let grant = review.enable_card(&offer, ()).unwrap();
+        let proposal = grant.propose(&review, &(), &offer.card.defaults()).unwrap();
+        fs::write(&path, build(include_bytes!("../../../examples/tools/VoiceLift.craftplugin"))).unwrap();
+        assert!(grant.finish_preview(&review, &(), &proposal).is_err());
+    }
+
+    #[test]
+    fn identical_bytes_imported_from_memory_do_not_bind_to_an_unrelated_path() {
+        let folder = Folder::new();
+        let bytes = include_bytes!("../../../examples/recipes/Aureole.craftplugin");
+        let path = folder.original(bytes);
+        let mut review = Review::default();
+        for from_file in [true, false] {
+            if from_file {
+                review.import_file(&path).unwrap();
+            } else {
+                review.import(bytes).unwrap();
+            }
+            let offer = review.offer_for(crate::Adapter::EffectLayerV17).unwrap();
+            let grant = review.enable(&offer, ()).unwrap();
+            fs::write(&path, CARD).unwrap();
+            assert_eq!(grant.finish(&review, &()).is_err(), from_file);
+        }
+    }
+
+    #[test]
     fn cancellation_wrong_digest_and_changed_input_leave_no_copy() {
         let folder = Folder::new();
         let source = folder.original(CARD);

@@ -193,7 +193,7 @@ impl<T: PartialEq> CardGrant<T> {
         if self.latest.lock().map_err(|_| "Card review interrupted.")?.as_ref() != Some(previewed) {
             return Err("The card preview changed. Preview the current values before applying.".into());
         }
-        self.check(review, current)
+        self.scope.finish(review, current)
     }
 }
 

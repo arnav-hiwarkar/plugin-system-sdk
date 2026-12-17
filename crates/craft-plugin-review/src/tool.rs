@@ -495,7 +495,7 @@ impl<T: PartialEq> ToolGrant<T> {
         if ticket.is_cancelled() || !self.latest.lock().map_err(|_| "Interrupted tool review.")?.ptr_eq(&Arc::downgrade(&ticket.1)) {
             return Err("Preview the current tool settings before applying.".into());
         }
-        Ok(())
+        self.scope.finish(review, current)
     }
 }
 

@@ -95,6 +95,14 @@ struct Import {
     comparison: Option<ReceiptComparison>,
 }
 
+// A worker may transiently hold the last strong reference while attaching a flag.
+// Retiring an import must not depend on when that reference is released.
+impl Drop for Import {
+    fn drop(&mut self) {
+        self.identity.revoke();
+    }
+}
+
 #[derive(Debug)]
 enum ReviewedPackage {
     Glow(Package),
@@ -140,6 +148,7 @@ impl Review {
     /// Replace the previous comparison, including on blank or malformed input.
     pub fn compare(&mut self, line: &str) -> Result<Status, String> {
         let import = self.0.as_mut().ok_or("Import a package for review first.")?;
+        import.identity.revoke();
         import.identity = Arc::new(invocation::Signals::default());
         import.comparison = Some(import.package.compare_test_line(line));
         Ok(import.status())
