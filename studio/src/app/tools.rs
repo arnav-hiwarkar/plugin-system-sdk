@@ -1,3 +1,4 @@
+mod compose;
 mod finish;
 
 use craft_ext::tool::{PRESETS, starter, target_line};
@@ -23,9 +24,23 @@ fn inspect(tool: &Tool) -> Result<Descriptor, String> {
     review.descriptor()
 }
 
+fn inspection(ui: &mut Ui, info: &Descriptor) {
+    ui.strong(info.operation.as_str());
+    ui.label(&info.detail);
+    ui.label(info.contract.summary());
+    for target in &info.targets {
+        ui.label(target_line(target));
+    }
+    ui.label(format!("Permission · {}", info.permission));
+    ui.monospace(format!("Package SHA-256 · {}", info.status.digest));
+    ui.small("Off · Saving grants no access. Review the selection in the editor.");
+}
+
 enum Change {
     Back,
     Load(Box<Tool>),
+    ReviewGraph(Box<compose::Import>),
+    Convert(Box<Tool>),
 }
 
 struct Source {
@@ -35,7 +50,7 @@ struct Source {
 
 pub(super) struct Designer {
     tool: Tool,
-    baseline: Tool,
+    baseline: Option<Tool>,
     source: Option<Source>,
     pending: Option<Change>,
     notice: Option<Result<String, String>>,
@@ -61,11 +76,24 @@ impl Designer {
     }
 
     fn from_tool(tool: Tool) -> Self {
-        Self { baseline: tool.clone(), tool, source: None, pending: None, notice: None }
+        Self { baseline: Some(tool.clone()), tool, source: None, pending: None, notice: None }
     }
 
     pub(super) fn dirty(&self) -> bool {
-        self.tool != self.baseline || self.source.as_ref().is_some_and(|s| s.text != s.original)
+        self.baseline.as_ref() != Some(&self.tool) || self.source.as_ref().is_some_and(|s| s.text != s.original)
+    }
+
+    fn request(&mut self, change: Change) -> bool {
+        if matches!(change, Change::ReviewGraph(_)) || self.dirty() {
+            self.pending = Some(change);
+            return false;
+        }
+        self.change(change)
+    }
+
+    fn answer(&mut self, proceed: bool) -> bool {
+        let Some(change) = self.pending.take() else { return false };
+        proceed && self.change(change)
     }
 
     fn change(&mut self, action: Change) -> bool {
@@ -73,6 +101,13 @@ impl Designer {
             Change::Back => true,
             Change::Load(tool) => {
                 *self = Self::from_tool(*tool);
+                false
+            }
+            Change::ReviewGraph(graph) => self.request(Change::Convert(Box::new(graph.tool))),
+            Change::Convert(tool) => {
+                *self = Self::from_tool(*tool);
+                // The graph is the input. No editable Tool has been saved yet.
+                self.baseline = None;
                 false
             }
         }
@@ -102,7 +137,7 @@ impl Designer {
         }
         inspect(&self.tool)?;
         let receipt = craft_ext::tool::save(folder, &self.tool)?;
-        self.baseline = self.tool.clone();
+        self.baseline = Some(self.tool.clone());
         Ok(receipt)
     }
 
@@ -124,6 +159,16 @@ impl Designer {
             let path = FileDialog::new().add_filter("Tool source", &["json"]).pick_file()?;
             return self.load(craft_ext::bounded(&path, MAX_BYTES).map_err(|e| e.to_string()).and_then(|bytes| Tool::read(&bytes)));
         }
+        if ui.button("Open operation graph…").clicked() {
+            let path = FileDialog::new().add_filter("Operation graph", &["json"]).pick_file()?;
+            match compose::Import::open(&path) {
+                Ok(graph) => return Some(Change::ReviewGraph(Box::new(graph))),
+                Err(error) => {
+                    self.notice = Some(Err(format!("Cannot open operation graph. {error}")));
+                    return None;
+                }
+            }
+        }
         ui.label("New");
         if ui.button("Looping texture").clicked() {
             return self.load(starter("tile-motion", "studio.example.looping-texture"));
@@ -138,24 +183,24 @@ impl Designer {
 
     pub(super) fn show(&mut self, ui: &mut Ui) -> bool {
         ui.heading("Tool designer");
-        if self.pending.is_some() {
-            ui.label("Discard unsaved tool edits?");
-            if ui.button("Keep editing").clicked() {
-                self.pending = None;
-            } else if ui.button("Discard tool edits").clicked()
-                && let Some(change) = self.pending.take()
-            {
-                return self.change(change);
+        if let Some(pending) = &self.pending {
+            let (cancel, proceed) = if let Change::ReviewGraph(graph) = pending {
+                graph.show(ui);
+                ("Cancel import", "Convert to editable tool")
+            } else {
+                ui.label("Discard unsaved tool edits?");
+                ("Keep editing", "Discard tool edits")
+            };
+            if ui.button(cancel).clicked() {
+                return self.answer(false);
+            } else if ui.button(proceed).clicked() {
+                return self.answer(true);
             }
             return false;
         }
         if let Some(change) = ui.horizontal_wrapped(|ui| self.toolbar(ui)).inner {
             ui.ctx().request_repaint();
-            if self.dirty() {
-                self.pending = Some(change);
-                return false;
-            }
-            return self.change(change);
+            return self.request(change);
         }
         ui.separator();
         if self.dirty() {
@@ -196,14 +241,7 @@ impl Designer {
             ui.separator();
             match inspect(&self.tool) {
                 Ok(info) => {
-                    ui.strong(info.operation);
-                    ui.label(info.detail);
-                    ui.label(info.contract.summary());
-                    for target in info.targets {
-                        ui.label(target_line(&target));
-                    }
-                    ui.label(format!("Permission · {}", info.permission));
-                    ui.small("Off · Saving grants no access. Review the selection in the editor.");
+                    inspection(ui, &info);
                     if ui.button("Save JSON and .craftplugin…").clicked()
                         && let Some(folder) = FileDialog::new().pick_folder()
                     {
@@ -918,8 +956,9 @@ mod tests {
         designer.tool.title.push_str(" revised");
         assert!(designer.save(&folder).is_err());
         assert!(designer.dirty());
-        assert_eq!(Tool::read(&fs::read(&json).unwrap()).unwrap(), designer.baseline);
-        assert_eq!(fs::read(&package).unwrap(), designer.baseline.pack().unwrap());
+        let baseline = designer.baseline.as_ref().unwrap();
+        assert_eq!(&Tool::read(&fs::read(&json).unwrap()).unwrap(), baseline);
+        assert_eq!(fs::read(&package).unwrap(), baseline.pack().unwrap());
         fs::remove_file(json).unwrap();
         fs::remove_file(package).unwrap();
         fs::remove_dir(folder).unwrap();
