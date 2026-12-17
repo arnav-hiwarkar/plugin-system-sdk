@@ -13,7 +13,7 @@ pub(super) struct Listing {
 #[derive(Debug)]
 pub enum Action {
     ChooseFolder,
-    Review(Entry),
+    Review(Box<Entry>),
 }
 
 impl Entry {
@@ -178,7 +178,7 @@ macro_rules! library_panel {
                         let verb = if host == Host::Studio { "Inspect" } else { "Review" };
                         let open = ui.add_enabled(result.is_ok(), egui::Button::new(format!("{verb} · {}", alias.name))).clicked();
                         if open || selected {
-                            action = result.as_ref().ok().map(|entry| Action::Review((*entry).clone()));
+                            action = result.as_ref().ok().map(|entry| Action::Review(Box::new((*entry).clone())));
                         }
                         if ui.button(format!("Remove {}", alias.name)).clicked() {
                             remove = Some(alias.name.clone());
@@ -446,7 +446,7 @@ macro_rules! library_panel {
                     .inner
                 })
                 .inner;
-            let action = (eligible.is_ok() && (quick_open || open || (enter && !waiting))).then(|| Action::Review(entry.clone()));
+            let action = (eligible.is_ok() && (quick_open || open || (enter && !waiting))).then(|| Action::Review(Box::new(entry.clone())));
             let digest = toggle.then(|| d.status.digest.clone());
             let name_id = ui.make_persistent_id(("action-name", &entry.path, &d.status.digest));
             if library.cursor != Some(index) {

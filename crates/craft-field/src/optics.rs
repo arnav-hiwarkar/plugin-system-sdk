@@ -497,7 +497,7 @@ impl Stack {
         read: impl Fn(usize) -> Pixel,
         stop: impl Fn() -> bool,
     ) -> Result<Vec<Pixel>, &'static str> {
-        self.render_using(width, height, scale, primaries, read, stop, |_, _, _| None).map(|(pixels, _)| pixels)
+        self.render_using([width, height], scale, primaries, read, stop, |_, _, _| None).map(|(pixels, _)| pixels)
     }
 
     /// Compare an opt-in GPU proposal with the same decoded CPU plane. A differing
@@ -523,8 +523,7 @@ impl Stack {
         size: [usize; 2],
         scale: f32,
         primaries: Primaries,
-        decoded: Vec<Pixel>,
-        original: impl Fn(usize) -> Pixel,
+        (decoded, original): (Vec<Pixel>, impl Fn(usize) -> Pixel),
         stop: impl Fn() -> bool,
         comparison: Option<&Comparison>,
     ) -> Result<Vec<Pixel>, &'static str> {
@@ -570,8 +569,7 @@ impl Stack {
         size: [usize; 2],
         scale: f32,
         primaries: Primaries,
-        decoded: Vec<Pixel>,
-        original: impl Fn(usize) -> Pixel + Sync,
+        (decoded, original): (Vec<Pixel>, impl Fn(usize) -> Pixel + Sync),
         stop: impl Fn() -> bool,
         comparison: Option<&Comparison>,
     ) -> Result<Vec<Pixel>, &'static str> {
@@ -660,7 +658,7 @@ impl Stack {
         backend: impl FnOnce(&[Pass], [f32; 3], &[Pixel]) -> Option<Vec<Pixel>>,
     ) -> Result<(Vec<Pixel>, bool), &'static str> {
         let plane = self.indexed_plane(size, scale, primaries, &read, &stop)?;
-        self.render_inner(size, scale, primaries, (read, plane), stop, backend, Verification::Direct)
+        self.render_inner(size, (scale, primaries), (read, plane), stop, backend, Verification::Direct)
     }
 
     /// Interactive proposals only. Recompute on CPU before adopting or exporting any result.
@@ -675,7 +673,7 @@ impl Stack {
         backend: impl FnOnce(&[Pass], [f32; 3], &[Pixel]) -> Option<Vec<Pixel>>,
     ) -> Result<(Vec<Pixel>, bool), &'static str> {
         let plane = self.indexed_plane(size, scale, primaries, &read, &stop)?;
-        self.render_inner(size, scale, primaries, (read, plane), stop, backend, Verification::Draft)
+        self.render_inner(size, (scale, primaries), (read, plane), stop, backend, Verification::Draft)
     }
 
     fn indexed_plane(
@@ -739,8 +737,7 @@ impl Stack {
     ) -> Result<Vec<Pixel>, &'static str> {
         self.render_inner(
             size,
-            scale,
-            primaries,
+            (scale, primaries),
             source,
             &stop,
             |passes, k, plane| match comparison?.dispatch {
@@ -758,22 +755,20 @@ impl Stack {
     /// bits before Strength. The flag indicates an accepted proposal, not a speedup.
     pub fn render_using(
         &self,
-        width: usize,
-        height: usize,
+        size: [usize; 2],
         scale: f32,
         primaries: Primaries,
         read: impl Fn(usize) -> Pixel,
         stop: impl Fn() -> bool,
         backend: impl FnOnce(&[Pass], [f32; 3], &[Pixel]) -> Option<Vec<Pixel>>,
     ) -> Result<(Vec<Pixel>, bool), &'static str> {
-        self.render_inner([width, height], scale, primaries, (read, None), stop, backend, Verification::Direct)
+        self.render_inner(size, (scale, primaries), (read, None), stop, backend, Verification::Direct)
     }
 
     fn render_inner(
         &self,
         [width, height]: [usize; 2],
-        scale: f32,
-        primaries: Primaries,
+        (scale, primaries): (f32, Primaries),
         (read, decoded): (impl Fn(usize) -> Pixel, Option<Plane>),
         stop: impl Fn() -> bool,
         backend: impl FnOnce(&[Pass], [f32; 3], &[Pixel]) -> Option<Vec<Pixel>>,
@@ -915,10 +910,10 @@ impl Stack {
                         .apply(&mut pixels, width, &stop)?;
                     }
                     Pass::SoftGlow { radius, threshold, knee, gain, tint } => {
-                        soft_glow(&mut pixels, width, scaled(radius, 1, 96), k, threshold, knee, tint.map(|t| t * gain), &stop)?
+                        soft_glow(&mut pixels, width, scaled(radius, 1, 96), k, [threshold, knee], tint.map(|t| t * gain), &stop)?
                     }
                     Pass::Bloom { radius, threshold, knee, gain, tint } => {
-                        bloom(&mut pixels, width, scaled(radius, 1, 96), k, threshold, knee, tint.map(|t| t * gain), &stop)?
+                        bloom(&mut pixels, width, scaled(radius, 1, 96), k, [threshold, knee], tint.map(|t| t * gain), &stop)?
                     }
                     Pass::Outline { threshold, softness, gain, tint } => {
                         let light = tint.map(|t| t * gain);
@@ -942,7 +937,7 @@ impl Stack {
                         }
                     }
                     Pass::Crt { pitch, scan, grille, split } => {
-                        crt(&mut pixels, width, pitch as usize, scan, grille, scaled(split, 0, 32), scale, &stop)?
+                        crt(&mut pixels, width, pitch as usize, [scan, grille], scaled(split, 0, 32), scale, &stop)?
                     }
                 }
             }
@@ -1144,8 +1139,7 @@ fn soft_glow(
     w: usize,
     r: usize,
     k: [f32; 3],
-    threshold: f32,
-    knee: f32,
+    [threshold, knee]: [f32; 2],
     tint: [f32; 3],
     stop: &impl Fn() -> bool,
 ) -> Result<(), &'static str> {
@@ -1220,8 +1214,7 @@ fn bloom(
     w: usize,
     r: usize,
     k: [f32; 3],
-    threshold: f32,
-    knee: f32,
+    [threshold, knee]: [f32; 2],
     tint: [f32; 3],
     stop: &impl Fn() -> bool,
 ) -> Result<(), &'static str> {
@@ -1427,8 +1420,7 @@ fn crt(
     pixels: &mut [Pixel],
     w: usize,
     pitch: usize,
-    scan: f32,
-    grille: f32,
+    [scan, grille]: [f32; 2],
     split: usize,
     scale: f32,
     stop: &impl Fn() -> bool,
@@ -1584,7 +1576,7 @@ mod plane_tests {
                 let serial = stack.render(w, h, 0.5, Primaries::Rec2020, read, || false).unwrap();
                 let prepared = stack.render_indexed_checked([w, h], 0.5, Primaries::Rec2020, read, || false, None).unwrap();
                 let decoded = stack
-                    .render_decoded_indexed_checked([w, h], 0.5, Primaries::Rec2020, (0..w * h).map(read).collect(), read, || false, None)
+                    .render_decoded_indexed_checked([w, h], 0.5, Primaries::Rec2020, ((0..w * h).map(read).collect(), read), || false, None)
                     .unwrap();
                 assert!(serial.iter().zip(decoded).all(|(a, b)| a.map(f32::to_bits) == b.map(f32::to_bits)));
                 assert_eq!(serial.len(), prepared.len());
@@ -1764,7 +1756,7 @@ mod plane_tests {
                 .collect();
             let mut result = input.clone();
             let tint = [1.0, 0.8, 0.6];
-            soft_glow(&mut result, w, r, [1.0, 0.0, 0.0], 0.5, 0.25, tint, &|| false).unwrap();
+            soft_glow(&mut result, w, r, [1.0, 0.0, 0.0], [0.5, 0.25], tint, &|| false).unwrap();
             for y in 0..h {
                 for x in 0..w {
                     let mut light = [0.0f64; 3];
@@ -1821,11 +1813,10 @@ mod plane_tests {
                     [13, 7],
                     0.7,
                     Primaries::DisplayP3,
-                    plane,
-                    |i| {
+                    (plane, |i| {
                         assert_ne!(strength, 1.0);
                         input[i]
-                    },
+                    }),
                     || false,
                     None,
                 )
@@ -1838,7 +1829,7 @@ mod plane_tests {
     #[test]
     fn decoded_plane_refuses_bad_extent_nan_and_cancellation() {
         let stack = Optics { version: 1, passes: vec![Pass::Crt { pitch: 2, scan: 0.3, grille: 0.0, split: 0 }] }.bind(None, 1.0, 1.0, 1.0).unwrap();
-        let run = |plane, cancel| stack.render_decoded_checked([1, 1], 1.0, Primaries::Rec709, plane, |_| unreachable!(), || cancel, None);
+        let run = |plane, cancel| stack.render_decoded_checked([1, 1], 1.0, Primaries::Rec709, (plane, |_| unreachable!()), || cancel, None);
         assert!(run(vec![], false).is_err());
         assert!(run(vec![[f32::NAN, 0.0, 0.0, 1.0]], false).is_err());
         assert!(run(vec![[0.0; 4]], true).is_err());

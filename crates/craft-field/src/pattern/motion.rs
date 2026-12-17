@@ -169,7 +169,7 @@ mod tests {
             tile.render_rgba8(n, [23, 17], [23, 17], &mut frame, || false).unwrap();
             for (i, p) in frame.as_chunks::<4>().0.iter().enumerate() {
                 let [r, g, b, a] = tile.sample_linear((n % 7) as f64, [(i % 23) as f64, (i / 23) as f64]);
-                assert_eq!(p, [srgb(r), srgb(g), srgb(b), byte(a)]);
+                assert_eq!(*p, [srgb(r), srgb(g), srgb(b), byte(a)]);
             }
         }
         assert_eq!(tile.sample_linear(-0.5, [0., 1.]), tile.sample_linear(6.5, [9., 9.]));
