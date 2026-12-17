@@ -10,22 +10,19 @@ use tempfile::tempdir;
 
 #[test]
 fn starters_build_typed_packages_and_both_inspectors_report_the_same_import() {
-    for kind in [
-        "Audio", "Quiet", "Emitter", "Matte", "Retouch", "Stroke", "Surface", "Rig", "Bodies", "Wipe", "Restore", "Picture", "Markers", "Captions",
-        "Art", "Track", "Pattern", "Guides", "Shake", "Delivery", "Mix",
-    ] {
+    let mut seen = std::collections::BTreeSet::new();
+    for preset in PRESETS {
+        assert!(seen.insert(preset.key), "duplicate starter {}", preset.key);
         let root = tempdir().unwrap();
         let dir = root.path();
         let json = "org.example.demo.json";
         let package = "org.example.demo.craftplugin";
-        run(dir, &["tool", "new", &kind.to_ascii_lowercase(), "--id", "org.example.demo"], true);
+        run(dir, &["tool", "new", preset.key, "--id", "org.example.demo"], true);
         let source = fs::read(dir.join(json)).unwrap();
         let tool = Tool::read(&source).unwrap();
-        let key = kind.to_ascii_lowercase();
-        let preset = PRESETS.iter().find(|p| p.key == key).unwrap();
         assert_eq!(tool, Tool { id: "org.example.demo".into(), ..preset.load().unwrap() });
         let editable: serde_json::Value = serde_json::from_slice(&source).unwrap();
-        assert!(editable["command"][kind].is_object());
+        assert_eq!(editable["command"], serde_json::to_value(&tool.command).unwrap());
         run(dir, &["tool", "pack", json], true);
         assert_eq!(fs::read(dir.join(package)).unwrap(), tool.pack().unwrap());
         let d = verify(&dir.join(json), &dir.join(package)).unwrap();

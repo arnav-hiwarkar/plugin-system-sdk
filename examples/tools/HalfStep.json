@@ -1,0 +1,18 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.half-step",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Half Step",
+  "command": {
+    "Flow": {
+      "radius": 4,
+      "time": 0.5,
+      "shutter": 0.0,
+      "min_speed": 1.0
+    }
+  }
+}

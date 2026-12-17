@@ -1,0 +1,18 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.shutter-trace",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Shutter Trace",
+  "command": {
+    "Flow": {
+      "radius": 4,
+      "time": 0.0,
+      "shutter": 0.5,
+      "min_speed": 1.0
+    }
+  }
+}

@@ -251,6 +251,72 @@ fn delivery_fields(ui: &mut Ui, d: &mut craft_plugin_review::delivery::Delivery)
     ui.small("Use even dimensions. The editor asks you to choose a destination separately.");
 }
 
+fn point_curves(ui: &mut Ui, curves: &mut craft_plugin_review::field::adjust::Curves) {
+    use craft_plugin_review::field::adjust::{Channel, MAX_POINTS};
+    for channel in Channel::ALL {
+        ui.collapsing(format!("{channel:?} curve"), |ui| {
+            let points = curves.points(channel).to_vec();
+            let mut remove = None;
+            for (index, &point) in points.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    let mut pair = point;
+                    let lower = if index > 0 { points[index - 1][0] + 1 } else { 0 };
+                    let upper = points.get(index + 1).map_or(255, |next| next[0] - 1);
+                    ui.add(egui::DragValue::new(&mut pair[0]).range(lower..=upper).prefix("In "));
+                    ui.add(egui::DragValue::new(&mut pair[1]).range(0..=255).prefix("Out "));
+                    if pair != point {
+                        if let Err(reason) = curves.set_control(channel, index, pair) {
+                            ui.label(reason);
+                        }
+                    }
+                    if ui.add_enabled(points.len() > 2, egui::Button::new("Remove")).clicked() {
+                        remove = Some(index);
+                    }
+                });
+            }
+            if let Some(index) = remove {
+                if let Err(reason) = curves.remove(channel, index) {
+                    ui.label(reason);
+                }
+            } else if points.len() < MAX_POINTS && ui.button("Split widest interval").clicked() {
+                if let Some(span) = curves.points(channel).windows(2).max_by_key(|p| p[1][0] - p[0][0]) {
+                    let point = [span[0][0].midpoint(span[1][0]), span[0][1].midpoint(span[1][1])];
+                    if let Err(reason) = curves.insert(channel, point) {
+                        ui.label(reason);
+                    }
+                }
+            }
+        });
+    }
+}
+
+fn filter_fields(ui: &mut Ui, f: &mut craft_plugin_review::field::filters::Filter) {
+    use craft_plugin_review::field::filters::{Direction, Filter};
+    match f {
+        Filter::ChromaKey { screen, tolerance, softness, refine, despill } => {
+            ui.horizontal(|ui| {
+                ui.label("Screen color");
+                ui.color_edit_button_rgb(screen);
+            });
+            ui.add(egui::Slider::new(tolerance, 0.0..=0.999).text("Tolerance"));
+            ui.add(egui::Slider::new(softness, 0.001..=(1.0 - *tolerance).max(0.001)).text("Softness"));
+            ui.add(egui::Slider::new(refine, 0.0..=1.0).text("Edge refinement"));
+            ui.add(egui::Slider::new(despill, 0.0..=1.0).text("Spill suppression"));
+        }
+        Filter::PixelSort { direction, luminance, max_run } => {
+            ui.horizontal_wrapped(|ui| {
+                for d in [Direction::Right, Direction::Left, Direction::Up, Direction::Down] {
+                    ui.radio_value(direction, d, format!("{d:?}"));
+                }
+            });
+            ui.add(egui::Slider::new(max_run, 2..=1024).text("Run limit (px)"));
+            for (label, v) in ["Dark limit ", "Bright limit "].into_iter().zip(luminance) {
+                ui.add(egui::DragValue::new(v).speed(0.01).prefix(label));
+            }
+        }
+    }
+}
+
 fn fields(ui: &mut Ui, tool: &mut Tool) {
     for (label, value) in [("Title", &mut tool.title), ("Package ID", &mut tool.id)] {
         let id = ui.label(label).id;
@@ -361,6 +427,42 @@ fn fields(ui: &mut Ui, tool: &mut Tool) {
                 }
             });
             ui.add(egui::Slider::new(&mut m.strength, 0.0..=1.0).text("Strength"));
+        }
+        Command::Filter(f) => filter_fields(ui, f),
+        Command::Curves(curves) => point_curves(ui, curves),
+        Command::CurveStack(rows) => {
+            let mut remove = None;
+            for (i, curves) in rows.iter_mut().enumerate() {
+                ui.push_id(i, |ui| {
+                    ui.strong(format!("Adjustment {}", i + 1));
+                    point_curves(ui, curves);
+                    if ui.small_button("Remove adjustment").clicked() {
+                        remove = Some(i);
+                    }
+                });
+            }
+            if let Some(index) = remove {
+                if rows.len() > 2 {
+                    rows.remove(index);
+                } else {
+                    ui.label("A stack needs at least two adjustments.");
+                }
+            }
+            if rows.len() < 4 && ui.button("Add adjustment").clicked() {
+                rows.push(Default::default());
+            }
+        }
+        Command::Beats(beats) => {
+            ui.add(egui::Slider::new(&mut beats.min_bpm, 40..=beats.max_bpm).text("Minimum BPM"));
+            ui.add(egui::Slider::new(&mut beats.max_bpm, beats.min_bpm..=240).text("Maximum BPM"));
+            ui.add(egui::Slider::new(&mut beats.onset.threshold, 0.001..=1.0).text("Attack threshold"));
+            ui.add(egui::Slider::new(&mut beats.onset.spacing_ms, 20..=2000).text("Minimum spacing (ms)"));
+        }
+        Command::Flow(flow) => {
+            ui.add(egui::Slider::new(&mut flow.radius, 1..=8).text("Search radius (px)"));
+            ui.add(egui::Slider::new(&mut flow.time, 0.0..=1.0).text("Fraction toward next frame"));
+            ui.add(egui::Slider::new(&mut flow.shutter, 0.0..=1.0).text("Exposure (frames)"));
+            ui.add(egui::Slider::new(&mut flow.min_speed, 0.0..=12.0).text("Minimum motion (px)"));
         }
         Command::Delivery(d) => delivery_fields(ui, d),
         Command::Pattern(pattern) => {

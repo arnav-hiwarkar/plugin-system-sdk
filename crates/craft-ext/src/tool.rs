@@ -47,6 +47,11 @@ presets! {
     "matte" => "BrightPlate", Command::Matte(_);
     "retouch" => "ToneSplit", Command::Retouch(_);
     "stroke" => "SoftWeave", Command::Stroke { .. };
+    "curves" => "WarmPrint", Command::Curves(_);
+    "curvestack" => "SplitPrint", Command::CurveStack(_);
+    "beats" => "MeasureLine", Command::Beats(_);
+    "flow" => "HalfStep", Command::Flow(_);
+    "filter" => "GreenRoom", Command::Filter(_);
     "mix" => "ScreenPair", Command::Mix(_);
     "guides" => "GridLines", Command::Guides(_);
     "shake" => "HandheldShift", Command::Shake(_);

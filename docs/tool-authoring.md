@@ -8,6 +8,10 @@ A tool packages one operation and its defaults. Choose a starter with `craft-ext
 | `matte`, `retouch`, `stroke` | Tonal range, detail and tone radii, brush size and pressure response |
 | `guides`, `shake` | Grid density and gutters, shake frequencies, offsets and shutter angle |
 | `delivery` | Output size, codec, signal and encoder policy. The editor controls the destination. |
+| `curves`, `curvestack` | Per-channel control points on one adjustment or an ordered stack |
+| `beats` | Minimum and maximum tempo, onset threshold and debounce |
+| `flow` | Frame fraction, shutter and minimum motion |
+| `filter` | Chroma key, edge refinement and spill. Open [RibbonSort](../examples/tools/RibbonSort.json) for pixel sorting. |
 | `mix` | Linear two-layer blend mode and strength |
 | `pattern` | Repetition, cutout, feather, detail and normal strength |
 | `emitter`, `surface`, `rig`, `bodies` | Velocity and drag, amplitude and phase, bend and offsets, bounce and friction |

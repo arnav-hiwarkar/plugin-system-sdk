@@ -1,0 +1,20 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.measure-line",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Measure Line",
+  "command": {
+    "Beats": {
+      "onset": {
+        "threshold": 0.5,
+        "spacing_ms": 100
+      },
+      "min_bpm": 60,
+      "max_bpm": 180
+    }
+  }
+}

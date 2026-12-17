@@ -31,6 +31,11 @@ pub struct Tool {
 #[non_exhaustive]
 pub enum Command {
     Audio(audio::Chain),
+    Beats(craft_field::beats::Beats),
+    Filter(craft_field::filters::Filter),
+    Flow(craft_field::flow::Flow),
+    Curves(craft_field::adjust::Curves),
+    CurveStack(Vec<craft_field::adjust::Curves>),
     Delivery(crate::delivery::Delivery),
     Guides(craft_field::guides::Guides),
     Mix(craft_field::mix::Mix),
@@ -87,6 +92,17 @@ impl Command {
             Self::Delivery(d) => d.validate(),
             Self::Guides(g) => g.validate(),
             Self::Mix(m) => m.validate(),
+            Self::Beats(b) => b.validate(),
+            Self::Filter(f) => f.validate(),
+            Self::Flow(f) => f.validate(),
+            Self::Curves(c) => c.validate(),
+            Self::CurveStack(rows) => {
+                if !(2..=4).contains(&rows.len()) {
+                    Err("Choose two to four curve adjustments.")
+                } else {
+                    rows.iter().try_for_each(craft_field::adjust::Curves::validate)
+                }
+            }
             Self::Shake(s) => s.validate(),
             Self::Quiet(q) => q.validate(),
             Self::Emitter(e) => e.validate(),
@@ -119,6 +135,12 @@ impl Command {
             Self::Delivery(_) => "Delivery settings",
             Self::Guides(_) => "Layout guides",
             Self::Mix(_) => "Layer blend",
+            Self::Beats(_) => "Beat grid",
+            Self::Filter(craft_field::filters::Filter::ChromaKey { .. }) => "Chroma key",
+            Self::Filter(craft_field::filters::Filter::PixelSort { .. }) => "Pixel sort",
+            Self::Curves(_) => "RGB curves",
+            Self::CurveStack(_) => "Masked curve stack",
+            Self::Flow(_) => "Pixel motion",
             Self::Shake(_) => "Handheld motion",
             Self::Quiet(_) => "Quiet edits",
             Self::Emitter(_) => "Particle emitter",
@@ -148,7 +170,12 @@ impl Command {
             Self::Retouch(_) => "Read selected pixels and create a separate retouched layer with editable coverage.",
             Self::Stroke { .. } => "Use approved pen strokes within the selection to edit the target mask.",
             Self::Delivery(_) => "Prepare local output settings. You choose the destination and start the render separately.",
-            Self::Mix(_) => "Read two approved layers in the same color space and create a blended result.",
+            Self::Beats(_) => "Analyze approved audio and insert the reviewed beat grid as editable markers.",
+            Self::Mix(_) => "Read two approved layers. Apply changes their blend or replaces their visibility with one blended layer.",
+            Self::Curves(_) => "Review an approved image area or clip and add one editable native curve adjustment.",
+            Self::CurveStack(_) => "Read selected pixels and create two to four editable curve layers with the approved mask.",
+            Self::Filter(_) => "Read approved pixels and apply a key or sort filter to the reviewed target.",
+            Self::Flow(_) => "Read adjacent frames within the approved shot and apply interpolated motion or blur.",
             Self::Guides(_) => "Read the approved bounds and add layout guides.",
             Self::Shake(_) => "Bake motion keys on the approved target. Review any change to composition blur separately.",
             Self::Matte(m) if m.operation == matte::Operation::CreateChannel => "Read approved coverage and create a named alpha channel.",
@@ -172,10 +199,13 @@ impl Command {
         use Host::*;
         let hosts: &[Host] = match self {
             Self::Audio(_) | Self::Quiet(_) | Self::Restore(_) => &[FilmCraft],
-            Self::Matte(_) | Self::Pattern(_) | Self::Retouch(_) | Self::Stroke { .. } => &[PhotoCraft],
-            Self::Art { .. } | Self::Guides(_) | Self::Mix(_) => &[EffectCraft, PhotoCraft],
+            Self::CurveStack(_) | Self::Matte(_) | Self::Pattern(_) | Self::Retouch(_) | Self::Stroke { .. } => &[PhotoCraft],
+            Self::Curves(_) => &[FilmCraft, PhotoCraft],
+            Self::Art { .. } | Self::Guides(_) | Self::Mix(_) | Self::Filter(_) => &[EffectCraft, PhotoCraft],
             Self::Surface(_) | Self::Shake(_) | Self::Emitter(_) | Self::Rig(_) | Self::Bodies(_) | Self::Track { .. } => &[EffectCraft],
-            Self::Delivery(_) | Self::Wipe(_) | Self::Picture(_) | Self::Markers(_) | Self::Captions { .. } => &[EffectCraft, FilmCraft],
+            Self::Beats(_) | Self::Flow(_) | Self::Delivery(_) | Self::Wipe(_) | Self::Picture(_) | Self::Markers(_) | Self::Captions { .. } => {
+                &[EffectCraft, FilmCraft]
+            }
         };
         hosts
             .iter()
@@ -189,6 +219,18 @@ impl Command {
                     Self::Audio(_) => ("Clip → Audio Chain…", "One file-backed audio clip at normal speed."),
                     Self::Stroke { .. } => ("Filter → Plugins → Plugin Package…", "Make a pixel selection and choose an editable raster mask."),
                     Self::Pattern(_) => ("Filter → Plugins → Plugin Package…", "Open an editable RGB document and choose tile dimensions."),
+                    Self::Mix(_) if host == EffectCraft => {
+                        ("Effect → Plugin Package…", "Select two isolated full-frame solids in a 32 bpc linear sRGB composition.")
+                    }
+                    Self::Mix(_) => {
+                        ("Filter → Plugins → Plugin Package…", "Activate the upper of two adjacent full-canvas RGB layers. Apply hides both inputs.")
+                    }
+                    Self::Curves(_) | Self::Filter(_) if host == PhotoCraft => {
+                        ("Filter → Plugins → Plugin Package…", "Select pixels on an unlocked top-level 8-bit sRGB layer.")
+                    }
+                    Self::Flow(_) if host == FilmCraft => {
+                        ("Clip → Temporal Repair…", "Select one online movie without transitions. Approve the current and following frames.")
+                    }
                     Self::Restore(_) => ("Clip → Temporal Repair…", "Choose a file-backed shot and review its neighboring frames."),
                     Self::Matte(m) if m.operation == matte::Operation::CreateChannel => {
                         ("Filter → Plugins → Plugin Package…", "Choose a new alpha channel name and polarity.")
@@ -236,9 +278,10 @@ impl Command {
                         (FilmCraft, Self::Audio(_)) => Route::Audio,
                         (FilmCraft, Self::Quiet(_)) => Route::Pauses,
                         (FilmCraft, Self::Wipe(_)) => Route::Transition,
-                        (FilmCraft, Self::Restore(_)) => Route::Repair,
+                        (FilmCraft, Self::Curves(_)) => Route::Curves,
+                        (FilmCraft, Self::Restore(_) | Self::Flow(_)) => Route::Repair,
                         (FilmCraft, Self::Picture(_)) => Route::Snapshot,
-                        (FilmCraft, Self::Markers(_) | Self::Captions { .. }) => Route::Cues,
+                        (FilmCraft, Self::Beats(_) | Self::Markers(_) | Self::Captions { .. }) => Route::Cues,
                         _ => Route::Tool,
                     },
                     menu: menu.into(),
@@ -350,6 +393,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn ordered_adjustments_require_a_bounded_nonempty_stack_and_valid_channels() {
+        let c = craft_field::adjust::Curves::default();
+        for n in 0..=5 {
+            assert_eq!(Command::CurveStack(vec![c.clone(); n]).validate().is_ok(), (2..=4).contains(&n));
+        }
+        let mut bad = c.clone();
+        bad.red[1][0] = bad.red[0][0];
+        assert!(Command::CurveStack(vec![c, bad]).validate().is_err());
+    }
+
+    #[test]
     fn authored_tools_are_canonical_and_inert() {
         macro_rules! check {
             ($($name:literal),*)=>{$({
@@ -395,7 +449,14 @@ mod tests {
             "HandheldShift",
             "ReviewMovie",
             "ChannelProof",
-            "ScreenPair"
+            "MeasureLine",
+            "ScreenPair",
+            "GreenRoom",
+            "RibbonSort",
+            "WarmPrint",
+            "SplitPrint",
+            "HalfStep",
+            "ShutterTrace"
         );
     }
 

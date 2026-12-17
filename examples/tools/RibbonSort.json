@@ -1,0 +1,21 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.ribbon-sort",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Ribbon Sort",
+  "command": {
+    "Filter": {
+      "kind": "pixel_sort",
+      "direction": "down",
+      "luminance": [
+        0.08,
+        0.85
+      ],
+      "max_run": 96
+    }
+  }
+}

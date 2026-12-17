@@ -35,6 +35,7 @@ pub enum Route {
     Repair,
     Snapshot,
     Delivery,
+    Curves,
 }
 
 impl Route {
@@ -42,7 +43,10 @@ impl Route {
     pub fn accepts(self, offered: Self) -> bool {
         self == offered
             || (self == Self::Tool
-                && matches!(offered, Self::Audio | Self::Pauses | Self::Cues | Self::Transition | Self::Repair | Self::Snapshot | Self::Delivery))
+                && matches!(
+                    offered,
+                    Self::Audio | Self::Pauses | Self::Cues | Self::Transition | Self::Repair | Self::Snapshot | Self::Delivery | Self::Curves
+                ))
     }
 }
 
