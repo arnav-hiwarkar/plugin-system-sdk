@@ -1,0 +1,8 @@
+{
+  "onset": {
+    "threshold": 0.5,
+    "spacing_ms": 100
+  },
+  "min_bpm": 60,
+  "max_bpm": 180
+}

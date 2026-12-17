@@ -1,0 +1,8 @@
+{
+  "kind": "chroma_key",
+  "screen": [0.08, 0.8, 0.06],
+  "tolerance": 0.12,
+  "softness": 0.32,
+  "refine": 0.45,
+  "despill": 0.8
+}

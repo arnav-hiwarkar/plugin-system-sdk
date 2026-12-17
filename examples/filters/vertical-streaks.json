@@ -1,0 +1,6 @@
+{
+  "kind": "pixel_sort",
+  "direction": "down",
+  "luminance": [0.08, 0.85],
+  "max_run": 96
+}
