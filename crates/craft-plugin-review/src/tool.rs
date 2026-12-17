@@ -539,6 +539,13 @@ mod tests {
         assert!(grant.finish(&review, &target(), &ticket).is_err());
         assert_eq!(count.get(), 2);
         assert_eq!(events.snapshot().last().unwrap().kind, crate::events::Kind::Cancelled);
+
+        let grant = review.enable_tool(&offer, target()).unwrap();
+        count.set(0);
+        stop.set(Some(grant.cancellation()));
+        assert!(grant.revalidate(&review, &target()).is_err());
+        assert_eq!(count.get(), 2);
+        assert_eq!(events.snapshot().last().unwrap().kind, crate::events::Kind::Cancelled);
     }
 
     #[test]

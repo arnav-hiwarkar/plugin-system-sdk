@@ -817,6 +817,8 @@ impl<T: PartialEq> Scope<T> {
         if self.cancellation.is_cancelled()
             || !review.0.as_ref().is_some_and(|i| self.cancellation.import.ptr_eq(&Arc::downgrade(&i.identity)))
             || current != &self.target
+            // A host comparison can itself observe a replacement and revoke access.
+            || self.cancellation.is_cancelled()
         {
             self.cancellation.cancel();
             return Err(STALE.into());
