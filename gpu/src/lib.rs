@@ -236,6 +236,22 @@ impl Renderer {
         Some(b)
     }
 
+    fn submit(&self, encoder: wgpu::CommandEncoder) -> wgpu::SubmissionIndex {
+        let busy = self.busy.clone();
+        encoder.on_submitted_work_done(move || busy.store(false, Ordering::Release));
+        self.busy.store(true, Ordering::Release);
+        self.queue.submit([encoder.finish()])
+    }
+
+    // Dropping an unsubmitted mapped upload can enqueue a staging copy.
+    // Run this after the encoding locals are gone, under the renderer lock.
+    fn retire_uploads<T>(&self, result: Option<T>) -> Option<T> {
+        if result.is_none() && !self.busy.load(Ordering::Acquire) && !self.lost.load(Ordering::Acquire) {
+            self.submit(self.device.create_command_encoder(&Default::default()));
+        }
+        result
+    }
+
     fn submit_read<T>(
         &self,
         encoder: wgpu::CommandEncoder,
@@ -244,15 +260,12 @@ impl Renderer {
         stop: &dyn Fn() -> bool,
         consume: impl FnOnce(&[u8]) -> Option<T>,
     ) -> Option<T> {
-        let (device, queue) = (&self.device, &self.queue);
+        let device = &self.device;
         let (tx, rx) = mpsc::sync_channel(1);
         encoder.map_buffer_on_submit(readback, wgpu::MapMode::Read, .., move |result| {
             let _ = tx.send(result);
         });
-        let busy = self.busy.clone();
-        encoder.on_submitted_work_done(move || busy.store(false, Ordering::Release));
-        self.busy.store(true, Ordering::Release);
-        let submission = queue.submit([encoder.finish()]);
+        let submission = self.submit(encoder);
         // The map request belongs to this submission only. Cancel it on
         // every early exit, even if a later poll completes the GPU work.
         // The busy flag still belongs to the completion callback.
@@ -578,7 +591,9 @@ impl Gpu {
         if stop() {
             return None;
         }
-        let result = checked(&gpu.device, || gpu.run(plan, input, cache, retain, stop));
+        let result = checked(&gpu.device, || {
+            gpu.retire_uploads(gpu.run(plan, input, cache, retain, stop))
+        });
         if result.is_none() || gpu.lost.load(Ordering::Acquire) {
             *cache = None;
             *state = None;

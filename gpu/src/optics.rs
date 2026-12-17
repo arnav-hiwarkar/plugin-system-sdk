@@ -278,7 +278,10 @@ fn dispatch_with_budget(
         return None;
     }
     let device = gpu.device.clone();
-    let result = checked(&device, || gpu.encode_optics(passes, luma, layout, scale, linear, stop));
+    let result = checked(&device, || {
+        let output = gpu.encode_optics(passes, luma, layout, scale, linear, stop);
+        gpu.retire_uploads(output)
+    });
     if result.is_none() || gpu.lost.load(Ordering::Acquire) {
         *state = None;
         return None;
@@ -298,7 +301,8 @@ impl Renderer {
         stop: &dyn Fn() -> bool,
     ) -> Option<Vec<Pixel>> {
         let layout = budget::Layout::live(self, passes, size, u64::MAX)?;
-        self.encode_optics(passes, luma, layout, scale, linear, stop)
+        let output = self.encode_optics(passes, luma, layout, scale, linear, stop);
+        self.retire_uploads(output)
     }
 
     fn encode_optics(
@@ -357,8 +361,7 @@ impl Renderer {
 
         let mut encoder = device.create_command_encoder(&Default::default());
         let mut current = 0;
-        // One private table at most per logical pass. Keep them mapped
-        // until submission so cancellation leaves no queued private uploads.
+        // One private table at most per logical pass.
         let mut tables: [Option<(TableKey, wgpu::Buffer)>; 4] = Default::default();
 
         let uniform = create(uniform_bytes, Usage::UNIFORM, true);
@@ -998,8 +1001,12 @@ mod tests {
         // Cancellation during upload must never return the borrowed plane
         // to the renderer, even when the previous submission was clean.
         let input = [[0.25; 4]; 16];
-        assert!(gpu.run_optics(&[lens], [1., 0., 0.], [4, 4], 1., &input, &|| true).is_none());
-        assert!(gpu.optical_scratch.is_none());
+        for _ in 0..4 {
+            assert!(gpu.run_optics(&[lens], [1., 0., 0.], [4, 4], 1., &input, &|| true).is_none());
+            assert!(gpu.optical_scratch.is_none());
+            device.poll(wgpu::PollType::Wait { submission_index: None, timeout: Some(std::time::Duration::from_secs(2)) }).unwrap();
+            assert!(!gpu.busy.load(Ordering::Acquire));
+        }
 
         // Stop after submission, before the first poll. Do not consume
         // the mapping, and require that a subsequent map still works.

@@ -8,6 +8,10 @@ Every plugin optical submission has a 144 MiB ceiling on logical GPU buffers. Th
 * For a scale-one portrait adapter, use `Gpu::optics_with_budget(passes, luma, width, linear, stop, limit_bytes)` in its optics callback. The limit is a runtime u64. Keep the source immutable and return the Option directly to the field renderer. As in the original direct path, Aperture declines. A zero budget forces CPU fallback. Keep cancellation visible to the CPU through the same stop predicate.
 * For an optional estimate, call `Gpu::optical_working_set(passes, [width, height])` with the same already adjusted pass list. It may open the device. None covers unsupported work and unavailable or busy devices. The estimate includes the current optical cache. It grants no reservation and does not imply direct-route eligibility. Dispatch recalculates under the renderer lock before shader preparation, scratch checkout, buffer creation or encoding. Refusal leaves the cache intact.
 
+## Cancellation
+
+Dropping a mapped upload can leave a pending staging copy on a discrete GPU. When encoding exits early, the renderer submits any pending copies after the private buffers drop. The same completion flag protects raster and optical dispatch. While a submission is pending, a new request polls once and declines the GPU route if it is still busy. The caller can then use CPU processing. This avoids blocking the editor on a cancelled upload.
+
 ## Accounting
 
 P is 16 × width × height. The upload always costs P. A pointwise stack keeps existing scratch and needs a separate 16-byte binding. Other stacks charge the larger of P and the retained allocation, even when only a prefix is bound. A smaller old plane is dropped before replacement. Readback costs P unless mappable primary buffers are enabled and the final result lives in the upload. This requires in-place execution or an even physical dispatch count.
