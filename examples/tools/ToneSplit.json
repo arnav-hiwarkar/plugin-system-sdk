@@ -1,0 +1,18 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.tone-split",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Tone Split",
+  "command": {
+    "Retouch": {
+      "detail_radius": 3,
+      "tone_radius": 12,
+      "tone_smoothing": 0.45,
+      "texture_gain": 0.9
+    }
+  }
+}

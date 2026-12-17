@@ -138,6 +138,13 @@ pub struct CardGrant<T> {
     latest: std::sync::Mutex<Option<Values>>,
 }
 
+impl CardOffer {
+    /// Reimporting identical bytes still requires a fresh offer and consent.
+    pub fn is_current(&self, review: &Review) -> bool {
+        review.0.as_ref().is_some_and(|i| self.import.ptr_eq(&Arc::downgrade(&i.identity)))
+    }
+}
+
 impl Review {
     pub fn card_offer(&self) -> Result<CardOffer, String> {
         let import = self.0.as_ref().ok_or("Import a card first.")?;

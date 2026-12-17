@@ -28,6 +28,7 @@ mod canvas;
 pub mod card;
 pub mod picture;
 pub mod tool;
+pub use craft_brush_pack as brush;
 pub use craft_field as field;
 mod carrier;
 mod controls;

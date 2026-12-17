@@ -1,0 +1,31 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.soft-weave",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Soft Weave",
+  "command": {
+    "Stroke": {
+      "brush": {
+        "name": "Soft Weave",
+        "radius": 20.0,
+        "hardness": 0.8,
+        "spacing": 0.15,
+        "flow": 1.0,
+        "pressure_size": 0.7,
+        "pressure_flow": 0.5
+      },
+      "style": {
+        "pressure_curve": 0.5,
+        "tilt_offset": 0.75,
+        "tilt_flow": 0.25,
+        "spacing": 0.4,
+        "scatter": 0.12,
+        "seed": 731
+      }
+    }
+  }
+}

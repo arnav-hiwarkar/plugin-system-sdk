@@ -34,6 +34,8 @@ pub enum Command {
     Quiet(craft_field::quiet::Quiet),
     Emitter(craft_field::emitter::Emitter),
     Matte(matte::Matte),
+    Retouch(craft_field::retouch::Retouch),
+    Stroke { brush: crate::brush::BrushSpec, style: crate::brush::strokes::StrokeStyle },
     Rig(rig::Rig),
     Bodies(bodies::Settings),
     Wipe(frames::Wipe),
@@ -80,6 +82,11 @@ impl Command {
             Self::Emitter(e) => e.validate(),
             Self::Audio(chain) => chain.validate_for(audio::Format::new(48_000, 2)?),
             Self::Matte(m) => m.validate(),
+            Self::Retouch(r) => r.validate(),
+            Self::Stroke { brush, style } => {
+                crate::brush::PackFile::new("Stroke", vec![brush.clone()]).map_err(|_| "Invalid round brush.")?;
+                style.validate()
+            }
             Self::Rig(r) => r.validate(),
             Self::Bodies(b) => b.validate(),
             Self::Wipe(w) => w.validate().map_err(|_| "Check the sweep angle and softness."),
@@ -101,6 +108,8 @@ impl Command {
             Self::Emitter(_) => "Particle emitter",
             Self::Audio(_) => "Audio Chain",
             Self::Matte(_) => "Luminosity Mask",
+            Self::Retouch(_) => "Tone and texture",
+            Self::Stroke { .. } => "Pressure brush",
             Self::Rig(_) => "Two-bone rig",
             Self::Bodies(_) => "Rigid bodies",
             Self::Wipe(_) => "Wipe",
@@ -118,6 +127,8 @@ impl Command {
             Self::Quiet(_) => "Read approved audio and trim the reviewed linked sequence ranges.",
             Self::Emitter(_) => "Sample the approved emission source and bake a particle layer.",
             Self::Audio(_) => "Read one audio clip and insert a local processing chain.",
+            Self::Retouch(_) => "Read selected pixels and create a separate retouched layer with editable coverage.",
+            Self::Stroke { .. } => "Use approved pen strokes within the selection to edit the target mask.",
             Self::Matte(m) if m.operation == matte::Operation::LoadSelection => "Read approved coverage and replace the current selection.",
             Self::Matte(_) => "Read approved coverage and edit one mask or channel.",
             Self::Rig(_) => "Sample approved controller transforms and bake rotations on two bones.",
@@ -136,7 +147,7 @@ impl Command {
         use Host::*;
         let hosts: &[Host] = match self {
             Self::Audio(_) | Self::Quiet(_) | Self::Restore(_) => &[FilmCraft],
-            Self::Matte(_) => &[PhotoCraft],
+            Self::Matte(_) | Self::Retouch(_) | Self::Stroke { .. } => &[PhotoCraft],
             Self::Art { .. } => &[EffectCraft, PhotoCraft],
             Self::Emitter(_) | Self::Rig(_) | Self::Bodies(_) | Self::Track { .. } => &[EffectCraft],
             Self::Wipe(_) | Self::Picture(_) | Self::Markers(_) | Self::Captions { .. } => &[EffectCraft, FilmCraft],
@@ -145,11 +156,21 @@ impl Command {
             .iter()
             .map(|&host| {
                 let (menu, selection) = match self {
+                    Self::Quiet(_) => ("Clip → Shorten Pauses…", "Select one linked picture and audio pair."),
+                    Self::Emitter(_) => ("Effect → Plugin Package…", "Choose a composition. Mask emitters require one closed manual mask."),
+                    Self::Art { .. } if host == EffectCraft => {
+                        ("Effect → Plugin Package…", "Select one unlocked 2D layer to export or append editable masks.")
+                    }
                     Self::Audio(_) => ("Clip → Audio Chain…", "One file-backed audio clip at normal speed."),
                     Self::Matte(_) => ("Filter → Plugins → Plugin Package…", "Select a supported raster and an editable destination."),
                     Self::Rig(_) => ("Effect → Plugin Package…", "Select the two bones and their controllers in order."),
                     Self::Bodies(_) => ("Effect → Plugin Package…", "Select unlocked planar bodies in joint order."),
-                    Self::Captions { .. } | Self::Markers(_) if host == FilmCraft => ("Clip", "Select a timeline and approve the cue source."),
+                    Self::Captions { .. } | Self::Markers(_) if host == FilmCraft => {
+                        ("Clip → Captions and Markers…", "Select a timeline and approve the cue source.")
+                    }
+                    Self::Art { .. } if host == PhotoCraft => {
+                        ("Filter → Plugins → Plugin Package…", "Select a work or saved path to export, or place paths in the current RGB document.")
+                    }
                     _ => ("", ""),
                 };
                 Target {
@@ -187,6 +208,13 @@ impl Ticket {
     }
     pub fn is_cancelled(&self) -> bool {
         self.0.is_cancelled()
+    }
+}
+
+impl ToolOffer {
+    /// Reimporting identical bytes still requires a fresh offer and consent.
+    pub fn is_current(&self, review: &Review) -> bool {
+        review.0.as_ref().is_some_and(|i| self.import.ptr_eq(&Arc::downgrade(&i.identity)))
     }
 }
 
@@ -232,11 +260,11 @@ impl<T: PartialEq> ToolGrant<T> {
 
     /// Begin before staging. Failure or replacement leaves no earlier ticket current.
     pub fn begin(&self, review: &Review, current: &T) -> Result<Ticket, String> {
-        self.check(review, current)?;
         let mut latest = self.latest.lock().map_err(|_| "Interrupted tool review.")?;
         if let Some(old) = latest.upgrade() {
             old.store(true, Ordering::Release);
         }
+        self.check(review, current)?;
         let stop = Arc::new(AtomicBool::new(false));
         let linked = self.scope.cancellation.for_request(stop.clone())?;
         *latest = Arc::downgrade(&stop);
@@ -292,7 +320,9 @@ mod tests {
             "DustGuard",
             "ProofFrame",
             "PinFollow",
-            "HoldSteady"
+            "HoldSteady",
+            "ToneSplit",
+            "SoftWeave"
         );
     }
 
@@ -304,6 +334,10 @@ mod tests {
         assert!(review.tool_offer(Host::PhotoCraft).is_err());
         let offer = review.tool_offer(Host::FilmCraft).unwrap();
         let grant = review.enable_tool(&offer, 0).unwrap();
+        assert!(offer.is_current(&review));
+        let interrupted = grant.begin(&review, &0).unwrap();
+        assert!(grant.begin(&review, &1).is_err());
+        assert!(interrupted.is_cancelled());
         let old = grant.begin(&review, &0).unwrap();
         let latest = grant.begin(&review, &0).unwrap();
         assert!(old.is_cancelled());
@@ -315,6 +349,7 @@ mod tests {
         let grant = review.enable_tool(&offer, 0).unwrap();
         let pending = grant.begin(&review, &0).unwrap();
         review.import(bytes).unwrap();
+        assert!(!offer.is_current(&review));
         assert!(pending.is_cancelled());
         assert!(review.enable_tool(&offer, 0).is_err());
         assert!(grant.finish(&review, &0, &pending).is_err());

@@ -545,6 +545,13 @@ pub struct PortraitResources<'a> {
 
 const STALE: &str = "The package or target changed. Review again. Nothing was applied.";
 
+impl Offer {
+    /// Reimporting identical bytes still requires a fresh offer and consent.
+    pub fn is_current(&self, review: &Review) -> bool {
+        review.0.as_ref().is_some_and(|i| self.import.ptr_eq(&Arc::downgrade(&i.identity)))
+    }
+}
+
 impl Review {
     /// A file picker may accept more than one explicit native operation.
     pub fn offer_one_of(&self, supported: &[Reference], capabilities: Capabilities) -> Result<Offer, String> {
