@@ -383,6 +383,26 @@ fn filter_fields(ui: &mut Ui, f: &mut craft_plugin_review::field::filters::Filte
     }
 }
 
+fn retouch_fields(ui: &mut Ui, r: &mut craft_plugin_review::field::retouch::Retouch) {
+    ui.add(egui::Slider::new(&mut r.detail_radius, 1..=r.tone_radius - 1).text("Detail radius (px)"));
+    ui.add(egui::Slider::new(&mut r.tone_radius, r.detail_radius + 1..=256).text("Tone radius (px)"));
+    ui.add(egui::Slider::new(&mut r.tone_smoothing, 0.0..=1.0).text("Tone smoothing"));
+    ui.add(egui::Slider::new(&mut r.texture_gain, 0.0..=2.0).text("Texture gain"));
+}
+fn matte_fields(ui: &mut Ui, matte: &mut craft_plugin_review::field::matte::Matte) {
+    ui.checkbox(&mut matte.invert, "Invert matte");
+
+    let mut limited = matte.range.is_some();
+    if ui.checkbox(&mut limited, "Use a tonal range").changed() {
+        matte.range = limited.then_some([0.25, 0.75]);
+        matte.falloff = 0.0;
+    }
+    if let Some([low, high]) = &mut matte.range {
+        ui.add(egui::Slider::new(low, 0.0..=1.0).text("Lower bound"));
+        ui.add(egui::Slider::new(high, 0.0..=1.0).text("Upper bound"));
+        ui.add(egui::Slider::new(&mut matte.falloff, 0.0..=1.0).text("Falloff"));
+    }
+}
 fn fields(ui: &mut Ui, tool: &mut Tool) {
     for (label, value) in [("Title", &mut tool.title), ("Package ID", &mut tool.id)] {
         let id = ui.label(label).id;
@@ -443,11 +463,27 @@ fn fields(ui: &mut Ui, tool: &mut Tool) {
                 ui.add(egui::Slider::new(value, -8.0..=8.0).text(label));
             }
         }
-        Command::Retouch(r) => {
-            ui.add(egui::Slider::new(&mut r.detail_radius, 1..=r.tone_radius - 1).text("Detail radius (px)"));
-            ui.add(egui::Slider::new(&mut r.tone_radius, r.detail_radius + 1..=256).text("Tone radius (px)"));
-            ui.add(egui::Slider::new(&mut r.tone_smoothing, 0.0..=1.0).text("Tone smoothing"));
-            ui.add(egui::Slider::new(&mut r.texture_gain, 0.0..=2.0).text("Texture gain"));
+        Command::Retouch(r) => retouch_fields(ui, r),
+        Command::Finish(f) => {
+            use craft_plugin_review::field::matte::Source;
+            ui.strong("1. Mask the selection");
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut f.matte.source, Source::Luminance, "Luminance");
+                ui.radio_value(&mut f.matte.source, Source::Alpha, "Alpha");
+            });
+            matte_fields(ui, &mut f.matte);
+            let mut retouch = f.retouch.is_some();
+            if ui.checkbox(&mut retouch, "2. Add a tone and texture layer").changed() {
+                f.retouch = retouch.then(Default::default);
+                if !retouch && f.adjustments.is_empty() {
+                    f.adjustments.push(Default::default());
+                }
+            }
+            if let Some(r) = &mut f.retouch {
+                retouch_fields(ui, r);
+            }
+            ui.strong("3. Add masked Curves from bottom to top");
+            adjustment_rows(ui, &mut f.adjustments, usize::from(!retouch));
         }
         Command::Stroke { brush, style } => {
             ui.add(egui::Slider::new(&mut brush.radius, 0.5..=64.0).text("Brush radius (px)"));
@@ -648,18 +684,8 @@ fn fields(ui: &mut Ui, tool: &mut Tool) {
                     ui.radio_value(&mut matte.operation, value, label);
                 }
             });
-            ui.checkbox(&mut matte.invert, "Invert matte");
             ui.checkbox(&mut matte.limit_to_selection, "Limit to current selection");
-            let mut limited = matte.range.is_some();
-            if ui.checkbox(&mut limited, "Use a tonal range").changed() {
-                matte.range = limited.then_some([0.25, 0.75]);
-                matte.falloff = 0.0;
-            }
-            if let Some([low, high]) = &mut matte.range {
-                ui.add(egui::Slider::new(low, 0.0..=1.0).text("Lower bound"));
-                ui.add(egui::Slider::new(high, 0.0..=1.0).text("Upper bound"));
-                ui.add(egui::Slider::new(&mut matte.falloff, 0.0..=1.0).text("Falloff"));
-            }
+            matte_fields(ui, matte);
         }
         Command::Rig(rig) => {
             ui.horizontal_wrapped(|ui| {

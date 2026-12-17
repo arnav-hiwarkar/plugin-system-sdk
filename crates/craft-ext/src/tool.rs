@@ -54,6 +54,7 @@ presets! {
     "notes" => "SendNotes", Command::ReviewNotes { .. };
     "duplicate" => "BranchScene", Command::Duplicate { .. };
     "clonekeys" => "RepeatKeys", Command::CloneKeys { .. };
+    "finish" => "SoftProof", Command::Finish(_);
     "develop" => "ProtectSkies", Command::Develop(_);
     "spectrum" => "RoomTone", Command::Spectrum(_);
     "lighting" => "StudioRim", Command::Lighting { .. };

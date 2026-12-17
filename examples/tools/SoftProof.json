@@ -1,0 +1,83 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.soft-proof",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Soft Proof",
+  "command": {
+    "Finish": {
+      "matte": {
+        "source": "luminance",
+        "range": [
+          0.65,
+          1.0
+        ],
+        "falloff": 0.2,
+        "invert": false,
+        "limit_to_selection": true,
+        "operation": "replace_mask"
+      },
+      "retouch": {
+        "detail_radius": 3,
+        "tone_radius": 12,
+        "tone_smoothing": 0.45,
+        "texture_gain": 0.9
+      },
+      "adjustments": [
+        {
+          "points": [
+            [
+              0,
+              0
+            ],
+            [
+              64,
+              54
+            ],
+            [
+              192,
+              205
+            ],
+            [
+              255,
+              255
+            ]
+          ],
+          "red": [
+            [
+              0,
+              0
+            ],
+            [
+              255,
+              255
+            ]
+          ],
+          "green": [
+            [
+              0,
+              0
+            ],
+            [
+              255,
+              255
+            ]
+          ],
+          "blue": [
+            [
+              0,
+              0
+            ],
+            [
+              255,
+              255
+            ]
+          ]
+        }
+      ]
+    }
+  }
+}

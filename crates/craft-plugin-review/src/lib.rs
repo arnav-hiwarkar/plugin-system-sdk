@@ -28,6 +28,7 @@ mod canvas;
 pub mod card;
 pub mod delivery;
 pub mod develop;
+pub mod finish;
 pub mod notes;
 mod output;
 pub mod picture;

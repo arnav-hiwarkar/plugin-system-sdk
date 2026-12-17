@@ -60,3 +60,9 @@ craft-ext tool verify second.json second.craftplugin
 ```
 
 Rust callers can use `craft_ext::tool::save(folder, &tool)` to save both files under the tool ID. The exporter checks both paths before writing and refuses to replace different content. If export stops after writing the JSON, retry with the same tool to complete the pair.
+
+## Make a finishing stack
+
+In Studio choose **Soft Proof**, assign your own ID and edit the luminance window. Add an optional tone and texture layer, then up to four Curves layers. Each new layer gets a separately editable mask. The source mask is never a destination. To make a version for transparent artwork, choose Alpha and use only Curves. The same controls and host adapter handle both.
+
+For text authoring, start from [SoftProof.json](../examples/tools/SoftProof.json). The input set is the selected raster and its selection. Keep `limit_to_selection` enabled. Set `retouch` to null to omit the correction. The ordered adjustment list runs from bottom to top. At least one output is required. The SDK derives the output slots from the validated steps. PhotoCraft stages all new layers before committing one native edit. Review both mask and color in an 8-bit sRGB document with an unmasked source layer.

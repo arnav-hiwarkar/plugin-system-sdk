@@ -36,6 +36,7 @@ pub enum Command {
     Reveal(craft_field::reveal::Reveal),
     Spectrum(craft_field::spectrum::Spectrum),
     Develop(crate::develop::Develop),
+    Finish(crate::finish::Finish),
     CloneKeys { offset_frames: i32 },
     Duplicate { depth: u8 },
     Place { fit: bool },
@@ -114,6 +115,7 @@ impl Command {
                     Ok(())
                 }
             }
+            Self::Finish(plan) => plan.validate(),
             Self::Develop(d) => d.validate(),
             Self::Spectrum(s) => s.validate(),
             Self::Duplicate { depth } if !(1..=16).contains(depth) => Err("Choose a copy depth of 1 to 16 levels."),
@@ -171,6 +173,7 @@ impl Command {
             Self::Lighting { .. } => "Three-point lighting",
             Self::Duplicate { .. } => "Duplicate composition tree",
             Self::CloneKeys { .. } => "Copy animation keys",
+            Self::Finish(_) => "Masked finishing stack",
             Self::Develop(_) => "Channel adjustments",
             Self::Spectrum(_) => "Spectral cleanup",
             Self::Place { .. } => "Place artwork",
@@ -219,6 +222,7 @@ impl Command {
             Self::Fusion(_) => "Read three approved exposure layers, hide the originals and insert a merged float layer.",
             Self::Duplicate { .. } => "Review a composition and its dependencies. Create new compositions with shared media.",
             Self::CloneKeys { .. } => "Copy selected keys onto the same properties at a reviewed frame offset.",
+            Self::Finish(_) => "Read selected pixels. Add masked correction or Curves layers above the source in one edit.",
             Self::Develop(_) => "Combine two approved alpha channels, save new coverage and add masked curve adjustments.",
             Self::Spectrum(_) => "Process the approved audio range and keep the reviewed spectral cleanup on the clip.",
             Self::Reveal(_) => "Read one approved source and its static masks. Add an animated reveal.",
@@ -252,7 +256,8 @@ impl Command {
         use Host::*;
         let hosts: &[Host] = match self {
             Self::ReviewNotes { .. } | Self::Spectrum(_) | Self::Audio(_) | Self::Quiet(_) | Self::Restore(_) => &[FilmCraft],
-            Self::Develop(_)
+            Self::Finish(_)
+            | Self::Develop(_)
             | Self::Place { .. }
             | Self::Fusion(_)
             | Self::CurveStack(_)
@@ -291,6 +296,7 @@ impl Command {
                     Self::Duplicate { .. } => ("Effect → Plugin Package…", "Activate a composition. Review its nested copies and the footage they will share."),
                     Self::CloneKeys { .. } => ("Effect → Plugin Package…", "Select layers and keys on the timeline. Leave room for the copies on their properties."),
                     Self::Spectrum(_) => ("Clip → Audio Chain…", "Select one sample-aligned mono or stereo clip up to ten seconds long at the sequence rate."),
+                    Self::Finish(_) => ("Filter → Plugins → Plugin Package…","Select pixels on one unmasked 8-bit sRGB layer. Review the mask and each new layer."),
                     Self::Develop(_) => ("Filter → Plugins → Plugin Package…", "Choose two saved alpha channels in an 8-bit sRGB document and a new channel name."),
                     Self::Quiet(_) => ("Clip → Shorten Pauses…", "Select one linked picture and audio pair."),
                     Self::Emitter(_) => ("Effect → Plugin Package…", "Choose a composition. Mask emitters require one closed manual mask."),
@@ -535,6 +541,7 @@ mod tests {
             "HandheldShift",
             "ReviewMovie",
             "ChannelProof",
+            "SoftProof",
             "BranchScene",
             "RepeatKeys",
             "ProtectSkies",
