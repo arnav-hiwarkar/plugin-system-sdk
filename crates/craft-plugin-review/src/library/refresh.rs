@@ -60,18 +60,39 @@ impl Library {
             return Err("Wait for the folder scan to finish.".into());
         }
         let folder = self.folder.clone().ok_or("Choose a folder first.")?;
-        let before = self.report().and_then(|r| r.entries.get(self.cursor?)).cloned();
-        self.start(folder)?;
-        self.refresh_from = before.map(Box::new);
-        Ok(())
+        let before = self.previous_selection();
+        let require_choice = self.require_choice;
+        let result = self.start(folder);
+        // Keep the old descriptor on slot refusal, cancellation or scan error.
+        // Only a successful comparison or a new folder can retire it.
+        self.refresh_from = before;
+        self.require_choice = require_choice;
+        result
+    }
+
+    fn previous_selection(&mut self) -> Option<Box<Entry>> {
+        self.refresh_from.take().or_else(|| self.report()?.entries.get(self.cursor?).cloned().map(Box::new))
+    }
+
+    /// Never choose an unrelated first row after losing a selected source.
+    pub fn needs_selection(&self) -> bool {
+        self.require_choice
+    }
+
+    #[doc(hidden)]
+    pub fn select_row(&mut self, index: usize) {
+        self.cursor = Some(index);
+        self.require_choice = false;
     }
 
     pub(super) fn accept_scan(&mut self, scan: Scan) {
         if let Some(previous) = self.refresh_from.take() {
+            self.cursor = None;
+            self.require_choice = true;
             let (index, mut status) = compare(*previous, &scan.catalog);
             if let Some(index) = index {
                 if self.sorted_matches(&scan.catalog.entries).contains(&index) {
-                    self.cursor = Some(index);
+                    self.select_row(index);
                 } else {
                     status.summary.push_str(" Clear filters to see the entry.");
                 }
@@ -107,6 +128,23 @@ mod tests {
     }
 
     #[test]
+    fn retry_keeps_one_old_descriptor_without_exposing_a_partial_scan() {
+        let row = source();
+        let mut other = row.clone();
+        other.path.set_file_name("renamed.craftplugin");
+        let mut library = Library { refresh_from: Some(Box::new(row)), error: Some("Cancelled".into()), ..Default::default() };
+        assert!(library.display_rows().is_empty());
+        let before = library.previous_selection().unwrap();
+        library.refresh_from = Some(before);
+        library.accept_scan(next(vec![other]));
+        assert!(library.needs_selection());
+        assert!(library.cursor.is_none() && library.refresh_from.is_none());
+        assert!(library.refresh_report().unwrap().summary.contains("previous file"));
+        library.clear();
+        assert!(!library.needs_selection());
+    }
+
+    #[test]
     fn refresh_follows_exact_path_and_id_instead_of_an_index_or_alias() {
         let prior = source();
         let mut changed = prior.clone();
@@ -120,6 +158,7 @@ mod tests {
         library.cursor = None;
         library.accept_scan(next(vec![other, changed]));
         assert_eq!(library.cursor, Some(1));
+        assert!(!library.needs_selection());
         let change = library.refresh_report().unwrap();
         assert!(change.summary.contains("without a version bump"));
         assert!(change.details.iter().any(|s| s.contains("Different access")));
@@ -166,6 +205,12 @@ mod tests {
         library.accept_scan(next(vec![changed]));
         assert!(library.only_favorites && library.cursor.is_none());
         assert!(library.refresh_report().unwrap().summary.contains("Clear filters"));
+        library.dismiss_refresh();
+        library.only_favorites = false;
+        let visible = library.display_rows();
+        assert!(!visible.is_empty() && library.needs_selection());
+        library.select_row(visible[0]);
+        assert!(!library.needs_selection());
         library.clear();
         assert!(library.refresh_report().is_none());
     }

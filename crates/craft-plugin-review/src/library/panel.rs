@@ -327,7 +327,7 @@ macro_rules! library_panel {
                 }
             });
             let rows = library.display_rows();
-            let report = library.report()?;
+            let waiting = library.needs_selection();
             if rows.is_empty() {
                 library.cursor = None;
                 ui.label("No matches. Clear filters to see all packages.");
@@ -343,10 +343,18 @@ macro_rules! library_panel {
                         step = PAGE as isize;
                     }
                 }
-                pos = pos.saturating_add_signed(step).min(rows.len() - 1);
-                ui.small(format!("{} of {}  ·  In search ↑ ↓ select, Enter opens", pos + 1, rows.len()));
+                if waiting && step == 0 {
+                    ui.small("Select an entry or use ↑ ↓ in search to choose one.");
+                } else {
+                    if waiting && step == 1 {
+                        pos = 0;
+                    } else {
+                        pos = pos.saturating_add_signed(step).min(rows.len() - 1);
+                    }
+                    ui.small(format!("{} of {}  ·  In search ↑ ↓ select, Enter opens", pos + 1, rows.len()));
+                }
             });
-            let mut index = rows[pos];
+            let mut choice = (!waiting || step != 0).then_some(rows[pos]);
             let mut quick_open = false;
             let report = library.report()?;
             for &i in rows.iter().skip(pos / PAGE * PAGE).take(PAGE) {
@@ -367,18 +375,20 @@ macro_rules! library_panel {
                             let label = if host == Host::Studio { "Inspect" } else { "Review" };
                             if ui.small_button(label).clicked() {
                                 quick_open = true;
-                                index = i;
+                                choice = Some(i);
                             }
                         }
-                        let row = ui.add(egui::Button::selectable(i == index, name).truncate()).on_hover_text(entry.path.display().to_string());
+                        let row =
+                            ui.add(egui::Button::selectable(Some(i) == choice, name).truncate()).on_hover_text(entry.path.display().to_string());
                         if row.clicked() {
-                            index = i;
+                            choice = Some(i);
                             row.request_focus();
                             ui.ctx().request_repaint();
                         }
                     });
                 });
             }
+            let index = choice?;
             let entry = report.entries.get(index)?;
             let d = &entry.descriptor;
             let [major, minor, patch] = d.status.version;
@@ -436,14 +446,14 @@ macro_rules! library_panel {
                     .inner
                 })
                 .inner;
-            let action = (eligible.is_ok() && (quick_open || open || enter)).then(|| Action::Review(entry.clone()));
+            let action = (eligible.is_ok() && (quick_open || open || (enter && !waiting))).then(|| Action::Review(entry.clone()));
             let digest = toggle.then(|| d.status.digest.clone());
             let name_id = ui.make_persistent_id(("action-name", &entry.path, &d.status.digest));
             if library.cursor != Some(index) {
                 library.alias_name.clear();
                 library.alias_message = None;
             }
-            library.cursor = Some(index);
+            library.select_row(index);
             if eligible.is_ok() {
                 let label = ui.label("Name an action for this package");
                 if ui.add(egui::TextEdit::singleline(&mut library.alias_name).id(name_id).char_limit(48)).labelled_by(label.id).changed() {

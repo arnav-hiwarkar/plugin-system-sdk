@@ -423,6 +423,7 @@ pub struct Library {
     report: Option<Scan>,
     refresh_from: Option<Box<Entry>>,
     refreshed: Option<Refresh>,
+    require_choice: bool,
     aliases: BTreeMap<String, Alias>,
     pub alias_query: String,
     pub alias_name: String,
@@ -443,6 +444,7 @@ impl Library {
         self.rows = None;
         self.refresh_from = None;
         self.refreshed = None;
+        self.require_choice = false;
         self.error = None;
         self.cursor = None;
         self.folder = Some(folder.clone());
@@ -468,7 +470,6 @@ impl Library {
     /// incomplete catalogue with unresolved conflicts to a picker.
     pub fn cancel_scan(&mut self) {
         if self.job.take().is_some() {
-            self.refresh_from = None;
             self.error = Some("Scan cancelled. Refresh to check the folder again.".into());
         }
     }
@@ -481,10 +482,7 @@ impl Library {
             self.job = None;
             match result {
                 Ok(scan) => self.accept_scan(scan),
-                Err(e) => {
-                    self.refresh_from = None;
-                    self.error = Some(e);
-                }
+                Err(e) => self.error = Some(e),
             }
         }
         self.busy()
