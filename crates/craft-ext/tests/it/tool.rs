@@ -49,6 +49,9 @@ fn starters_build_typed_packages_and_both_inspectors_report_the_same_import() {
 #[test]
 fn mixed_and_unavailable_targets_stay_explicit_and_off() {
     for (key, expected) in [
+        ("place", vec![(PhotoCraft, true)]),
+        ("fusion", vec![(PhotoCraft, true)]),
+        ("notes", vec![(FilmCraft, true)]),
         ("flow", vec![(EffectCraft, true), (FilmCraft, true)]),
         ("beats", vec![(EffectCraft, true), (FilmCraft, true)]),
         ("curves", vec![(FilmCraft, true), (PhotoCraft, true)]),

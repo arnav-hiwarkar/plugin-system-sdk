@@ -204,7 +204,7 @@ impl Command {
             Self::Markers(_) => "Read approved audio and add transient markers.",
             Self::Captions { .. } => "Read one chosen subtitle file and insert editable caption items.",
             Self::Art { .. } => "Transfer explicitly selected paths with separate approval at the destination.",
-            Self::Track { .. } => "Read an approved region over time and bake a corrected track.",
+            Self::Track { .. } => "Bake a corrected track from approved frames or a chosen track file. Export needs separate approval.",
         }
     }
 
@@ -230,6 +230,10 @@ impl Command {
             .iter()
             .map(|&host| {
                 let (menu, selection) = match self {
+                    Self::ReviewNotes { export:true } => ("Clip → Captions and Markers…", "Choose the sequence range and a new local review sheet for its comments."),
+                    Self::ReviewNotes { export:false } => ("Clip → Captions and Markers…", "Choose the sequence range and a local review sheet. Existing markers are protected."),
+                    Self::Fusion(_) => ("Filter → Plugins → Plugin Package…", "Activate the top of three adjacent linear sRGB float exposures. Deselect before merging."),
+                    Self::Place { .. } => ("Filter → Plugins → Plugin Package…", "Open an 8-bit sRGB canvas. Choose one local PNG separately."),
                     Self::Quiet(_) => ("Clip → Shorten Pauses…", "Select one linked picture and audio pair."),
                     Self::Emitter(_) => ("Effect → Plugin Package…", "Choose a composition. Mask emitters require one closed manual mask."),
                     Self::Art { .. } if host == EffectCraft => {
