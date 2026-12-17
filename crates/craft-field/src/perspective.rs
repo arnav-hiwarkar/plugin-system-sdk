@@ -245,12 +245,20 @@ pub struct Frame {
     pub transform: Transform,
 }
 
-pub struct Plan(Vec<Result<Frame, Loss>>);
+pub struct Plan {
+    frames: Vec<Result<Frame, Loss>>,
+    offsets: Vec<Quad>,
+}
 
 impl Plan {
     /// None outside the solve. A gap never returns a neighboring transform.
     pub fn seek(&self, frame: usize) -> Option<Result<&Frame, Loss>> {
-        Some(self.0.get(frame)?.as_ref().map_err(|loss| *loss))
+        Some(self.frames.get(frame)?.as_ref().map_err(|loss| *loss))
+    }
+
+    pub fn evaluated_offset(&self, frame: usize, corner: usize) -> Option<Point> {
+        self.seek(frame)?.ok()?;
+        self.offsets.get(frame)?.get(corner).copied()
     }
 }
 
@@ -314,7 +322,7 @@ impl Solve {
             start = end;
         }
         let mut frames = Vec::with_capacity(self.frames.len());
-        for (&measurement, delta) in self.frames.iter().zip(offsets) {
+        for (&measurement, &delta) in self.frames.iter().zip(&offsets) {
             checkpoint(&mut cancel)?;
             frames.push(measurement.and_then(|m| {
                 let mut corrected = m.points;
@@ -329,7 +337,7 @@ impl Solve {
             }));
         }
         checkpoint(&mut cancel)?;
-        Ok(Plan(frames))
+        Ok(Plan { frames, offsets })
     }
 }
 
@@ -397,6 +405,12 @@ mod tests {
         let plan = solve.plan(&[key(0, 0.), key(2, 10.)], || false).unwrap();
         let mid = plan.seek(1).unwrap().unwrap();
         assert_eq!(mid.measured, quad(MOVED));
+        let [dx, dy] = plan.evaluated_offset(1, 0).unwrap();
+        assert_eq!([dx, dy], [5., 0.]);
+        let keyed = solve.plan(&[key(0, 0.), key(1, dx), key(2, 10.)], || false).unwrap();
+        assert_eq!(keyed.seek(1), plan.seek(1));
+        assert_eq!(plan.evaluated_offset(3, 0), None);
+        assert_eq!(plan.evaluated_offset(1, 4), None);
         close(mid.corrected[0], [15. + 5. * 34. / 40., 13.]);
         close(mid.transform.stabilization.map(mid.corrected[0]).unwrap(), [12., 12.]);
         assert_eq!(plan.seek(3), None);
