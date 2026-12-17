@@ -1,3 +1,5 @@
+mod profile;
+
 use craft_ext::{suite, tool::target_line};
 use craft_plugin_review::{Review, library::Descriptor, suite::Suite};
 use eframe::egui::{self, Ui};
@@ -26,6 +28,7 @@ pub(super) struct Designer {
     add_error: Option<String>,
     notice: Option<Result<String, String>>,
     leaving: bool,
+    simulation: profile::Simulation,
 }
 
 enum Edit {
@@ -44,6 +47,7 @@ impl Designer {
             add_error: None,
             notice: None,
             leaving: false,
+            simulation: profile::Simulation::default(),
         }
     }
 
@@ -153,9 +157,10 @@ impl Designer {
         if let Some(error) = &self.add_error {
             ui.colored_label(ui.visuals().error_fg_color, error.as_str());
         }
+        self.simulation.show(ui);
         let count = self.members.len();
         for (index, member) in self.members.iter().enumerate() {
-            if let Some(edit) = row(ui, &member.info, index, count) {
+            if let Some(edit) = row(ui, &member.info, index, count, &self.simulation) {
                 self.edit(edit);
                 ui.ctx().request_repaint();
                 return false;
@@ -190,7 +195,7 @@ impl Designer {
     }
 }
 
-fn row(ui: &mut Ui, info: &Descriptor, index: usize, count: usize) -> Option<Edit> {
+fn row(ui: &mut Ui, info: &Descriptor, index: usize, count: usize, simulation: &profile::Simulation) -> Option<Edit> {
     let mut edit = None;
     ui.group(|ui| {
         let [major, minor, patch] = info.status.version;
@@ -207,6 +212,7 @@ fn row(ui: &mut Ui, info: &Descriptor, index: usize, count: usize) -> Option<Edi
             }
         });
         ui.label(format!("{} · Permission · {}", info.operation, info.permission));
+        simulation.report(ui, info);
         for target in &info.targets {
             ui.label(target_line(target));
         }
@@ -219,7 +225,7 @@ mod tests {
     use super::*;
     use std::{fs, time::SystemTime};
 
-    fn files() -> (PathBuf, [PathBuf; 2]) {
+    pub(super) fn files() -> (PathBuf, [PathBuf; 2]) {
         let folder = std::env::temp_dir().join(format!(
             "studio-suite-{}-{}",
             std::process::id(),
