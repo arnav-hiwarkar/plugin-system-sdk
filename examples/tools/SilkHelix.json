@@ -1,0 +1,22 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.silk-helix",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Silk Helix",
+  "command": {
+    "Surface": {
+      "kind": "twisted_ribbon",
+      "cells": [
+        48,
+        8
+      ],
+      "width": 0.35,
+      "twist": 0.5,
+      "phase": 0.0
+    }
+  }
+}

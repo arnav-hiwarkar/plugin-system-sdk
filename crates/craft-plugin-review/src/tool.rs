@@ -36,6 +36,7 @@ pub enum Command {
     Matte(matte::Matte),
     Retouch(craft_field::retouch::Retouch),
     Stroke { brush: crate::brush::BrushSpec, style: crate::brush::strokes::StrokeStyle },
+    Surface(craft_field::surfaces::Surface),
     Rig(rig::Rig),
     Bodies(bodies::Settings),
     Wipe(frames::Wipe),
@@ -87,6 +88,7 @@ impl Command {
                 crate::brush::PackFile::new("Stroke", vec![brush.clone()]).map_err(|_| "Invalid round brush.")?;
                 style.validate()
             }
+            Self::Surface(s) => s.validate(),
             Self::Rig(r) => r.validate(),
             Self::Bodies(b) => b.validate(),
             Self::Wipe(w) => w.validate().map_err(|_| "Check the sweep angle and softness."),
@@ -110,6 +112,7 @@ impl Command {
             Self::Matte(_) => "Luminosity Mask",
             Self::Retouch(_) => "Tone and texture",
             Self::Stroke { .. } => "Pressure brush",
+            Self::Surface(_) => "Parametric surface",
             Self::Rig(_) => "Two-bone rig",
             Self::Bodies(_) => "Rigid bodies",
             Self::Wipe(_) => "Wipe",
@@ -131,6 +134,7 @@ impl Command {
             Self::Stroke { .. } => "Use approved pen strokes within the selection to edit the target mask.",
             Self::Matte(m) if m.operation == matte::Operation::LoadSelection => "Read approved coverage and replace the current selection.",
             Self::Matte(_) => "Read approved coverage and edit one mask or channel.",
+            Self::Surface(_) => "Create a native 3D mesh in the approved composition.",
             Self::Rig(_) => "Sample approved controller transforms and bake rotations on two bones.",
             Self::Bodies(_) => "Read selected shapes and bake their positions and rotations.",
             Self::Wipe(_) => "Read both approved sources and apply one transition.",
@@ -149,7 +153,7 @@ impl Command {
             Self::Audio(_) | Self::Quiet(_) | Self::Restore(_) => &[FilmCraft],
             Self::Matte(_) | Self::Retouch(_) | Self::Stroke { .. } => &[PhotoCraft],
             Self::Art { .. } => &[EffectCraft, PhotoCraft],
-            Self::Emitter(_) | Self::Rig(_) | Self::Bodies(_) | Self::Track { .. } => &[EffectCraft],
+            Self::Surface(_) | Self::Emitter(_) | Self::Rig(_) | Self::Bodies(_) | Self::Track { .. } => &[EffectCraft],
             Self::Wipe(_) | Self::Picture(_) | Self::Markers(_) | Self::Captions { .. } => &[EffectCraft, FilmCraft],
         };
         hosts
@@ -322,7 +326,9 @@ mod tests {
             "PinFollow",
             "HoldSteady",
             "ToneSplit",
-            "SoftWeave"
+            "SoftWeave",
+            "TidalPlane",
+            "SilkHelix"
         );
     }
 
@@ -338,6 +344,8 @@ mod tests {
         let interrupted = grant.begin(&review, &0).unwrap();
         assert!(grant.begin(&review, &1).is_err());
         assert!(interrupted.is_cancelled());
+        assert!(grant.begin(&review, &0).is_err());
+        let grant = review.enable_tool(&offer, 0).unwrap();
         let old = grant.begin(&review, &0).unwrap();
         let latest = grant.begin(&review, &0).unwrap();
         assert!(old.is_cancelled());

@@ -21,6 +21,7 @@ pub mod perspective;
 pub mod quiet;
 pub mod retouch;
 pub mod rig;
+pub mod surfaces;
 pub mod tracking;
 pub use layout::{PlanCost, PortraitPlan};
 mod raster;
