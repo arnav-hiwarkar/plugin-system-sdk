@@ -82,3 +82,69 @@ fn malformed_options_and_invalid_packages_fail_before_a_report() {
     fs::write(dir.join(CHECK[1]), b"invalid").unwrap();
     run(dir, CHECK, false);
 }
+
+#[test]
+fn exported_profiles_round_trip_for_every_editor() {
+    use craft_plugin_review::{contract::Profile, library::Host};
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(dir.join(CHECK[1]), CARD).unwrap();
+    for (editor, host) in [("effectcraft", Host::EffectCraft), ("filmcraft", Host::FilmCraft), ("photocraft", Host::PhotoCraft)] {
+        let json = run(dir, &["capabilities", "--for", editor, "--json"], true);
+        let saved = Profile::read(json.as_bytes()).unwrap();
+        assert_eq!(saved.host, host);
+        assert_eq!(serde_json::to_value(&saved).unwrap(), serde_json::to_value(Profile::current(host)).unwrap());
+        let text = run(dir, &["capabilities", "--for", editor], true);
+        for (name, version) in &saved.capabilities {
+            assert!(text.contains(&format!("{name}={version}")), "{text}");
+        }
+        fs::write(dir.join("saved.json"), json).unwrap();
+        let args = ["compatibility", CHECK[1], "--for", editor];
+        let current: Value = serde_json::from_str(&run(dir, &[&args[..], &["--json"]].concat(), true)).unwrap();
+        let checked: Value = serde_json::from_str(&run(dir, &[&args[..], &["--profile", "saved.json", "--json"]].concat(), true)).unwrap();
+        assert!(current.get("profile").is_none());
+        assert_eq!(checked["profile"], serde_json::to_value(saved).unwrap());
+        assert_eq!(checked["entries"], current["entries"]);
+    }
+}
+
+#[test]
+fn limits_can_reduce_but_never_restore_saved_suite_support() {
+    use craft_plugin_review::{contract::Profile, library::Host};
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    let bytes = Suite::build("org.example.mixed", "Mixed", [2, 0, 1], &[CARD.to_vec(), OPTICS.to_vec(), EMITTER.to_vec()]).unwrap();
+    fs::write(dir.join(CHECK[1]), bytes).unwrap();
+    let mut saved = Profile::current(Host::EffectCraft);
+    saved.capabilities.remove("ui.card").unwrap();
+    fs::write(dir.join("older.json"), serde_json::to_vec(&saved).unwrap()).unwrap();
+    let args = [CHECK, &["--profile", "older.json", "--limit", "ui.card=65535", "--limit", "gpu.preview=0", "--json"]].concat();
+    let report: Value = serde_json::from_str(&run(dir, &args, true)).unwrap();
+    let entries = report["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[0]["decision"], "refused");
+    assert!(entries[0]["reason"].as_str().unwrap().contains("ui.card"));
+    assert_eq!(entries[1]["decision"], "fallback");
+    assert_eq!(entries[2]["decision"], "compatible");
+}
+
+#[test]
+fn invalid_profiles_stop_before_any_report() {
+    use craft_plugin_review::contract::MAX_PROFILE_BYTES;
+    let root = tempdir().unwrap();
+    let dir = root.path();
+    fs::write(dir.join(CHECK[1]), CARD).unwrap();
+    let file = dir.join("saved.json");
+    let args = [CHECK, &["--profile", "saved.json"]].concat();
+    run(dir, &[CHECK, &["--profile"]].concat(), false);
+    run(dir, &args, false);
+    fs::write(&file, run(dir, &["capabilities", "--for", "filmcraft", "--json"], true)).unwrap();
+    let error = run(dir, &args, false);
+    assert!(error.contains("FilmCraft") && error.contains("EffectCraft"), "{error}");
+    fs::write(&file, "{}").unwrap();
+    assert!(run(dir, &args, false).contains("craft-ext capabilities"));
+    fs::write(&file, vec![b' '; MAX_PROFILE_BYTES + 1]).unwrap();
+    assert!(run(dir, &args, false).contains(&MAX_PROFILE_BYTES.to_string()));
+    fs::write(&file, run(dir, &["capabilities", "--for", "effectcraft", "--json"], true)).unwrap();
+    run(dir, &[args.as_slice(), &["--profile", "saved.json"]].concat(), false);
+}
