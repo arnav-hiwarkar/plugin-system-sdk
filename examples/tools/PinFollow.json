@@ -1,0 +1,16 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.pin-follow",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Pin Follow",
+  "command": {
+    "Track": {
+      "radius": 12,
+      "stabilize": false
+    }
+  }
+}

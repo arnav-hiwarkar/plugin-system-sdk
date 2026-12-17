@@ -1,0 +1,16 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.hold-steady",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Hold Steady",
+  "command": {
+    "Track": {
+      "radius": 16,
+      "stabilize": true
+    }
+  }
+}

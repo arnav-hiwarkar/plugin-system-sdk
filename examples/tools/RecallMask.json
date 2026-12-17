@@ -1,0 +1,20 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.recall-mask",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Recall Mask",
+  "command": {
+    "Matte": {
+      "source": "existing_mask",
+      "range": null,
+      "falloff": 0.0,
+      "invert": false,
+      "limit_to_selection": false,
+      "operation": "load_selection"
+    }
+  }
+}

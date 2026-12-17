@@ -1,0 +1,45 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.crosswind",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Crosswind",
+  "command": {
+    "Emitter": {
+      "seed": 41,
+      "geometry": {
+        "Line": {
+          "from": [
+            0.25,
+            0.8
+          ],
+          "to": [
+            0.75,
+            0.8
+          ]
+        }
+      },
+      "burst": 8,
+      "rate": 48,
+      "duration": 240,
+      "lifetime": 180,
+      "velocity": [
+        0.0,
+        -0.65
+      ],
+      "jitter": [
+        0.18,
+        0.1
+      ],
+      "acceleration": [
+        0.08,
+        0.6
+      ],
+      "drag": 0.4,
+      "radius": 3.5
+    }
+  }
+}

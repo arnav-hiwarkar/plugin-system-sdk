@@ -1,0 +1,17 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.dust-guard",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Dust Guard",
+  "command": {
+    "Restore": {
+      "threshold": 0.12,
+      "tolerance": 0.03,
+      "strength": 0.8
+    }
+  }
+}

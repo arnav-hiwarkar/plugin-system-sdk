@@ -1,0 +1,40 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.pendulum",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Pendulum",
+  "command": {
+    "Bodies": {
+      "steps": 360,
+      "stride": 4,
+      "gravity": [
+        0.0,
+        980.0
+      ],
+      "floor": 1080.0,
+      "bounce": 0.35,
+      "friction": 0.4,
+      "seed": 72,
+      "force": 35.0,
+      "joints": [
+        {
+          "a": 0,
+          "b": 1,
+          "anchor_a": [
+            0.0,
+            0.0
+          ],
+          "anchor_b": [
+            0.0,
+            -30.0
+          ],
+          "length": 240.0
+        }
+      ]
+    }
+  }
+}

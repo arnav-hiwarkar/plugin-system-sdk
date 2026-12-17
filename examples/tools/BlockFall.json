@@ -1,0 +1,26 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.block-fall",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Block Fall",
+  "command": {
+    "Bodies": {
+      "steps": 360,
+      "stride": 4,
+      "gravity": [
+        0.0,
+        980.0
+      ],
+      "floor": 1080.0,
+      "bounce": 0.35,
+      "friction": 0.4,
+      "seed": 72,
+      "force": 18.0,
+      "joints": []
+    }
+  }
+}

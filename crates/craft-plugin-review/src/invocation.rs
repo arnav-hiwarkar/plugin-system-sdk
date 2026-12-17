@@ -735,6 +735,9 @@ impl Review {
     }
 
     fn require_recipe_picker(&self) -> Result<(), String> {
+        if let Some(crate::ReviewedPackage::Tool { tool, .. }) = self.0.as_ref().map(|i| &i.package) {
+            return Err(format!("Open this package in the {} tool.", tool.command.name()));
+        }
         if matches!(self.0.as_ref().map(|i| &i.package), Some(crate::ReviewedPackage::Card { .. })) {
             return Err("This package edits template fields. Open the card tool and select a compatible template instance.".into());
         }

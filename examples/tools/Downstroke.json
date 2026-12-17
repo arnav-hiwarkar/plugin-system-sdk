@@ -1,0 +1,16 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.downstroke",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Downstroke",
+  "command": {
+    "Markers": {
+      "threshold": 0.25,
+      "spacing_ms": 160
+    }
+  }
+}

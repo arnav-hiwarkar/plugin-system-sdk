@@ -1,0 +1,16 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.proof-frame",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Proof Frame",
+  "command": {
+    "Picture": {
+      "profile": "srgb",
+      "max_bytes": 67108864
+    }
+  }
+}

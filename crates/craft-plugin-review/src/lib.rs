@@ -27,6 +27,7 @@ pub mod art;
 mod canvas;
 pub mod card;
 pub mod picture;
+pub mod tool;
 pub use craft_field as field;
 mod carrier;
 mod controls;
@@ -79,6 +80,7 @@ struct Import {
 #[derive(Debug)]
 enum ReviewedPackage {
     Glow(Package),
+    Tool { tool: Box<tool::Tool>, digest: String },
     Card { card: Box<card::Card>, digest: String },
     Recipe { recipe: Box<recipe::Recipe>, digest: String },
     Reference { operation: Reference, digest: String },
@@ -142,6 +144,7 @@ fn read_package(path: &Path) -> Result<Vec<u8>, String> {
 impl Import {
     fn status(&self) -> Status {
         let (id, version, finishes) = match &self.package {
+            ReviewedPackage::Tool { tool, .. } => (tool.id.as_str(), tool.version, Vec::new()),
             ReviewedPackage::Card { card, .. } => (card.id.as_str(), card.version, Vec::new()),
             ReviewedPackage::Recipe { recipe, .. } => (recipe.id.as_str(), recipe.version, Vec::new()),
             ReviewedPackage::Glow(package) => (package.id(), package.version(), package.finishes().to_vec()),
@@ -155,6 +158,13 @@ impl Import {
 impl ReviewedPackage {
     fn read(bytes: &[u8]) -> Result<Self, String> {
         let data = carrier::read(bytes, glow::MAX_DECLARATION).ok_or_else(|| GlowValidationError::Framing.to_string())?;
+        if data.starts_with(br#"{"schema":"craft.tool."#) {
+            let tool = tool::Tool::read(data)?;
+            if serde_json::to_vec(&tool).map_err(|e| e.to_string())? != data {
+                return Err("Repack this tool to produce canonical bytes.".into());
+            }
+            return Ok(Self::Tool { tool: Box::new(tool), digest: package_digest(bytes) });
+        }
         if data.starts_with(br#"{"schema":"craft.card."#) {
             let card = card::Card::read(data)?;
             if serde_json::to_vec(&card).map_err(|e| e.to_string())? != data {
@@ -176,12 +186,13 @@ impl ReviewedPackage {
         match self {
             Self::Reference { operation, .. } => Some(operation.defaults()),
             Self::Recipe { recipe, .. } => Some(recipe.settings),
-            Self::Glow(_) | Self::Card { .. } => None,
+            Self::Tool { .. } | Self::Glow(_) | Self::Card { .. } => None,
         }
     }
 
     fn receipt_identity(&self) -> (&str, &'static str) {
         match self {
+            Self::Tool { digest, .. } => (digest, tool::SCHEMA_ID),
             Self::Card { digest, .. } => (digest, card::SCHEMA_ID),
             Self::Glow(package) => (package.digest(), glow::SCHEMA_ID),
             Self::Recipe { digest, .. } => (digest, recipe::SCHEMA_ID),

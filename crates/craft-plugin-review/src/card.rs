@@ -50,6 +50,16 @@ fn safe_text(s: &str, max: usize) -> bool {
     s.len() <= max && !s.trim().is_empty() && !s.chars().any(|c| c.is_control() || matches!(c,'\u{2028}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
 }
 
+pub(crate) fn validate_identity(id: &str, title: &str) -> Result<(), String> {
+    if ExtensionId::new(id).map_err(|e| e.to_string())?.in_first_party_namespace() {
+        return Err("Use a package ID outside the reserved Craft namespaces.".into());
+    }
+    if !safe_text(title, 96) {
+        return Err("Choose a visible, single-line title up to 96 bytes.".into());
+    }
+    Ok(())
+}
+
 impl Card {
     pub fn guest() -> Self {
         Self {
@@ -75,9 +85,7 @@ impl Card {
         if self.schema != SCHEMA_ID {
             return Err("This editor supports craft.card.1.".into());
         }
-        if ExtensionId::new(&self.id).map_err(|e| e.to_string())?.in_first_party_namespace() {
-            return Err("Use a package ID outside the reserved Craft namespaces.".into());
-        }
+        validate_identity(&self.id, &self.title)?;
         for id in [&self.headline.id, &self.badge.id] {
             if id.len() > 32
                 || !id.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
@@ -89,7 +97,7 @@ impl Card {
         if self.headline.id == self.badge.id {
             return Err("The two card slots need different IDs.".into());
         }
-        if [&self.title, &self.headline.label, &self.badge.label].iter().any(|v| !safe_text(v, 96)) {
+        if [&self.headline.label, &self.badge.label].iter().any(|v| !safe_text(v, 96)) {
             return Err("Use a visible single-line title and labels up to 96 bytes each.".into());
         }
         if !(1..=MAX_TEXT_BYTES).contains(&self.headline.max_bytes) {

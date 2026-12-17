@@ -1,0 +1,15 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.ribbon-transfer",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Ribbon Transfer",
+  "command": {
+    "Art": {
+      "fit": true
+    }
+  }
+}

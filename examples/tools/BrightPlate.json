@@ -1,0 +1,23 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.bright-plate",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Bright Plate",
+  "command": {
+    "Matte": {
+      "source": "luminance",
+      "range": [
+        0.65,
+        1.0
+      ],
+      "falloff": 0.2,
+      "invert": false,
+      "limit_to_selection": false,
+      "operation": "replace_mask"
+    }
+  }
+}

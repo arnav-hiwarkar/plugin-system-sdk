@@ -27,6 +27,7 @@ pub enum Route {
     Selection,
     Card,
     Receipt,
+    Tool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -54,6 +55,14 @@ impl Review {
         let status = import.status();
         let title = status.id.rsplit('.').next().unwrap_or(&status.id).replace(['-', '_'], " ");
         match &import.package {
+            ReviewedPackage::Tool { tool, .. } => Ok(Descriptor {
+                title: tool.title.clone(),
+                status,
+                operation: tool.command.name().into(),
+                permission: tool.command.permission().into(),
+                detail: "One native operation · review each input before enabling".into(),
+                targets: tool.command.targets(),
+            }),
             ReviewedPackage::Card { card, .. } => {
                 let targets = [
                     (Host::EffectCraft, "Effect → Plugin Package…", "One precomposition with published text and a static checkbox."),

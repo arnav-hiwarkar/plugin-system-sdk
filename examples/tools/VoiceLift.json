@@ -1,0 +1,40 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.voice-lift",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Voice Lift",
+  "command": {
+    "Audio": {
+      "version": 1,
+      "stages": [
+        {
+          "HighPass": {
+            "hz": 85.0
+          }
+        },
+        {
+          "Compressor": {
+            "threshold_db": -18.0,
+            "ratio": 3.0,
+            "attack_ms": 8.0,
+            "release_ms": 110.0
+          }
+        },
+        {
+          "Gain": {
+            "db": 3.0
+          }
+        },
+        {
+          "Clip": {
+            "ceiling_db": -1.0
+          }
+        }
+      ]
+    }
+  }
+}

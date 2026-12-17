@@ -1,0 +1,322 @@
+//! A native tool has one typed operation. Parameters can never name files or choose document objects.
+use crate::{
+    Cancellation, Review, ReviewedPackage, Status, carrier,
+    glow::ReceiptComparison,
+    invocation::{Scope, Signals},
+    library::{Host, Route, Target},
+    picture::Picture,
+};
+use craft_field::{audio, bodies, cues, frames, matte, rig};
+use serde::{Deserialize, Serialize};
+use std::sync::{
+    Arc, Mutex, Weak,
+    atomic::{AtomicBool, Ordering},
+};
+
+pub const SCHEMA_ID: &str = "craft.tool.1";
+pub const MAX_BYTES: usize = 16384;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tool {
+    pub schema: String,
+    pub id: String,
+    pub version: [u32; 3],
+    pub title: String,
+    pub command: Command,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub enum Command {
+    Audio(audio::Chain),
+    Quiet(craft_field::quiet::Quiet),
+    Emitter(craft_field::emitter::Emitter),
+    Matte(matte::Matte),
+    Rig(rig::Rig),
+    Bodies(bodies::Settings),
+    Wipe(frames::Wipe),
+    Restore(frames::Restore),
+    Picture(Picture),
+    Markers(cues::OnsetControls),
+    Captions { max_lines: u16, offset_ms: i32 },
+    Art { fit: bool },
+    Track { radius: u8, stabilize: bool },
+}
+
+impl Tool {
+    pub fn read(bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() > MAX_BYTES {
+            return Err("A tool declaration can contain at most 16 KiB.".into());
+        }
+        let tool: Self = serde_json::from_slice(bytes).map_err(|e| format!("Invalid tool. {e}"))?;
+        tool.validate()?;
+        Ok(tool)
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.schema != SCHEMA_ID {
+            return Err("This editor supports craft.tool.1.".into());
+        }
+        crate::card::validate_identity(&self.id, &self.title)?;
+        self.command.validate()
+    }
+
+    pub fn pack(&self) -> Result<Vec<u8>, String> {
+        self.validate()?;
+        let data = serde_json::to_vec(self).map_err(|e| e.to_string())?;
+        if data.len() > MAX_BYTES {
+            return Err("Reduce this tool to 16 KiB.".into());
+        }
+        Ok(carrier::wrap(&data))
+    }
+}
+
+impl Command {
+    pub fn validate(&self) -> Result<(), String> {
+        match self {
+            Self::Quiet(q) => q.validate(),
+            Self::Emitter(e) => e.validate(),
+            Self::Audio(chain) => chain.validate_for(audio::Format::new(48_000, 2)?),
+            Self::Matte(m) => m.validate(),
+            Self::Rig(r) => r.validate(),
+            Self::Bodies(b) => b.validate(),
+            Self::Wipe(w) => w.validate().map_err(|_| "Check the sweep angle and softness."),
+            Self::Restore(r) => r.validate().map_err(|_| "Check the excursion and agreement thresholds."),
+            Self::Picture(p) => return p.validate(),
+            Self::Markers(m) => cues::Onsets::new(48_000, *m).map(|_| ()).map_err(|_| "Check the transient threshold and interval."),
+            Self::Captions { max_lines, offset_ms } if !(1..=512).contains(max_lines) || offset_ms.unsigned_abs() > 60_000 => {
+                Err("Use 1–512 caption entries and at most 60 seconds of offset.")
+            }
+            Self::Track { radius, .. } if !(1..=16).contains(radius) => Err("Use a search radius of 1–16 pixels."),
+            Self::Art { .. } | Self::Track { .. } | Self::Captions { .. } => Ok(()),
+        }
+        .map_err(str::to_owned)
+    }
+
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Quiet(_) => "Quiet edits",
+            Self::Emitter(_) => "Particle emitter",
+            Self::Audio(_) => "Audio Chain",
+            Self::Matte(_) => "Luminosity Mask",
+            Self::Rig(_) => "Two-bone rig",
+            Self::Bodies(_) => "Rigid bodies",
+            Self::Wipe(_) => "Wipe",
+            Self::Restore(_) => "Temporal repair",
+            Self::Picture(_) => "QOI snapshot",
+            Self::Markers(_) => "Transient markers",
+            Self::Captions { .. } => "Caption cues",
+            Self::Art { .. } => "Vector paths",
+            Self::Track { .. } => "Regional tracking",
+        }
+    }
+
+    pub fn permission(&self) -> &'static str {
+        match self {
+            Self::Quiet(_) => "Read approved audio and trim the reviewed linked sequence ranges.",
+            Self::Emitter(_) => "Sample the approved emission source and bake a particle layer.",
+            Self::Audio(_) => "Read one audio clip and insert a local processing chain.",
+            Self::Matte(m) if m.operation == matte::Operation::LoadSelection => "Read approved coverage and replace the current selection.",
+            Self::Matte(_) => "Read approved coverage and edit one mask or channel.",
+            Self::Rig(_) => "Sample approved controller transforms and bake rotations on two bones.",
+            Self::Bodies(_) => "Read selected shapes and bake their positions and rotations.",
+            Self::Wipe(_) => "Read both approved sources and apply one transition.",
+            Self::Restore(_) => "Read adjacent frames within the shot and apply one repair.",
+            Self::Picture(_) => "Write one reviewed image to a new local file you choose.",
+            Self::Markers(_) => "Read approved audio and add transient markers.",
+            Self::Captions { .. } => "Read one chosen subtitle file and insert editable caption items.",
+            Self::Art { .. } => "Transfer explicitly selected paths with separate approval at the destination.",
+            Self::Track { .. } => "Read an approved region over time and bake a corrected track.",
+        }
+    }
+
+    pub(crate) fn targets(&self) -> Vec<Target> {
+        use Host::*;
+        let hosts: &[Host] = match self {
+            Self::Audio(_) | Self::Quiet(_) | Self::Restore(_) => &[FilmCraft],
+            Self::Matte(_) => &[PhotoCraft],
+            Self::Art { .. } => &[EffectCraft, PhotoCraft],
+            Self::Emitter(_) | Self::Rig(_) | Self::Bodies(_) | Self::Track { .. } => &[EffectCraft],
+            Self::Wipe(_) | Self::Picture(_) | Self::Markers(_) | Self::Captions { .. } => &[EffectCraft, FilmCraft],
+        };
+        hosts
+            .iter()
+            .map(|&host| {
+                let (menu, selection) = match self {
+                    Self::Audio(_) => ("Clip → Audio Chain…", "One file-backed audio clip at normal speed."),
+                    Self::Matte(_) => ("Filter → Plugins → Plugin Package…", "Select a supported raster and an editable destination."),
+                    Self::Rig(_) => ("Effect → Plugin Package…", "Select the two bones and their controllers in order."),
+                    Self::Bodies(_) => ("Effect → Plugin Package…", "Select unlocked planar bodies in joint order."),
+                    Self::Captions { .. } | Self::Markers(_) if host == FilmCraft => ("Clip", "Select a timeline and approve the cue source."),
+                    _ => ("", ""),
+                };
+                Target {
+                    host,
+                    route: Route::Tool,
+                    menu: menu.into(),
+                    selection: selection.into(),
+                    refusal: menu.is_empty().then(|| format!("The {} handler is not available in this editor revision.", self.name())),
+                }
+            })
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ToolOffer {
+    pub status: Status,
+    pub tool: Tool,
+    host: Host,
+    import: Weak<Signals>,
+}
+
+#[derive(Debug)]
+pub struct ToolGrant<T> {
+    scope: Scope<T>,
+    latest: Mutex<Weak<AtomicBool>>,
+}
+
+#[derive(Debug)]
+pub struct Ticket(Cancellation, Arc<AtomicBool>);
+
+impl Ticket {
+    pub fn cancellation(&self) -> Cancellation {
+        self.0.clone()
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.0.is_cancelled()
+    }
+}
+
+impl Review {
+    pub fn tool_offer(&self, host: Host) -> Result<ToolOffer, String> {
+        let import = self.0.as_ref().ok_or("Choose a tool first.")?;
+        let ReviewedPackage::Tool { tool, .. } = &import.package else { return Err("Choose a native tool package.".into()) };
+        let target = tool
+            .command
+            .targets()
+            .into_iter()
+            .find(|t| t.host == host)
+            .ok_or_else(|| format!("{} is unavailable in {host:?}.", tool.command.name()))?;
+        if let Some(reason) = target.refusal {
+            return Err(reason);
+        }
+        Ok(ToolOffer { status: import.status(), tool: tool.as_ref().clone(), host, import: Arc::downgrade(&import.identity) })
+    }
+
+    pub fn enable_tool<T: PartialEq>(&self, offer: &ToolOffer, target: T) -> Result<ToolGrant<T>, String> {
+        let fresh = self.tool_offer(offer.host)?;
+        if !fresh.import.ptr_eq(&offer.import)
+            || fresh.status != offer.status
+            || fresh.tool != offer.tool
+            || matches!(fresh.status.comparison, Some(ReceiptComparison::Mismatch | ReceiptComparison::Invalid))
+        {
+            return Err("The reviewed tool or receipt changed. Review it again.".into());
+        }
+        Ok(ToolGrant { scope: Scope::new(fresh.import, target), latest: Mutex::default() })
+    }
+}
+
+impl<T: PartialEq> ToolGrant<T> {
+    pub fn check(&self, review: &Review, current: &T) -> Result<(), String> {
+        self.scope.check(review, current)
+    }
+    pub fn cancellation(&self) -> Cancellation {
+        self.scope.cancellation.clone()
+    }
+    pub fn cancel(&self) {
+        self.scope.cancellation.cancel()
+    }
+
+    /// Begin before staging. Failure or replacement leaves no earlier ticket current.
+    pub fn begin(&self, review: &Review, current: &T) -> Result<Ticket, String> {
+        self.check(review, current)?;
+        let mut latest = self.latest.lock().map_err(|_| "Interrupted tool review.")?;
+        if let Some(old) = latest.upgrade() {
+            old.store(true, Ordering::Release);
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let linked = self.scope.cancellation.for_request(stop.clone())?;
+        *latest = Arc::downgrade(&stop);
+        Ok(Ticket(linked, stop))
+    }
+
+    pub fn finish(self, review: &Review, current: &T, ticket: &Ticket) -> Result<(), String> {
+        self.check(review, current)?;
+        if ticket.is_cancelled() || !self.latest.lock().map_err(|_| "Interrupted tool review.")?.ptr_eq(&Arc::downgrade(&ticket.1)) {
+            return Err("Preview the current tool settings before applying.".into());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn authored_tools_are_canonical_and_inert() {
+        macro_rules! check {
+            ($($name:literal),*)=>{$({
+                let json=include_bytes!(concat!("../../../examples/tools/",$name,".json"));
+                let packed=include_bytes!(concat!("../../../examples/tools/",$name,".craftplugin"));
+                let tool=Tool::read(json).unwrap();
+                assert_eq!(tool.pack().unwrap().as_slice(),packed, "{}", $name);
+                let mut r=Review::default();
+                assert!(!r.import(packed).unwrap().enabled);
+                let d=r.descriptor().unwrap();
+                assert_eq!(d.operation,tool.command.name());
+                assert!(r.operation().is_none());
+                for target in d.targets {
+                    assert_eq!(r.tool_offer(target.host).is_ok(),target.refusal.is_none());
+                }
+            })*}
+        }
+        check!(
+            "VoiceLift",
+            "RoomReturn",
+            "BrightPlate",
+            "RecallMask",
+            "PunchOut",
+            "ReachArm",
+            "Pendulum",
+            "BlockFall",
+            "Crosswind",
+            "SilenceLift",
+            "HarborTitles",
+            "Downstroke",
+            "RibbonTransfer",
+            "WindowSweep",
+            "DustGuard",
+            "ProofFrame",
+            "PinFollow",
+            "HoldSteady"
+        );
+    }
+
+    #[test]
+    fn only_the_latest_request_of_the_same_approval_can_commit() {
+        let mut review = Review::default();
+        let bytes = include_bytes!("../../../examples/tools/VoiceLift.craftplugin");
+        review.import(bytes).unwrap();
+        assert!(review.tool_offer(Host::PhotoCraft).is_err());
+        let offer = review.tool_offer(Host::FilmCraft).unwrap();
+        let grant = review.enable_tool(&offer, 0).unwrap();
+        let old = grant.begin(&review, &0).unwrap();
+        let latest = grant.begin(&review, &0).unwrap();
+        assert!(old.is_cancelled());
+        assert!(!latest.is_cancelled());
+        let other = review.enable_tool(&offer, 0).unwrap();
+        assert!(other.finish(&review, &0, &latest).is_err());
+        grant.finish(&review, &0, &latest).unwrap();
+        assert!(latest.is_cancelled());
+        let grant = review.enable_tool(&offer, 0).unwrap();
+        let pending = grant.begin(&review, &0).unwrap();
+        review.import(bytes).unwrap();
+        assert!(pending.is_cancelled());
+        assert!(review.enable_tool(&offer, 0).is_err());
+        assert!(grant.finish(&review, &0, &pending).is_err());
+    }
+}

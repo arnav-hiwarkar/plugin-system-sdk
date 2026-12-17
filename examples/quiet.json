@@ -1,0 +1,8 @@
+{
+  "enter": 0.01,
+  "leave": 0.02,
+  "window_ms": 10,
+  "min_pause_ms": 500,
+  "after_ms": 120,
+  "before_ms": 80
+}

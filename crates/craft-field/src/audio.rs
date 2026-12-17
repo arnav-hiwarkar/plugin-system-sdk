@@ -76,7 +76,15 @@ fn amplitude(db: f32) -> f64 {
 }
 
 impl Chain {
+    pub fn validate_for(&self, format: Format) -> Result<(), &'static str> {
+        self.plan(format, false).map(|_| ())
+    }
+
     pub fn prepare(&self, format: Format) -> Result<Processor, &'static str> {
+        self.plan(format, true)
+    }
+
+    fn plan(&self, format: Format, allocate_history: bool) -> Result<Processor, &'static str> {
         if self.version != 1 || !(1..=MAX_STAGES).contains(&self.stages.len()) {
             return Err("Use audio version 1 with 1 to 12 stages.");
         }
@@ -111,7 +119,12 @@ impl Chain {
                 {
                     let len = (rate * f64::from(delay_ms) / 1000.0).round() as usize * format.channels;
                     remaining = remaining.checked_sub(len).ok_or("Reduce total echo time or sample rate.")?;
-                    State::Echo { line: vec![0.0; len], pos: 0, feedback: feedback.into(), mix: mix.into() }
+                    State::Echo {
+                        line: if allocate_history { vec![0.0; len] } else { Vec::new() },
+                        pos: 0,
+                        feedback: feedback.into(),
+                        mix: mix.into(),
+                    }
                 }
                 _ => return Err("Check audio parameter ranges and keep filter frequencies below Nyquist."),
             });

@@ -120,7 +120,8 @@ impl Captions {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct OnsetControls {
     /// Absolute linear PCM level in 0.001..=1.0.
     pub threshold: f32,
