@@ -243,7 +243,7 @@ fn admitted(passes: &[Pass], [width, height]: [usize; 2]) -> Option<Optics> {
 }
 
 pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, scale: f32, linear: &[Pixel], stop: &dyn Fn() -> bool) -> Option<Vec<Pixel>> {
-    dispatch_with_budget(passes, luma, width, scale, linear, stop, u64::MAX)
+    dispatch_with_budget(passes, luma, width, scale, linear, stop, crate::Gpu::OPTICAL_BUFFER_LIMIT)
 }
 
 fn dispatch_with_budget(
@@ -269,7 +269,7 @@ fn dispatch_with_budget(
     if stop() {
         return None;
     }
-    let layout = budget::Layout::live(gpu, passes, [width, height], ceiling)?;
+    let layout = budget::Layout::live(gpu, passes, [width, height], ceiling.min(crate::Gpu::OPTICAL_BUFFER_LIMIT))?;
     if stop() {
         return None;
     }

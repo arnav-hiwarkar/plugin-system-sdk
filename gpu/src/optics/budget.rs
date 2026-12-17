@@ -6,6 +6,10 @@ use crate::Gpu;
 pub(super) const RESPONSE_WORDS: usize = 2 * 8193;
 
 impl Gpu {
+    /// Four maximum-size 32 MiB planes, plus 16 MiB for tables and dispatch records.
+    /// Callers may tighten this per-submission ceiling.
+    pub const OPTICAL_BUFFER_LIMIT: u64 = 144 << 20;
+
     /// Estimate optical GPU buffer bytes for already scaled passes on the live device.
     /// May open the device. Busy, unavailable and unsupported requests return None.
     /// This snapshot reserves nothing. Dispatch checks again under the same renderer lock.

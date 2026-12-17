@@ -1,6 +1,6 @@
 # Optical GPU buffer budget
 
-At kit revision `e897343`, the 48 MiB reservation pool limits retained buffers across paths. It does not limit a live optical submission. The optical budget is an independent, inclusive ceiling in bytes. Existing `Gpu::comparison()` and `PixelAccelerator for Gpu` keep their existing signatures and impose no caller ceiling.
+Every plugin optical submission has a 144 MiB ceiling on logical GPU buffers. This covers up to four 32 MiB planes at the existing pixel limit and 16 MiB of headroom for tables and dispatch records. The separate 48 MiB reservation pool limits retained buffers across paths. Existing `Gpu::comparison()` and `PixelAccelerator for Gpu` use the shared ceiling. A caller may lower it. The estimator can report a larger requirement so an editor can explain a refusal.
 
 ## Choosing a route
 
