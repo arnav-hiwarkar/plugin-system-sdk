@@ -10,7 +10,9 @@ use std::{
 };
 
 pub mod panel;
+mod refresh;
 pub use panel::Action;
+pub use refresh::Refresh;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub enum Host {
@@ -412,6 +414,8 @@ pub struct Library {
     folder: Option<PathBuf>,
     job: Option<PreviewTask<Scan>>,
     report: Option<Scan>,
+    refresh_from: Option<Box<Entry>>,
+    refreshed: Option<Refresh>,
     aliases: BTreeMap<String, Alias>,
     pub alias_query: String,
     pub alias_name: String,
@@ -429,6 +433,8 @@ impl Library {
         self.alias_message = None;
         self.job = None;
         self.report = None;
+        self.refresh_from = None;
+        self.refreshed = None;
         self.error = None;
         self.cursor = None;
         self.folder = Some(folder.clone());
@@ -450,8 +456,11 @@ impl Library {
         if let Some(result) = self.job.as_ref().and_then(PreviewTask::poll) {
             self.job = None;
             match result {
-                Ok(catalog) => self.report = Some(catalog),
-                Err(e) => self.error = Some(e),
+                Ok(scan) => self.accept_scan(scan),
+                Err(e) => {
+                    self.refresh_from = None;
+                    self.error = Some(e);
+                }
             }
         }
         self.busy()

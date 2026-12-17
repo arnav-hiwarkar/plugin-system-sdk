@@ -37,7 +37,7 @@ impl Library {
         self.report().map_or_else(Vec::new, |report| self.sorted_matches(&report.entries))
     }
 
-    fn sorted_matches(&self, entries: &[Entry]) -> Vec<usize> {
+    pub(super) fn sorted_matches(&self, entries: &[Entry]) -> Vec<usize> {
         let query = self.query.trim().to_lowercase();
         let mut rows = Vec::new();
         for (index, entry) in entries.iter().enumerate() {
@@ -193,14 +193,13 @@ macro_rules! library_panel {
             if library.poll() {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(80));
             }
-            let folder = library.folder().map(std::path::Path::to_owned);
             let choose = ui
                 .horizontal_wrapped(|ui| {
                     ui.strong("Local library");
                     let choose = ui.button("Choose folder…").clicked();
-                    if let Some(path) = &folder {
+                    if library.folder().is_some() {
                         if ui.add_enabled(!library.busy(), egui::Button::new("Refresh")).clicked() {
-                            if let Err(reason) = library.start(path.clone()) {
+                            if let Err(reason) = library.refresh() {
                                 ui.colored_label(ui.visuals().error_fg_color, reason);
                             }
                         }
@@ -227,6 +226,19 @@ macro_rules! library_panel {
             if let Some(reason) = library.error() {
                 ui.colored_label(ui.visuals().error_fg_color, reason);
                 return None;
+            }
+            if let Some(change) = library.refresh_report() {
+                ui.label(change.summary.as_str());
+                if !change.details.is_empty() {
+                    ui.collapsing("Changes since last scan", |ui| {
+                        for line in &change.details {
+                            ui.label(line.as_str());
+                        }
+                    });
+                }
+                if ui.small_button("Dismiss refresh report").clicked() {
+                    library.dismiss_refresh();
+                }
             }
             if library.has_aliases() {
                 let action = ui.collapsing("Saved actions · this session", |ui| saved_actions(ui, library, host, routes)).body_returned.flatten();
