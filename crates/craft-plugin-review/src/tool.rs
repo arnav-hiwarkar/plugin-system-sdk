@@ -499,17 +499,47 @@ impl<T: PartialEq> ToolGrant<T> {
     }
 
     pub fn finish(self, review: &Review, current: &T, ticket: &Ticket) -> Result<(), String> {
-        self.check(review, current)?;
         if ticket.is_cancelled() || !self.latest.lock().map_err(|_| "Interrupted tool review.")?.ptr_eq(&Arc::downgrade(&ticket.1)) {
             return Err("Preview the current tool settings before applying.".into());
         }
-        self.scope.finish(review, current)
+        self.scope.finish_request(review, current, Some(&ticket.1))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn request_cancelled_during_final_target_comparison_cannot_be_consumed() {
+        use std::cell::Cell;
+        struct Target<'a>(&'a Cell<usize>, &'a Cell<Option<Cancellation>>);
+        impl PartialEq for Target<'_> {
+            fn eq(&self, _: &Self) -> bool {
+                self.0.set(self.0.get() + 1);
+                if self.0.get() == 2
+                    && let Some(request) = self.1.take()
+                {
+                    request.cancel();
+                }
+                true
+            }
+        }
+        let count = Cell::new(0);
+        let stop = Cell::new(None);
+        let target = || Target(&count, &stop);
+        let mut review = Review::default();
+        let events = review.observe();
+        review.import(include_bytes!("../../../examples/tools/VoiceLift.craftplugin")).unwrap();
+        let offer = review.tool_offer(Host::FilmCraft).unwrap();
+        let grant = review.enable_tool(&offer, target()).unwrap();
+        let ticket = grant.begin(&review, &target()).unwrap();
+        count.set(0);
+        stop.set(Some(ticket.cancellation()));
+        assert!(grant.finish(&review, &target(), &ticket).is_err());
+        assert_eq!(count.get(), 2);
+        assert_eq!(events.snapshot().last().unwrap().kind, crate::events::Kind::Cancelled);
+    }
 
     #[test]
     fn inspection_cannot_grant_a_cleanup_and_empty_prefixes_fail() {

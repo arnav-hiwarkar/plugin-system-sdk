@@ -800,7 +800,16 @@ impl<T: PartialEq> Scope<T> {
     }
 
     pub(super) fn finish(&self, review: &Review, current: &T) -> Result<(), String> {
+        self.finish_request(review, current, None)
+    }
+
+    pub(super) fn finish_request(&self, review: &Review, current: &T, request: Option<&AtomicBool>) -> Result<(), String> {
         self.revalidate(review, current)?;
+        // The request may have been cancelled independently while reading the source.
+        // Claim it once, then race parent cancellation at the grant boundary.
+        if request.is_some_and(|stop| stop.swap(true, Ordering::AcqRel)) {
+            return Err("This preview was cancelled. Preview again.".into());
+        }
         self.cancellation.grant.end(crate::events::Kind::Consumed).then_some(()).ok_or_else(|| STALE.into())
     }
 
