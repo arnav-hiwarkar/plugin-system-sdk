@@ -1,19 +1,14 @@
 //! Review-scoped preset files. Only the native host can answer a picker request.
 use super::{MAX_BYTES, apply, encode};
-use crate::{
-    Control, Status,
-    output::{self, Destination},
-};
+use crate::{Control, Status, input::SelectedFile, output::Destination};
 use std::{
-    fs::{self, File},
-    io::Read,
+    fs,
     path::{Path, PathBuf},
     sync::{Arc, Weak},
 };
 
 const EXPIRED: &str = "The package or draft changed. Choose the preset file again.";
 const INPUT: &str = "Choose one regular local preset JSON file up to 8 KiB.";
-const CHANGED: &str = "The chosen file changed. Select it again.";
 
 #[derive(Clone, Debug)]
 pub struct Picker {
@@ -35,7 +30,7 @@ impl Picker {
 enum Step {
     Pick { id: Arc<()>, saving: bool },
     Write(Destination),
-    Read(PathBuf, fs::Metadata),
+    Read(SelectedFile),
     Review { path: PathBuf, after: Vec<f32>, differences: Vec<String> },
 }
 
@@ -58,31 +53,6 @@ pub struct Files {
 pub struct Response {
     pub changed: bool,
     pub picker: Option<Picker>,
-}
-
-fn input(path: &Path) -> Result<fs::Metadata, String> {
-    let metadata = fs::symlink_metadata(path).map_err(|_| INPUT)?;
-    if !metadata.is_file() || metadata.len() > MAX_BYTES as u64 {
-        return Err(INPUT.into());
-    }
-    Ok(metadata)
-}
-
-fn read(path: &Path, selected: &fs::Metadata) -> Result<String, String> {
-    let current = |meta: &fs::Metadata| meta.is_file() && output::same_file(selected, meta) && output::unchanged(selected, meta);
-    if !current(&input(path)?) {
-        return Err(CHANGED.into());
-    }
-    let mut file = File::open(path).map_err(|_| INPUT)?;
-    if !current(&file.metadata().map_err(|_| INPUT)?) {
-        return Err(CHANGED.into());
-    }
-    let mut json = String::new();
-    (&mut file).take(MAX_BYTES as u64 + 1).read_to_string(&mut json).map_err(|_| INPUT)?;
-    if json.len() as u64 != selected.len() || !current(&file.metadata().map_err(|_| INPUT)?) || !current(&input(path)?) {
-        return Err(CHANGED.into());
-    }
-    Ok(json)
 }
 
 impl Files {
@@ -136,7 +106,7 @@ impl Files {
             }
             Step::Write(Destination::capture(path)?)
         } else {
-            Step::Read(path.to_owned(), input(path)?)
+            Step::Read(SelectedFile::capture(path, MAX_BYTES as u64)?)
         };
         self.pending = Some(decision);
         Ok(())
@@ -156,8 +126,9 @@ impl Files {
                 self.feedback("Preset saved.", status, values);
                 Ok(false)
             }
-            Step::Read(path, selected) => {
-                let json = read(&path, &selected)?;
+            Step::Read(selected) => {
+                let json = String::from_utf8(selected.read()?).map_err(|_| INPUT)?;
+                let path = selected.path().to_owned();
                 let mut after = values.to_vec();
                 if !apply(status, controls, &mut after, &json)? {
                     self.feedback("The preset matches this draft.", status, values);
@@ -204,7 +175,7 @@ impl Files {
             None => ("", None, &[]),
             Some(Step::Pick { .. }) => ("Choosing a preset file…", None, &[]),
             Some(Step::Write(destination)) => ("Save new preset", Some(destination.path()), &[]),
-            Some(Step::Read(path, _)) => ("Read preset once", Some(path), &[]),
+            Some(Step::Read(file)) => ("Read preset once", Some(file.path()), &[]),
             Some(Step::Review { path, differences, .. }) => ("Use reviewed settings", Some(path), differences),
         }
     }

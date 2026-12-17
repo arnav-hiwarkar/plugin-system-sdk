@@ -32,6 +32,7 @@ pub mod contract;
 pub mod delivery;
 pub mod develop;
 pub mod finish;
+pub mod input;
 pub mod inspection;
 pub mod notes;
 pub mod output;
