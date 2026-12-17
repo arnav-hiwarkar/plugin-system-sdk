@@ -70,7 +70,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --workspace --locked --keep-going
       - if: "!cancelled()"
-        run: cargo test --workspace --locked --no-fail-fast --keep-going
+        run: cargo test --workspace --locked --no-fail-fast
 
   studio:
     name: Studio and GPU
