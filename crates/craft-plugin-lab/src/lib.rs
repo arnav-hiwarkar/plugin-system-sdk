@@ -16,4 +16,4 @@ pub mod scene;
 pub mod swarm;
 #[cfg(feature = "lab")]
 pub mod temporal;
-pub use craft_field::{filters, flow, optics, reveal};
+pub use craft_field::{filters, flow, optics, pattern, reveal};

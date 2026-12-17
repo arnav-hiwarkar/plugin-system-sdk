@@ -1,6 +1,9 @@
 //! Periodic relief and straight linear-sRGB paint from one seeded field.
 use serde::{Deserialize, Serialize};
 
+mod motion;
+pub use motion::{Motion, Prepared};
+
 /// A repeatable tile. Each palette entry is straight linear-sRGB plus linear alpha.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
