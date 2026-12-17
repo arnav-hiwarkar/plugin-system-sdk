@@ -93,7 +93,10 @@ impl Library {
 /// Render inside the host's existing scroll region. Scope repeated instances with ui.push_id.
 #[macro_export]
 macro_rules! library_panel {
-    ($ui:expr, $library:expr, $host:expr, $routes:expr $(,)?) => {{
+    ($ui:expr, $library:expr, $host:expr, $routes:expr $(,)?) => {
+        $crate::library_panel!($ui, $library, $host, $routes, |_| {})
+    };
+    ($ui:expr, $library:expr, $host:expr, $routes:expr, $register_folder:expr $(,)?) => {{
         fn show_defaults(ui: &mut egui::Ui, illustration: &$crate::library::Illustration) {
             use $crate::library::Illustration;
             match illustration {
@@ -154,6 +157,7 @@ macro_rules! library_panel {
             library: &mut $crate::library::Library,
             host: $crate::library::Host,
             routes: &[$crate::library::Route],
+            mut register_folder: impl FnMut(egui::Rect),
         ) -> Option<$crate::library::Action> {
             use $crate::library::{Action, Host};
             let label = ui.label("Find a saved action");
@@ -213,6 +217,7 @@ macro_rules! library_panel {
             library: &mut $crate::library::Library,
             host: $crate::library::Host,
             routes: &[$crate::library::Route],
+            mut register_folder: impl FnMut(egui::Rect),
         ) -> Option<$crate::library::Action> {
             use $crate::library::{Action, Host};
             const PAGE: usize = 4;
@@ -225,7 +230,9 @@ macro_rules! library_panel {
             let choose = ui
                 .horizontal_wrapped(|ui| {
                     ui.strong("Local library");
-                    let choose = ui.button("Choose folder…").clicked();
+                    let folder = ui.button("Choose folder…");
+                    register_folder(folder.rect);
+                    let choose = folder.clicked();
                     if library.folder().is_some() {
                         if ui.add_enabled(!library.busy(), egui::Button::new("Refresh")).clicked() {
                             if let Err(reason) = library.refresh() {
@@ -488,7 +495,7 @@ macro_rules! library_panel {
         let host = $host;
         let routes: &[$crate::library::Route] = $routes;
         let library: &mut $crate::library::Library = $library;
-        ($ui).push_id(format!("library-{host:?}-{routes:?}"), |ui| browse(ui, library, host, routes)).inner
+        ($ui).push_id(format!("library-{host:?}-{routes:?}"), |ui| browse(ui, library, host, routes, $register_folder)).inner
     }};
 }
 
