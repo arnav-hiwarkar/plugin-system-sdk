@@ -8,6 +8,33 @@ Use the kit and editors from the same local handoff. These are development inter
 The source and package pairs in [examples/recipes](../examples/recipes/) are ready for the
 editor workflow. The desktop builds are local development builds.
 
+## Ship several plugins in one suite
+
+From the kit root, try two bundled recipes. Replace the example ID with one you own
+and choose an unused output name. Quote a title that contains spaces.
+
+```sh
+craft-ext suite pack org.example.light "Two looks" looks.craftplugin \
+  examples/recipes/Afterlight.craftplugin examples/recipes/Airwave.craftplugin \
+  --version 2.4.1
+craft-ext suite inspect looks.craftplugin
+craft-ext suite inspect looks.craftplugin --json
+```
+
+Supply 2 to 16 validated single-entry native packages with distinct IDs. Suites
+cannot contain other suites. The **entire declaration** must fit in 64 KiB,
+including suite metadata. If it exceeds the limit, split the collection into
+smaller suites. Keep the editable sources separately.
+
+The suite version defaults to `1.0.0`. Changing it leaves the members' versions
+and bytes intact. Packing refuses an existing destination, even for an identical
+build. To revise a collection, pack again with a new output name.
+
+Inspect the suite digest and each entry's ID, version, digest, requested access
+and editor requirements before sharing. The JSON report (`craft.suite.inspect.1`)
+includes the suite version as three integers and an `entries` array of descriptors.
+Each entry starts Off. Packing and inspection grant no permissions.
+
 ## Browse packages without enabling them
 
 In Studio choose **Package library…**, choose a local folder and search for a package.

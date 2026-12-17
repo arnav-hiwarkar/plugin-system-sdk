@@ -31,6 +31,7 @@ pub mod develop;
 pub mod notes;
 mod output;
 pub mod picture;
+pub mod suite;
 pub mod tool;
 pub mod track_data;
 pub use craft_brush_pack as brush;
@@ -168,6 +169,9 @@ impl Import {
 impl ReviewedPackage {
     fn read(bytes: &[u8]) -> Result<Self, String> {
         let data = carrier::read(bytes, glow::MAX_DECLARATION).ok_or_else(|| GlowValidationError::Framing.to_string())?;
+        if data.starts_with(br#"{"schema":"craft.suite."#) {
+            return Err("Choose the containing folder in the plugin library and review one suite entry at a time. Suites cannot be nested.".into());
+        }
         if data.starts_with(br#"{"schema":"craft.tool."#) {
             let tool = tool::Tool::read(data)?;
             if serde_json::to_vec(&tool).map_err(|e| e.to_string())? != data {

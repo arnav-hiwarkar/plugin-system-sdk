@@ -2,6 +2,7 @@ pub mod bake;
 pub mod card;
 pub mod pair;
 pub mod profile;
+pub mod suite;
 pub mod tool;
 
 use std::{
@@ -28,6 +29,16 @@ pub fn bounded(path: &Path, limit: usize) -> Result<Vec<u8>> {
 }
 
 pub fn publish(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
+    publish_with(path, bytes, if replace { Destination::Replace } else { Destination::AllowIdentical })
+}
+
+enum Destination {
+    New,
+    AllowIdentical,
+    Replace,
+}
+
+fn publish_with(path: &Path, bytes: &[u8], destination: Destination) -> Result<()> {
     let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let mut temp = NamedTempFile::new_in(dir)?;
     temp.write_all(bytes)?;
@@ -35,10 +46,10 @@ pub fn publish(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
     if bounded(temp.path(), bytes.len())? != bytes {
         return Err("Copy verification failed. Check the destination.".into());
     }
-    if replace {
+    if matches!(destination, Destination::Replace) {
         temp.persist(path)?;
     } else if let Err(e) = temp.persist_noclobber(path)
-        && (e.error.kind() != io::ErrorKind::AlreadyExists || bounded(path, bytes.len())? != bytes)
+        && (matches!(destination, Destination::New) || e.error.kind() != io::ErrorKind::AlreadyExists || bounded(path, bytes.len())? != bytes)
     {
         return Err("Output unavailable or different. Choose a clean destination.".into());
     }

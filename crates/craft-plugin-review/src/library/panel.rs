@@ -418,6 +418,7 @@ mod tests {
     fn sample(title: &str, digest: &str) -> Entry {
         Entry {
             path: format!("{digest}.craftplugin").into(),
+            suite: None,
             conflict: false,
             descriptor: Descriptor {
                 status: Status {

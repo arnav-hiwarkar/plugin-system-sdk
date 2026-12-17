@@ -144,7 +144,7 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/recipes/Aureole.craftplugin");
         let mut review = Review::default();
         review.import_file(&path).unwrap();
-        let mut entry = Entry { path, descriptor: review.descriptor().unwrap(), conflict: false };
+        let mut entry = Entry { path, descriptor: review.descriptor().unwrap(), suite: None, conflict: false };
         let mut browser = Browser::default();
         browser.inspect(&entry);
         let inspection = browser.inspection.as_ref().unwrap().as_ref().unwrap();

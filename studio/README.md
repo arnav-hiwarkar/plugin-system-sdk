@@ -6,6 +6,14 @@ editor adapters.
 
 Open **Templates… → Browse and preview… → Showcase** to explore [ten examples per editor](../docs/showcase.md). Remove the Showcase filter to see every compatible template.
 
+## Combine native packages
+
+Choose **Build suite…**. Enter a suite ID in a namespace you own, a title and a three-part version. Choose **Add packages…** to select 2–16 single-entry native `.craftplugin` files with distinct IDs. Suites cannot contain other suites. The whole declaration must fit in 64 KiB.
+
+Use **Up**, **Down** and **Remove** to edit the order. Check each entry’s permission, host, required selection and any reason it is unavailable. Studio keeps the bytes you inspected. Remove and add a file again to pick up changes on disk.
+
+Choose **Save suite as…** and give it a new filename. Existing files stay intact. Saving grants no access. **Back to recipe** returns to your open work and asks before discarding unsaved suite changes.
+
 ## Design a native tool
 
 Choose **Tool designer…** and pick one of the [starter keys](../docs/tool-authoring.md) under **New**. Use **Open tool JSON…** for other examples or saved drafts. Your recipe stays open. Give a new tool its own package ID and increase the version for revisions.

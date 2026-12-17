@@ -51,6 +51,7 @@ fn run() -> Result<()> {
             line(USAGE)?;
             line(craft_ext::card::USAGE)?;
             line(craft_ext::tool::USAGE)?;
+            line(craft_ext::suite::USAGE)?;
             line("Append --for <editor> [--revision] to live, mesh, portable or spatial to verify and save both editable source and the Off package.")
         }
         ["library", args @ ..] => library::run(args),
@@ -69,6 +70,7 @@ fn run() -> Result<()> {
             let draft = model.draft(id, operation(op)?)?;
             write_recipe(id, &draft.source()?)
         }
+        ["suite", args @ ..] => line(&craft_ext::suite::command(args)?),
         ["tool", args @ ..] => line(&craft_ext::tool::command(args)?),
         ["card", args @ ..] => line(&craft_ext::card::command(args)?),
         ["guide"] => line(include_str!("../../../docs/plugin-author-path.md")),

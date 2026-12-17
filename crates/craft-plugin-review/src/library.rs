@@ -203,7 +203,16 @@ impl Review {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct Origin {
+    pub id: String,
+    pub version: [u32; 3],
+    pub digest: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct Entry {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suite: Option<Origin>,
     pub path: PathBuf,
     pub descriptor: Descriptor,
     pub conflict: bool,
@@ -235,6 +244,14 @@ impl Entry {
     pub fn read(&self) -> Result<Vec<u8>, String> {
         self.check_conflict()?;
         let bytes = read_package(&self.path)?;
+        let bytes = if let Some(origin) = &self.suite {
+            if crate::package_digest(&bytes) != origin.digest {
+                return Err("This suite changed. Refresh and review the current entries.".into());
+            }
+            crate::suite::Suite::read(&bytes)?.member(&self.descriptor.status.id)?.to_vec()
+        } else {
+            bytes
+        };
         if crate::package_digest(&bytes) != self.descriptor.status.digest {
             return Err("This file changed. Refresh and review its new contents.".into());
         }
@@ -281,40 +298,73 @@ impl Catalog {
         }
         files.sort_unstable();
         let mut catalog = Self::default();
-        let mut groups = BTreeMap::new();
-        let mut review = Review::default();
+        let mut seen = BTreeMap::new();
+        let mut conflicts = BTreeSet::new();
+        let mut register = |id: &str, version: [u32; 3], digest: &str| {
+            let key = (id.to_owned(), version);
+            if seen.insert(key.clone(), digest.to_owned()).is_some_and(|old| old != digest) {
+                conflicts.insert(key);
+            }
+        };
         for path in files {
             if stopped() {
                 return Err("Scan cancelled.".into());
             }
-            let mut illustration = Illustration::None;
-            match review.import_file(&path).and_then(|_| review.describe(&mut illustration)) {
-                Ok(descriptor) => {
-                    let s = &descriptor.status;
-                    let key = (s.id.clone(), s.version);
-                    let index = catalog.entries.len();
-                    let first = *groups.entry(key).or_insert(index);
-                    let conflict = first != index && catalog.entries[first].descriptor.status.digest != s.digest;
-                    if conflict {
-                        catalog.entries[first].conflict = true;
-                    }
-                    collect(illustration);
-                    catalog.entries.push(Entry { path, descriptor, conflict });
+            let found = match inspect_file(&path) {
+                Ok(found) => found,
+                Err(reason) => {
+                    catalog.rejected.push((path, reason));
+                    continue;
                 }
-                Err(reason) => catalog.rejected.push((path, reason)),
+            };
+            if catalog.entries.len() + found.len() > 1024 {
+                return Err("Select a smaller folder with at most 1,024 independent entries.".into());
+            }
+            for (entry, illustration) in found {
+                if let Some(origin) = &entry.suite {
+                    register(&origin.id, origin.version, &origin.digest);
+                }
+                let s = &entry.descriptor.status;
+                register(&s.id, s.version, &s.digest);
+                collect(illustration);
+                catalog.entries.push(entry);
             }
         }
-        // Propagate conflicts to every byte-identical copy, including earlier ones.
-        for i in 0..catalog.entries.len() {
-            let s = &catalog.entries[i].descriptor.status;
-            let first = groups[&(s.id.clone(), s.version)];
-            catalog.entries[i].conflict = catalog.entries[first].conflict;
+        for entry in &mut catalog.entries {
+            let s = &entry.descriptor.status;
+            entry.conflict = conflicts.contains(&(s.id.clone(), s.version))
+                || entry.suite.as_ref().is_some_and(|o| conflicts.contains(&(o.id.clone(), o.version)));
         }
         if stopped() {
             return Err("Scan cancelled.".into());
         }
         Ok(catalog)
     }
+}
+
+fn inspect_file(path: &Path) -> Result<Vec<(Entry, Illustration)>, String> {
+    let bytes = read_package(path)?;
+    let mut review = Review::default();
+    let mut inspect = |bytes: &[u8], suite: Option<Origin>| -> Result<_, String> {
+        review.import(bytes)?;
+        let mut illustration = Illustration::None;
+        let descriptor = review.describe(&mut illustration)?;
+        Ok((Entry { path: path.to_owned(), descriptor, suite, conflict: false }, illustration))
+    };
+    if !crate::suite::is_suite(&bytes) {
+        return Ok(vec![inspect(&bytes, None)?]);
+    }
+    let suite = crate::suite::Suite::read(&bytes)?;
+    let origin = Origin { id: suite.id.clone(), version: suite.version, digest: suite.digest.clone() };
+    suite
+        .entries()
+        .iter()
+        .map(|d| {
+            let (mut entry, illustration) = inspect(suite.member(&d.status.id)?, Some(origin.clone()))?;
+            entry.descriptor.detail = format!("{} · {} · {}", suite.title, suite.id, entry.descriptor.detail);
+            Ok((entry, illustration))
+        })
+        .collect()
 }
 
 #[derive(Debug)]
@@ -333,6 +383,7 @@ impl Scan {
 
 #[derive(Debug)]
 pub struct Alias {
+    suite_digest: Option<String>,
     pub name: String,
     pub path: PathBuf,
     pub id: String,
@@ -419,7 +470,14 @@ impl Library {
         let entry = self.report().and_then(|r| r.entries.get(self.cursor?)).ok_or("Select a package first.")?;
         entry.panel_eligibility(host, routes)?;
         let s = &entry.descriptor.status;
-        let alias = Alias { name: name.into(), path: entry.path.clone(), id: s.id.clone(), version: s.version, digest: s.digest.clone() };
+        let alias = Alias {
+            suite_digest: entry.suite.as_ref().map(|o| o.digest.clone()),
+            name: name.into(),
+            path: entry.path.clone(),
+            id: s.id.clone(),
+            version: s.version,
+            digest: s.digest.clone(),
+        };
         self.aliases.insert(key, alias);
         Ok(())
     }
@@ -453,10 +511,14 @@ impl Library {
         let alias = self.aliases.get(&name.trim().to_lowercase()).ok_or("Unknown action.")?;
         let entry = self
             .report()
-            .and_then(|r| r.entries.iter().find(|e| e.path == alias.path))
+            .and_then(|r| r.entries.iter().find(|e| e.path == alias.path && e.descriptor.status.id == alias.id))
             .ok_or("Package missing. Restore the original file and refresh, or remove this action.")?;
         let s = &entry.descriptor.status;
-        if s.digest != alias.digest || s.id != alias.id || s.version != alias.version {
+        if entry.suite.as_ref().map(|o| &o.digest) != alias.suite_digest.as_ref()
+            || s.digest != alias.digest
+            || s.id != alias.id
+            || s.version != alias.version
+        {
             return Err("Package changed. Remove this action and select the new package to save it again.".into());
         }
         entry.panel_eligibility(host, routes)?;
@@ -598,8 +660,12 @@ mod tests {
         let mut review = Review::default();
         review.import(&Card::guest().pack().unwrap()).unwrap();
         let descriptor = review.descriptor().unwrap();
-        let mut entry =
-            Entry { descriptor, path: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cards/LeagueScore.craftplugin"), conflict: false };
+        let mut entry = Entry {
+            suite: None,
+            descriptor,
+            path: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cards/LeagueScore.craftplugin"),
+            conflict: false,
+        };
         for action in 0..3 {
             let card = Card::guest();
             review.import(&card.pack().unwrap()).unwrap();
