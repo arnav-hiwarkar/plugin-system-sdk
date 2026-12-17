@@ -56,6 +56,7 @@ register_tools! {
     Command::Fusion(_) => ("tool.fusion", &[PhotoCraft], Pixels),
     Command::CurveStack(_) => ("tool.curve_stack", &[PhotoCraft], Pixels),
     Command::Matte(_) => ("tool.matte", &[PhotoCraft], Pixels),
+    Command::TileMotion(_) => ("tool.tile_motion", &[EffectCraft, FilmCraft], Frames),
     Command::Pattern(_) => ("tool.pattern", &[PhotoCraft], Pixels),
     Command::Retouch(_) => ("tool.retouch", &[PhotoCraft], Pixels),
     Command::Stroke { .. } => ("tool.stroke", &[PhotoCraft], Pixels),
@@ -290,6 +291,20 @@ mod tests {
         let mut review = Review::default();
         review.import(bytes).unwrap();
         review.descriptor().unwrap()
+    }
+
+    #[test]
+    fn new_surface_geometry_requires_opt_in_support_even_with_the_original_tool_reader() {
+        let mut tool = Tool::read(include_bytes!("../../../examples/tools/SilkHelix.json")).unwrap();
+        let legacy = inspect(&tool.pack().unwrap());
+        tool.command = Command::Surface(craft_field::surfaces::Surface::Lathe { segments: 16, points: vec![[0.2, -0.4], [0.3, 0.4]], phase: 0.0 });
+        let d = inspect(&tool.pack().unwrap());
+        assert_eq!(d.contract.saved_schema, Some((Host::EffectCraft, 2)));
+        let mut previous = Profile::current(Host::EffectCraft);
+        assert!(d.compatibility_with(&previous, &BTreeMap::new()).is_ok());
+        previous.capabilities.remove("scene.lathe");
+        assert!(legacy.compatibility_with(&previous, &BTreeMap::new()).is_ok());
+        assert!(d.compatibility_with(&previous, &BTreeMap::new()).unwrap_err().contains("scene.lathe"));
     }
 
     #[test]

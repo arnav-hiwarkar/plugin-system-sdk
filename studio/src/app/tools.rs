@@ -128,6 +128,9 @@ impl Designer {
             return self.load(craft_ext::bounded(&path, MAX_BYTES).map_err(|e| e.to_string()).and_then(|bytes| Tool::read(&bytes)));
         }
         ui.label("New");
+        if ui.button("Looping texture").clicked() {
+            return self.load(starter("tile-motion", "studio.example.looping-texture"));
+        }
         for preset in PRESETS {
             if ui.button(format!("{} · {}", preset.key, preset.example)).clicked() {
                 return self.load(if preset.key == "finish" { finish::new_tool() } else { preset.load() });
@@ -679,12 +682,16 @@ fn fields(ui: &mut Ui, tool: &mut Tool) -> Option<Result<String, String>> {
             ui.add(egui::Slider::new(&mut flow.min_speed, 0.0..=12.0).text("Minimum motion (px)"));
         }
         Command::Delivery(d) => delivery_fields(ui, d),
+        Command::TileMotion(motion) => {
+            ui.add(egui::Slider::new(&mut motion.frames, 2..=1800).text("Frames per loop"));
+            for (axis, label) in ["Horizontal", "Vertical"].into_iter().enumerate() {
+                ui.add(egui::Slider::new(&mut motion.period[axis], 8..=512).text(format!("{label} period (px)")));
+                ui.add(egui::Slider::new(&mut motion.travel[axis], -8..=8).text(format!("{label} travel (tiles)")));
+            }
+            pattern_fields(ui, &mut motion.pattern);
+        }
         Command::Pattern(pattern) => {
-            ui.add(egui::Slider::new(&mut pattern.cells[0], 1..=256).text("Columns"));
-            ui.add(egui::Slider::new(&mut pattern.cells[1], 1..=256).text("Rows"));
-            ui.add(egui::Slider::new(&mut pattern.threshold, 0.0..=1.0).text("Cutout threshold"));
-            ui.add(egui::Slider::new(&mut pattern.feather, 0.005..=0.5).text("Edge softness"));
-            ui.add(egui::Slider::new(&mut pattern.detail, 0.0..=1.0).text("Detail"));
+            pattern_fields(ui, pattern);
             ui.add(egui::Slider::new(&mut pattern.relief, 0.0..=1.0).text("Normal strength"));
         }
         Command::Surface(surface) => {
@@ -789,6 +796,26 @@ fn fields(ui: &mut Ui, tool: &mut Tool) -> Option<Result<String, String>> {
         }
     }
     None
+}
+
+fn pattern_fields(ui: &mut Ui, pattern: &mut craft_plugin_review::field::pattern::Pattern) {
+    let label = ui.label("Seed");
+    ui.add(egui::DragValue::new(&mut pattern.seed)).labelled_by(label.id);
+    ui.add(egui::Slider::new(&mut pattern.cells[0], 1..=256).text("Columns"));
+    ui.add(egui::Slider::new(&mut pattern.cells[1], 1..=256).text("Rows"));
+    ui.add(egui::Slider::new(&mut pattern.threshold, 0.0..=1.0).text("Cutout threshold"));
+    ui.add(egui::Slider::new(&mut pattern.feather, 0.005..=0.5).text("Edge softness"));
+    ui.add(egui::Slider::new(&mut pattern.detail, 0.0..=1.0).text("Detail"));
+
+    for (name, color) in [("Low", &mut pattern.low_linear_srgba), ("High", &mut pattern.high_linear_srgba)] {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(format!("{name} (linear)"));
+            for (channel, value) in ["R", "G", "B", "A"].into_iter().zip(color) {
+                let label = ui.label(channel);
+                ui.add(egui::DragValue::new(value).speed(0.005).range(0.0..=1.0)).labelled_by(label.id);
+            }
+        });
+    }
 }
 
 #[cfg(test)]

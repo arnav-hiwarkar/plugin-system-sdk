@@ -70,3 +70,11 @@ Rust callers can use `craft_ext::tool::save(folder, &tool)` to save both files u
 In Studio choose **Soft Proof**, assign your own ID and edit the luminance window. Add an optional tone and texture layer, then up to four Curves layers. Each new layer gets a separately editable mask. The source mask is never a destination. To make a version for transparent artwork, choose Alpha and use only Curves. The same controls and host adapter handle both.
 
 For text authoring, start from [SoftProof.json](../examples/tools/SoftProof.json). The input set is the selected raster and its selection. Keep `limit_to_selection` enabled. Set `retouch` to null to omit the correction. The ordered adjustment list runs from bottom to top. At least one output is required. The SDK derives the output slots from the validated steps. PhotoCraft stages all new layers before committing one native edit. Review both mask and color in an 8-bit sRGB document with an unmasked source layer.
+
+## Editable looping sources
+
+In Studio choose **Looping texture** in the tool designer. For text authoring choose `craft-ext tool new tile-motion --id <owned-id>`. This reuses the pattern controls and exposes horizontal and vertical travel in whole tile periods. Changing direction or duration never requires a new shader. The package requests one host edit. EffectCraft applies a native looping texture to one eligible solid. FilmCraft inserts a generated item in a bin and leaves the timeline alone.
+
+Set a period of 8–512 pixels on each axis, a duration of 2–1,800 frames and travel between −8 and 8 periods per axis. Zero travel on both axes gives a still. Changing the seed or palette changes the tile. The relief control belongs to material maps and does not affect the color loop. The loop uses straight linear RGBA inputs, filters in premultiplied linear space and wraps across the tile boundary. Frame N wraps to frame 0 for a duration of N frames. Output through the byte adapter is straight sRGB, limited to 8,847,360 pixels. The shared prepared tile holds at most 4 MiB of pixel data. This excludes editor frame buffers and caches.
+
+Check the `tool.tile_motion` capability in the intended host profile. Changing an authored file cannot change an already adopted native result. Review a new operation to apply different settings.

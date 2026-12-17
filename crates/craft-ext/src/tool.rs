@@ -36,7 +36,7 @@ macro_rules! presets {
         },)+];
         pub const USAGE: &str = concat!(
             "craft-ext tool new <kind> --id <owned-id> | tool pack <tool.json> [--output <new.craftplugin>] | tool verify <tool.json> <package.craftplugin> | tool inspect <package.craftplugin>",
-            "\nKinds:", $(" ", $key,)+
+            "\nKinds: tile-motion", $(" ", $key,)+
         );
     };
 }
@@ -86,6 +86,16 @@ presets! {
 }
 
 pub fn starter(kind: &str, id: &str) -> Result<Tool, String> {
+    if kind.eq_ignore_ascii_case("tile-motion") {
+        let mut tool = starter("pattern", id)?;
+        let Command::Pattern(pattern) = tool.command else {
+            return Err("Missing pattern template.".into());
+        };
+        tool.title = "Looping Texture".into();
+        tool.command = Command::TileMotion(craft_plugin_review::field::pattern::Motion { pattern, period: [256, 256], frames: 120, travel: [1, 0] });
+        tool.validate()?;
+        return Ok(tool);
+    }
     let preset = PRESETS.iter().find(|p| p.key.eq_ignore_ascii_case(kind)).ok_or(USAGE)?;
     let tool = Tool { id: id.into(), ..preset.load()? };
     tool.validate()?;

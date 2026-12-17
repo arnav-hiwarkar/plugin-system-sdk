@@ -56,6 +56,7 @@ fn mixed_and_unavailable_targets_stay_explicit_and_off() {
         ("duplicate", vec![(EffectCraft, true)]),
         ("develop", vec![(PhotoCraft, true)]),
         ("spectrum", vec![(FilmCraft, true)]),
+        ("tile-motion", vec![(EffectCraft, true), (FilmCraft, true)]),
         ("flow", vec![(EffectCraft, true), (FilmCraft, true)]),
         ("beats", vec![(EffectCraft, true), (FilmCraft, true)]),
         ("curves", vec![(FilmCraft, true), (PhotoCraft, true)]),

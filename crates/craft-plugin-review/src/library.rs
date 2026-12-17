@@ -31,6 +31,7 @@ pub enum Route {
     Tool,
     Audio,
     Pauses,
+    Generator,
     Inspection,
     Cues,
     Transition,
@@ -48,6 +49,7 @@ impl Route {
                 && matches!(
                     offered,
                     Self::Audio
+                        | Self::Generator
                         | Self::Inspection
                         | Self::Pauses
                         | Self::Cues

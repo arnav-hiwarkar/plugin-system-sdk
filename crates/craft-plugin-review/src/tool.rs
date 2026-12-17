@@ -58,6 +58,7 @@ pub enum Command {
     Retouch(craft_field::retouch::Retouch),
     Stroke { brush: crate::brush::BrushSpec, style: crate::brush::strokes::StrokeStyle },
     Surface(craft_field::surfaces::Surface),
+    TileMotion(craft_field::pattern::Motion),
     Pattern(craft_field::pattern::Pattern),
     Rig(rig::Rig),
     Bodies(bodies::Settings),
@@ -154,6 +155,7 @@ impl Command {
                 style.validate()
             }
             Self::Surface(s) => s.validate(),
+            Self::TileMotion(m) => m.validate(),
             Self::Pattern(p) => p.validate(),
             Self::Rig(r) => r.validate(),
             Self::Bodies(b) => b.validate(),
@@ -210,6 +212,7 @@ impl Command {
             Self::Retouch(_) => "Tone and texture",
             Self::Stroke { .. } => "Pressure brush",
             Self::Surface(_) => "Parametric surface",
+            Self::TileMotion(_) => "Looping texture",
             Self::Pattern(_) => "Seamless pattern",
             Self::Rig(_) => "Two-bone rig",
             Self::Bodies(_) => "Rigid bodies",
@@ -260,6 +263,9 @@ impl Command {
             Self::Matte(m) if m.operation == matte::Operation::CreateChannel => "Read approved coverage and create a named alpha channel.",
             Self::Matte(m) if m.operation == matte::Operation::LoadSelection => "Read approved coverage and replace the current selection.",
             Self::Matte(_) => "Read approved coverage and edit one mask or channel.",
+            Self::TileMotion(_) => {
+                "Apply a looping texture to one approved EffectCraft solid or create one FilmCraft bin item at the active sequence size and rate. No file output."
+            }
             Self::Pattern(_) => "Create or regenerate a tile layer and four material channels. Re-edit checks the saved output.",
             Self::Surface(_) => "Create a native 3D mesh or regenerate approved, unmodified geometry in the composition.",
             Self::Rig(_) => "Sample approved controller transforms and bake rotations on two bones.",
@@ -313,6 +319,8 @@ impl Command {
                     }
                     Self::Audio(_) => ("Clip → Audio Chain…", "One file-backed audio clip at normal speed."),
                     Self::Stroke { .. } => ("Filter → Plugins → Plugin Package…", "Make a pixel selection and choose an editable raster mask."),
+                    Self::TileMotion(_) if host == FilmCraft => ("Clip → Generate Loop…", "Open a sequence and select a destination bin for the generated item."),
+                    Self::TileMotion(_) => ("Effect → Plugin Package…", "Select a single full-size solid in the active composition."),
                     Self::Pattern(_) => ("Filter → Plugins → Plugin Package…", "Open an editable RGB document and choose tile dimensions."),
                     Self::Mix(_) if host == EffectCraft => {
                         ("Effect → Plugin Package…", "Select two isolated full-frame solids in a 32 bpc linear sRGB composition.")
@@ -375,6 +383,7 @@ impl Command {
                     host,
                     route: match (host, self) {
                         (FilmCraft, Self::Inspect(_) | Self::RemoveMarker { .. }) => Route::Inspection,
+                        (FilmCraft, Self::TileMotion(_)) => Route::Generator,
                         (FilmCraft, Self::Delivery(_)) => Route::Delivery,
                         (FilmCraft, Self::Audio(_) | Self::Spectrum(_)) => Route::Audio,
                         (FilmCraft, Self::Quiet(_) | Self::CutNotes { .. }) => Route::Pauses,
