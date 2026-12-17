@@ -49,6 +49,9 @@ presets! {
     "stroke" => "SoftWeave", Command::Stroke { .. };
     "curves" => "WarmPrint", Command::Curves(_);
     "curvestack" => "SplitPrint", Command::CurveStack(_);
+    "place" => "PlacePrint", Command::Place { .. };
+    "fusion" => "DayWindow", Command::Fusion(_);
+    "notes" => "SendNotes", Command::ReviewNotes { .. };
     "beats" => "MeasureLine", Command::Beats(_);
     "flow" => "HalfStep", Command::Flow(_);
     "filter" => "GreenRoom", Command::Filter(_);

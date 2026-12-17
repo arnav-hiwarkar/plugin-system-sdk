@@ -1,0 +1,31 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.day-window",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Day Window",
+  "command": {
+    "Fusion": {
+      "ev": [
+        -2.0,
+        0.0,
+        2.0
+      ],
+      "radius": 4,
+      "offsets": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "deghost": 0.25
+    }
+  }
+}

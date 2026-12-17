@@ -458,6 +458,28 @@ fn fields(ui: &mut Ui, tool: &mut Tool) {
             ui.add(egui::Slider::new(&mut beats.onset.threshold, 0.001..=1.0).text("Attack threshold"));
             ui.add(egui::Slider::new(&mut beats.onset.spacing_ms, 20..=2000).text("Minimum spacing (ms)"));
         }
+        Command::Place { fit } => {
+            ui.checkbox(fit, "Fit artwork inside canvas");
+        }
+        Command::ReviewNotes { export } => {
+            ui.radio_value(export, true, "Export sequence comments");
+            ui.radio_value(export, false, "Import review comments");
+        }
+        Command::Fusion(f) => {
+            for (label, ev) in ["Short EV", "Middle EV", "Long EV"].into_iter().zip(&mut f.ev) {
+                ui.add(egui::Slider::new(ev, -16.0..=16.0).text(label));
+            }
+            ui.add(egui::Slider::new(&mut f.radius, 0..=16).text("Alignment search (px)"));
+            for (label, offset) in ["Short offset", "Long offset"].into_iter().zip(&mut f.offsets) {
+                ui.horizontal(|ui| {
+                    ui.label(label);
+                    for (axis, value) in ["X ", "Y "].into_iter().zip(offset) {
+                        ui.add(egui::DragValue::new(value).prefix(axis).range(-4096..=4096));
+                    }
+                });
+            }
+            ui.add(egui::Slider::new(&mut f.deghost, 0.0..=1.0).text("Motion tolerance"));
+        }
         Command::Flow(flow) => {
             ui.add(egui::Slider::new(&mut flow.radius, 1..=8).text("Search radius (px)"));
             ui.add(egui::Slider::new(&mut flow.time, 0.0..=1.0).text("Fraction toward next frame"));

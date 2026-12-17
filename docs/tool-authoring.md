@@ -10,6 +10,9 @@ A tool packages one operation and its defaults. Choose a starter with `craft-ext
 | `delivery` | Output size, codec, signal and encoder policy. The editor controls the destination. |
 | `curves`, `curvestack` | Per-channel control points on one adjustment or an ordered stack |
 | `beats` | Minimum and maximum tempo, onset threshold and debounce |
+| `place` | Fit a separately chosen PNG inside the canvas or place at native size |
+| `fusion` | Three ordered exposures, translation search, manual offsets and deghost tolerance |
+| `notes` | Choose export or import. [Sample sheet](../examples/notes/sequence.json) contains two comments at FilmCraft's tick rate. |
 | `flow` | Frame fraction, shutter and minimum motion |
 | `filter` | Chroma key, edge refinement and spill. Open [RibbonSort](../examples/tools/RibbonSort.json) for pixel sorting. |
 | `mix` | Linear two-layer blend mode and strength |

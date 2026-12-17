@@ -1,0 +1,15 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.send-notes",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Send Notes",
+  "command": {
+    "ReviewNotes": {
+      "export": true
+    }
+  }
+}

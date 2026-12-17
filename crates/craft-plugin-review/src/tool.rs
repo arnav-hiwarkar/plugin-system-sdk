@@ -31,6 +31,9 @@ pub struct Tool {
 #[non_exhaustive]
 pub enum Command {
     Audio(audio::Chain),
+    Place { fit: bool },
+    ReviewNotes { export: bool },
+    Fusion(craft_field::fusion::Fusion),
     Beats(craft_field::beats::Beats),
     Filter(craft_field::filters::Filter),
     Flow(craft_field::flow::Flow),
@@ -92,6 +95,8 @@ impl Command {
             Self::Delivery(d) => d.validate(),
             Self::Guides(g) => g.validate(),
             Self::Mix(m) => m.validate(),
+            Self::Place { .. } | Self::ReviewNotes { .. } => Ok(()),
+            Self::Fusion(settings) => settings.validate(),
             Self::Beats(b) => b.validate(),
             Self::Filter(f) => f.validate(),
             Self::Flow(f) => f.validate(),
@@ -135,6 +140,10 @@ impl Command {
             Self::Delivery(_) => "Delivery settings",
             Self::Guides(_) => "Layout guides",
             Self::Mix(_) => "Layer blend",
+            Self::Place { .. } => "Place artwork",
+            Self::ReviewNotes { export: true } => "Export review comments",
+            Self::ReviewNotes { export: false } => "Import review comments",
+            Self::Fusion(_) => "HDR exposure merge",
             Self::Beats(_) => "Beat grid",
             Self::Filter(craft_field::filters::Filter::ChromaKey { .. }) => "Chroma key",
             Self::Filter(craft_field::filters::Filter::PixelSort { .. }) => "Pixel sort",
@@ -171,6 +180,10 @@ impl Command {
             Self::Stroke { .. } => "Use approved pen strokes within the selection to edit the target mask.",
             Self::Delivery(_) => "Prepare local output settings. You choose the destination and start the render separately.",
             Self::Beats(_) => "Analyze approved audio and insert the reviewed beat grid as editable markers.",
+            Self::Place { .. } => "Read one image you choose and place it on a new editable layer.",
+            Self::ReviewNotes { export: true } => "Read sequence comments inside the approved range and write one new local review file.",
+            Self::ReviewNotes { export: false } => "Read one chosen review file and add approved comment markers in the selected range.",
+            Self::Fusion(_) => "Read three approved exposure layers, hide the originals and insert a merged float layer.",
             Self::Mix(_) => "Read two approved layers. Apply changes their blend or replaces their visibility with one blended layer.",
             Self::Curves(_) => "Review an approved image area or clip and add one editable native curve adjustment.",
             Self::CurveStack(_) => "Use selection coverage to mask two to four editable curve layers. The editor previews the resulting composite.",
@@ -198,8 +211,14 @@ impl Command {
     pub(crate) fn targets(&self) -> Vec<Target> {
         use Host::*;
         let hosts: &[Host] = match self {
-            Self::Audio(_) | Self::Quiet(_) | Self::Restore(_) => &[FilmCraft],
-            Self::CurveStack(_) | Self::Matte(_) | Self::Pattern(_) | Self::Retouch(_) | Self::Stroke { .. } => &[PhotoCraft],
+            Self::ReviewNotes { .. } | Self::Audio(_) | Self::Quiet(_) | Self::Restore(_) => &[FilmCraft],
+            Self::Place { .. }
+            | Self::Fusion(_)
+            | Self::CurveStack(_)
+            | Self::Matte(_)
+            | Self::Pattern(_)
+            | Self::Retouch(_)
+            | Self::Stroke { .. } => &[PhotoCraft],
             Self::Curves(_) => &[FilmCraft, PhotoCraft],
             Self::Art { .. } | Self::Guides(_) | Self::Mix(_) | Self::Filter(_) => &[EffectCraft, PhotoCraft],
             Self::Surface(_) | Self::Shake(_) | Self::Emitter(_) | Self::Rig(_) | Self::Bodies(_) | Self::Track { .. } => &[EffectCraft],
@@ -286,7 +305,7 @@ impl Command {
                         (FilmCraft, Self::Curves(_)) => Route::Curves,
                         (FilmCraft, Self::Restore(_) | Self::Flow(_)) => Route::Repair,
                         (FilmCraft, Self::Picture(_)) => Route::Snapshot,
-                        (FilmCraft, Self::Beats(_) | Self::Markers(_) | Self::Captions { .. }) => Route::Cues,
+                        (FilmCraft, Self::ReviewNotes { .. } | Self::Beats(_) | Self::Markers(_) | Self::Captions { .. }) => Route::Cues,
                         _ => Route::Tool,
                     },
                     menu: menu.into(),
@@ -454,6 +473,10 @@ mod tests {
             "HandheldShift",
             "ReviewMovie",
             "ChannelProof",
+            "PlacePrint",
+            "DayWindow",
+            "SendNotes",
+            "ReceiveNotes",
             "MeasureLine",
             "ScreenPair",
             "GreenRoom",

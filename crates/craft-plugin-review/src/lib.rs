@@ -27,6 +27,7 @@ pub mod art;
 mod canvas;
 pub mod card;
 pub mod delivery;
+pub mod notes;
 mod output;
 pub mod picture;
 pub mod tool;

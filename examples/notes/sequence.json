@@ -1,0 +1,8 @@
+{
+  "schema": "craft.notes.1",
+  "ticks_per_second": 254016000000,
+  "notes": [
+    {"at": 254016000000, "duration": 0, "title": "First cut", "body": "Hold until the door closes."},
+    {"at": 1016064000000, "duration": 508032000000, "title": "Station wide", "body": "Lower the music under the announcement.\nKeep the platform ambience."}
+  ]
+}
