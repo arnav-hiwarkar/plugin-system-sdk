@@ -237,9 +237,8 @@ impl Plan {
         let first = self.births.partition_point(|b| b.tick + s.lifetime <= tick);
         let after = self.births.partition_point(|b| b.tick <= tick);
         let mut poses = Vec::with_capacity(after - first);
-        for id in first..after {
+        for (id, b) in self.births.iter().enumerate().take(after).skip(first) {
             check(cancelled)?;
-            let b = &self.births[id];
             let age = tick - b.tick;
             let t = f64::from(age) / f64::from(HZ);
             // Exact displacement for dv/dt = acceleration - drag * v.

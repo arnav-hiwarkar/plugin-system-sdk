@@ -71,7 +71,7 @@ impl Automation {
             Ok(())
         };
         add(previous, 0.0)?;
-        for index in range.start / WINDOW..range.end.div_ceil(WINDOW) {
+        for (index, cue) in self.cues.iter().enumerate().take(range.end.div_ceil(WINDOW)).skip(range.start / WINDOW) {
             if cancelled() {
                 return Err("Volume preview cancelled.");
             }
@@ -79,7 +79,6 @@ impl Automation {
             if sample <= range.start || sample >= end {
                 continue;
             }
-            let cue = &self.cues[index];
             let request = if cue.amplitude >= floor { cue.depth } else { 0.0 };
             let elapsed = (sample - previous) as f32 / WINDOW as f32;
             let tail = (end - sample) as f32 / WINDOW as f32;
