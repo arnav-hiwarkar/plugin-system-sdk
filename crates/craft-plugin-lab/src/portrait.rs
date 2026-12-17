@@ -489,11 +489,11 @@ impl Pass {
             (Some(_), None, Some(field)) if self.detail_gain == 1.0 && self.tone_gain == 1.0 => {
                 let mut old = workspace.as_deref_mut().and_then(|w| w.plan.take());
                 if let Some(plan) = old.as_mut()
-                    && plan.rebind(field)?
+                    && plan.rebind_portrait(field, self.radius)?
                 {
                     old
                 } else {
-                    field.rgba8_compute(width, height)?
+                    field.portrait_compute(width, height, self.radius)?
                 }
             }
             _ => None,
@@ -829,6 +829,32 @@ mod tests {
 
     fn mask(w: usize, h: usize) -> Vec<u8> {
         (0..w * h).map(|i| if i % w >= w / 2 { 255 } else { 0 }).collect()
+    }
+
+    #[test]
+    fn a_declined_mean_draft_uses_the_current_cpu_radius() {
+        use craft_field::{ComputePlan, Field, Node};
+        struct Decline(std::cell::Cell<usize>);
+        impl PixelAccelerator for Decline {
+            fn preview(&self, plan: &ComputePlan, _: PixelInputs<'_>, _: &dyn Fn() -> bool) -> Option<Vec<u8>> {
+                assert_eq!(&plan.uniforms()[12..16], &(self.0.get() as u32).to_le_bytes());
+                self.0.set(0);
+                None
+            }
+        }
+        let mut pixels = vec![[0, 0, 0, 255]; 45];
+        pixels[0] = [255, 128, 96, 255];
+        let mask = vec![255; pixels.len()];
+        let mut selection = Selection::from_rgba8(9, pixels.clone(), mask.clone()).unwrap();
+        let mut pass = Pass { radius: 1, detail_gain: 1.0, tone_gain: 1.0, field: Some(Field { version: 5, nodes: vec![Node::Mean] }) };
+        for radius in [1, 8, 2] {
+            pass.radius = radius;
+            let backend = Decline(std::cell::Cell::new(radius));
+            let output = selection.render_using(&pass, None, None, Some(&backend), || false).unwrap();
+            assert_eq!(backend.0.get(), 0);
+            assert!(!output.accelerated);
+            assert_eq!(output.rgb, pass.render(9, &pixels, &mask, || false).unwrap().rgb);
+        }
     }
 
     #[test]

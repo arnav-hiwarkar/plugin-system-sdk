@@ -7,6 +7,7 @@ use craft_field::{Field, FieldInfo};
 pub struct PortraitBudget {
     field: Option<FieldInfo>,
     neutral: bool,
+    radius: usize,
     low: bool,
     donors: u8,
 }
@@ -28,11 +29,12 @@ pub struct SelectionFit {
 
 impl Offer {
     pub fn portrait_budget(&self) -> Option<PortraitBudget> {
-        let Settings::Portrait { detail_gain, tone_gain, .. } = self.settings else {
+        let Settings::Portrait { radius, detail_gain, tone_gain } = self.settings else {
             return None;
         };
         Some(PortraitBudget {
             field: self.field,
+            radius,
             neutral: detail_gain == 1.0 && tone_gain == 1.0,
             low: self.field.is_some_and(|f| f.reads_mean) || (detail_gain != tone_gain && self.field.is_none_or(|f| f.reads_source)),
             donors: u8::from(self.required.reference) + u8::from(self.required.second_reference),
@@ -66,9 +68,9 @@ impl PortraitBudget {
         let gpu = match self.field {
             _ if suggested != requested => Err("Selection exceeds the program budget."),
             None => Err("The native tone and detail pass uses the CPU."),
-            Some(info) if info.reads_mean => Err("Mean and detail samples require the CPU."),
             _ if !self.neutral => Err("Set tone and detail to 1 for GPU eligibility."),
             _ if area > Field::MAX_REFERENCE_PIXELS as u64 => Err("GPU input exceeds 4,194,304 pixels."),
+            Some(info) if !info.fits_mean_compute(area as usize, self.radius) => Err("Use a smaller radius or selection for GPU averaging."),
             _ => Ok(()),
         };
         let field_work = u128::from(area) * self.field.map_or(0, |f| f.work_per_sample as u128);

@@ -747,6 +747,50 @@ mod tests {
     }
 
     #[cfg(feature = "raster")]
+    fn selected_bands_match_cpu(gpu: &mut Renderer) {
+        use craft_field::{Field, Node};
+        use craft_plugin_lab::portrait::{Pass as Portrait, PixelInputs};
+        let device = gpu.device.clone();
+        // Odd extent, clipped corners, hidden RGB, fractional masks and a
+        // painted-out stripe that still contributes to nearby averages.
+        let (width, height) = (19, 7);
+        let mut pixels: Vec<_> =
+            (0..width * height).map(|i| [(i * 91) as u8, (i * 13) as u8, (i * 57) as u8, [0, 1, 127, 255, 219][i % 5]]).collect();
+        let mut selection: Vec<_> = (0..pixels.len()).map(|i| [0, 255, 11, 91, 255, 137][i % 6]).collect();
+        // Radius one has zero rounded mass here despite a visible destination.
+        for i in [0, 1, width, width + 1] {
+            selection[i] = 0;
+        }
+        pixels[0] = [255, 47, 93, 1];
+        selection[0] = 127;
+        let brush: Vec<_> = (0..pixels.len()).map(|i| if i % width == 4 { 0 } else { 255 }).collect();
+        for nodes in [vec![Node::Mean], vec![Node::Detail], vec![Node::Mean, Node::Detail, Node::Sub(0, 1)]] {
+            let mut pass = Portrait { field: Some(Field { version: 5, nodes }), radius: 1, detail_gain: 1.0, tone_gain: 1.0 };
+            let field = pass.field.as_ref().unwrap();
+            let mut plan = field.portrait_compute(width, height, 1).unwrap().unwrap();
+            gpu.prepare(plan.wgsl()).expect("compile selected bands");
+            let mut cache = None;
+            for radius in [1, 8, 2] {
+                pass.radius = radius;
+                assert!(plan.rebind_portrait(field, radius).unwrap());
+                let cpu = pass.render(width, &pixels, &selection, || false).unwrap();
+                let inputs = PixelInputs { source: &pixels, selection: &selection, brush: Some(&brush), reference: None, second_reference: None };
+                let bytes = checked(&device, || gpu.run(&plan, inputs, &mut cache, true, &|| false)).flatten().expect("GPU bands");
+                assert_eq!(bytes.len(), pixels.len() * 4);
+                for (i, actual) in bytes.chunks_exact(4).enumerate() {
+                    let mut expected = pixels[i];
+                    if selection[i] == 0 || expected[3] == 0 {
+                        expected = [0; 4];
+                    } else if brush[i] != 0 {
+                        expected[..3].copy_from_slice(&cpu.rgb[i]);
+                    }
+                    assert_eq!(actual, expected, "{field:?} radius {radius} pixel {i}");
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "raster")]
     fn raster_layout_and_transfers(gpu: &mut Renderer) {
         use craft_field::{Field, Node};
         let device = gpu.device.clone();
@@ -1020,7 +1064,10 @@ mod tests {
         encoder.clear_buffer(&back, 0, None);
         assert_eq!(gpu.submit_read(encoder, &back, size as usize, &|| false, |_| Some(())), Some(()));
         #[cfg(feature = "raster")]
-        raster_layout_and_transfers(&mut gpu);
+        {
+            raster_layout_and_transfers(&mut gpu);
+            selected_bands_match_cpu(&mut gpu);
+        }
         signed_frames_match_before_strength(&mut gpu);
     }
 

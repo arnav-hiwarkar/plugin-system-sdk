@@ -1,6 +1,6 @@
 //! Host-owned, one-pass RGBA8 shader for a selected rectangle. No shader text comes from packages.
 
-use crate::{Field, MAX_NODES, Node};
+use crate::{Field, FieldInfo, MAX_NODES, MAX_WORK, Node};
 use std::fmt::Write;
 
 /// A validated graph and its separately bound numeric parameters. Reuse pipelines across parameter edits.
@@ -14,13 +14,50 @@ pub struct ComputePlan {
     second_reference: bool,
 }
 
+impl FieldInfo {
+    /// The CPU streams the low band. A single-pass shader instead visits the full
+    /// square once per pixel, shared by every live Mean and Detail instruction.
+    /// This extra limit never changes normal field or CPU admission.
+    pub fn fits_mean_compute(&self, pixels: usize, radius: usize) -> bool {
+        if !self.reads_mean {
+            return true;
+        }
+        if !(1..=8).contains(&radius) {
+            return false;
+        }
+        let taps = (2 * radius + 1).pow(2);
+        pixels <= MAX_WORK / self.work_per_sample.saturating_add(taps)
+    }
+}
+
 impl ComputePlan {
     /// Reuse shader source when only validated constants changed. Other edits require lowering again.
     pub fn rebind(&mut self, field: &Field) -> Result<bool, &'static str> {
         let [w, h] = self.size;
         field.admit(w as usize, h as usize)?;
-        if !field.matches_graph(&self.graph) {
+        Ok(self.bind_constants(field))
+    }
+
+    /// Bind the current pass radius as well as constants. On refusal leave the
+    /// previous plan untouched. A larger window can require a CPU pass.
+    pub fn rebind_portrait(&mut self, field: &Field, radius: usize) -> Result<bool, &'static str> {
+        let [w, h] = self.size.map(|n| n as usize);
+        let info = field.admitted(w, h)?;
+        if !(1..=8).contains(&radius) {
+            return Err("Use a radius of 1–8 pixels.");
+        }
+        if !info.fits_mean_compute(w * h, radius) || !self.bind_constants(field) {
             return Ok(false);
+        }
+        if info.reads_mean {
+            self.uniforms[12..16].copy_from_slice(&(radius as u32).to_le_bytes());
+        }
+        Ok(true)
+    }
+
+    fn bind_constants(&mut self, field: &Field) -> bool {
+        if !field.matches_graph(&self.graph) {
+            return false;
         }
         for (index, node) in field.nodes.iter().enumerate() {
             if let Node::Constant(rgb) = node {
@@ -30,7 +67,7 @@ impl ComputePlan {
                 }
             }
         }
-        Ok(true)
+        true
     }
     pub fn wgsl(&self) -> &str {
         &self.code
@@ -62,7 +99,24 @@ impl Field {
     /// Return None for a valid graph needing the CPU. Always validate work before lowering.
     /// Use straight RGBA8 and neutral gains. Bind selection and brush bytes together at binding 4.
     pub fn rgba8_compute(&self, width: usize, height: usize) -> Result<Option<ComputePlan>, &'static str> {
+        self.lower_rgba8(width, height, None)
+    }
+
+    /// Use the reviewed Portrait pass radius. Without it, live Mean and Detail
+    /// nodes stay on the CPU. The caller must still supply neutral gains.
+    pub fn portrait_compute(&self, width: usize, height: usize, radius: usize) -> Result<Option<ComputePlan>, &'static str> {
+        if !(1..=8).contains(&radius) {
+            return Err("Use a radius of 1–8 pixels.");
+        }
+        self.lower_rgba8(width, height, Some(radius))
+    }
+
+    fn lower_rgba8(&self, width: usize, height: usize, radius: Option<usize>) -> Result<Option<ComputePlan>, &'static str> {
         let info = self.admitted(width, height)?;
+        let radius = radius.unwrap_or_default();
+        if !info.fits_mean_compute(width * height, radius) {
+            return Ok(None);
+        }
         if width * height > Self::MAX_REFERENCE_PIXELS || self.uses_time() || self.uses_meter() || self.has_outputs() {
             return Ok(None);
         }
@@ -70,6 +124,9 @@ impl Field {
         let second_reference = self.uses_second_reference();
         let mut source = String::with_capacity(4096);
         source.push_str(include_str!("compute.wgsl"));
+        if info.reads_mean {
+            source.push_str(include_str!("compute_mean.wgsl"));
+        }
         if reference {
             source.push_str("@group(0) @binding(3) var<storage,read> layer:array<u32>;\n");
         }
@@ -103,6 +160,11 @@ fn shade(@builtin(global_invocation_id) id: vec3u) {
         uniforms[..4].copy_from_slice(&size[0].to_le_bytes());
         uniforms[4..8].copy_from_slice(&size[1].to_le_bytes());
         uniforms[8..12].copy_from_slice(&(1.0f32 / width.min(height) as f32).to_le_bytes());
+        if info.reads_mean {
+            uniforms[12..16].copy_from_slice(&(radius as u32).to_le_bytes());
+            source
+                .push_str("    let rgb_bytes = vec3u(src[i],src[i]>>8u,src[i]>>16u) & vec3u(255u);\n    let low = selected_mean(id.xy,rgb_bytes);\n");
+        }
         for (index, &node) in self.nodes.iter().enumerate() {
             if info.live & (1 << index) == 0 {
                 continue;
@@ -110,6 +172,8 @@ fn shade(@builtin(global_invocation_id) id: vec3u) {
             use Node::*;
             let expr = match node {
                 Source | Original => "original.rgb".into(),
+                Mean => "low / 255.0".into(),
+                Detail => "(vec3f(rgb_bytes) - low) / 255.0".into(),
                 Coverage => "vec3f(f32(selection)/255.0,f32(brush)/255.0,original.a)".into(),
                 Offset(a) => format!("displace(vec2i(id.xy),original.rgb,v{a}.xy)"),
                 Slope => "gradient(vec2i(id.xy),original.rgb)".into(),
@@ -213,6 +277,37 @@ impl crate::grade::Grade {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mean_requires_a_pass_radius_only_when_live() {
+        let mut field = Field { version: 5, nodes: vec![Node::Mean, Node::Original] };
+        assert!(field.rgba8_compute(17, 3).unwrap().is_some());
+        field.nodes[1] = Node::Detail;
+        assert!(field.rgba8_compute(17, 3).unwrap().is_none());
+        assert!(field.portrait_compute(17, 3, 0).is_err());
+        assert!(field.portrait_compute(17, 3, 9).is_err());
+        assert!(field.portrait_compute(usize::MAX, 3, 1).is_err());
+        assert!(field.portrait_compute(17, 3, 8).unwrap().is_some());
+        field.version = 1;
+        assert!(field.portrait_compute(17, 3, 1).is_err());
+    }
+
+    #[test]
+    fn widening_the_window_rechecks_work_before_changing_held_uniforms() {
+        let mut field = Field { version: 5, nodes: vec![Node::Mean, Node::Detail, Node::Constant([0.25; 3]), Node::Mix(0, 1, 2)] };
+        let mut plan = field.portrait_compute(1024, 1024, 1).unwrap().unwrap();
+        let saved = plan.uniforms().to_vec();
+        field.nodes[2] = Node::Constant([0.75; 3]);
+        assert!(field.portrait_compute(1024, 1024, 8).unwrap().is_none());
+        assert!(!plan.rebind_portrait(&field, 8).unwrap());
+        assert!(plan.rebind_portrait(&field, usize::MAX).is_err());
+        assert_eq!(plan.uniforms(), saved);
+        assert!(plan.rebind_portrait(&field, 3).unwrap());
+        let fresh = field.portrait_compute(1024, 1024, 3).unwrap().unwrap();
+        assert_eq!(plan.uniforms(), fresh.uniforms());
+        assert_eq!(plan.wgsl(), fresh.wgsl());
+    }
+
     #[test]
     fn only_constant_edits_can_rebind_an_existing_shader() {
         let mut f = Field { version: 1, nodes: vec![Node::Position, Node::Constant([0.5; 3]), Node::Mul(0, 1)] };
