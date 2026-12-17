@@ -32,7 +32,7 @@ pub mod develop;
 pub mod finish;
 pub mod inspection;
 pub mod notes;
-mod output;
+pub mod output;
 pub mod picture;
 pub mod preferences;
 pub mod suite;

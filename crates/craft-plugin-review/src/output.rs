@@ -8,14 +8,16 @@ use std::{
 
 const CHUNK: usize = 64 * 1024;
 
-pub(crate) struct StagedFile {
+pub struct StagedFile {
     target: PathBuf,
     stage: Stage,
     written: fs::Metadata,
 }
 
 impl StagedFile {
-    pub(crate) fn prepare(target: &Path, bytes: &[u8], mut check: impl FnMut() -> Result<(), String>) -> Result<Self, String> {
+    /// Stage bounded host data after the user has chosen a trusted local destination.
+    /// The caller enforces its byte limit and must recheck the live approval before publication.
+    pub fn prepare(target: &Path, bytes: &[u8], mut check: impl FnMut() -> Result<(), String>) -> Result<Self, String> {
         check()?;
         if !target.is_absolute() || target.file_name().is_none() {
             return Err("Choose an absolute output filename.".into());
@@ -43,7 +45,8 @@ impl StagedFile {
         check()?;
         Ok(Self { stage, written, target: target.to_owned() })
     }
-    pub(crate) fn publish(self) -> Result<(), String> {
+    /// Publish only at an absent destination. Dropping without publishing abandons the write.
+    pub fn publish(self) -> Result<(), String> {
         let current = self.stage.current().ok_or(CHANGED)?;
         if !unchanged(&self.written, &current) {
             return Err(CHANGED.into());
