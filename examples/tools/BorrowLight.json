@@ -1,0 +1,15 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.borrow-light",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Borrow Light",
+  "command": {
+    "Match": {
+      "strength": 0.8
+    }
+  }
+}

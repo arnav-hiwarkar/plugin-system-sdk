@@ -16,6 +16,9 @@ A tool packages one operation and its defaults. Choose a starter with `craft-ext
 | `clonekeys`, `duplicate` | Nonzero frame offset or nested composition depth |
 | `develop` | Channel combination and inversion followed by one to four ordered masked adjustments |
 | `spectrum` | Hum, selected noise interval and frequency bands. [MainsCut](../examples/tools/MainsCut.json) uses 60 Hz without a noise print. |
+| `lighting` | Key, fill, rim, material tint and gloss for a 3D subject |
+| `reveal` | One or more visible starting points and a feathered [propagation interval](reveal.md) |
+| `match` | Strength of RGB curves derived from an approved SDR reference and target. Both images stay in the host. |
 | `flow` | Frame fraction, shutter and minimum motion |
 | `filter` | Chroma key, edge refinement and spill. Open [RibbonSort](../examples/tools/RibbonSort.json) for pixel sorting. |
 | `mix` | Linear two-layer blend mode and strength |

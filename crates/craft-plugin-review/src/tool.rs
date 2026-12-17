@@ -31,6 +31,9 @@ pub struct Tool {
 #[non_exhaustive]
 pub enum Command {
     Audio(audio::Chain),
+    Lighting { key: f32, fill: f32, rim: f32, tint: [f32; 3], gloss: f32 },
+    Match(craft_field::matching::Transfer),
+    Reveal(craft_field::reveal::Reveal),
     Spectrum(craft_field::spectrum::Spectrum),
     Develop(crate::develop::Develop),
     CloneKeys { offset_frames: i32 },
@@ -99,6 +102,18 @@ impl Command {
             Self::Delivery(d) => d.validate(),
             Self::Guides(g) => g.validate(),
             Self::Mix(m) => m.validate(),
+            Self::Reveal(r) => r.validate(),
+            Self::Match(t) => t.validate(),
+            Self::Lighting { key, fill, rim, tint, gloss } => {
+                let lights = [*key, *fill, *rim];
+                if !lights.iter().all(|v| (0.0..=300.0).contains(v)) || !lights.iter().any(|v| *v > 0.) {
+                    Err("Use three light levels between 0 and 300 with at least one light on.")
+                } else if !tint.iter().all(|v| (0.0..=1.0).contains(v)) || !(0.0..=100.0).contains(gloss) {
+                    Err("Use an RGB tint in the unit range and gloss from 0 to 100.")
+                } else {
+                    Ok(())
+                }
+            }
             Self::Develop(d) => d.validate(),
             Self::Spectrum(s) => s.validate(),
             Self::Duplicate { depth } if !(1..=16).contains(depth) => Err("Choose a copy depth of 1 to 16 levels."),
@@ -151,6 +166,9 @@ impl Command {
             Self::Delivery(_) => "Delivery settings",
             Self::Guides(_) => "Layout guides",
             Self::Mix(_) => "Layer blend",
+            Self::Reveal(_) => "Connected reveal",
+            Self::Match(_) => "Reference color match",
+            Self::Lighting { .. } => "Three-point lighting",
             Self::Duplicate { .. } => "Duplicate composition tree",
             Self::CloneKeys { .. } => "Copy animation keys",
             Self::Develop(_) => "Channel adjustments",
@@ -203,6 +221,9 @@ impl Command {
             Self::CloneKeys { .. } => "Copy selected keys onto the same properties at a reviewed frame offset.",
             Self::Develop(_) => "Combine two approved alpha channels, save new coverage and add masked curve adjustments.",
             Self::Spectrum(_) => "Process the approved audio range and keep the reviewed spectral cleanup on the clip.",
+            Self::Reveal(_) => "Read one approved source and its static masks. Add an animated reveal.",
+            Self::Match(_) => "Measure two approved sources. Add editable RGB curves only to the target.",
+            Self::Lighting { .. } => "Inspect one approved object, adjust its material and add three native lights.",
             Self::Mix(_) => "Read two approved layers. Apply changes their blend or replaces their visibility with one blended layer.",
             Self::Curves(_) => "Review an approved image area or clip and add one editable native curve adjustment.",
             Self::CurveStack(_) => "Use selection coverage to mask two to four editable curve layers. The editor previews the resulting composite.",
@@ -239,9 +260,11 @@ impl Command {
             | Self::Pattern(_)
             | Self::Retouch(_)
             | Self::Stroke { .. } => &[PhotoCraft],
-            Self::Curves(_) => &[FilmCraft, PhotoCraft],
+            Self::Curves(_) | Self::Match(_) => &[FilmCraft, PhotoCraft],
             Self::Art { .. } | Self::Guides(_) | Self::Mix(_) | Self::Filter(_) => &[EffectCraft, PhotoCraft],
-            Self::Duplicate { .. }
+            Self::Lighting { .. }
+            | Self::Reveal(_)
+            | Self::Duplicate { .. }
             | Self::CloneKeys { .. }
             | Self::Surface(_)
             | Self::Shake(_)
@@ -261,6 +284,10 @@ impl Command {
                     Self::ReviewNotes { export:false } => ("Clip → Captions and Markers…", "Choose the sequence range and a local review sheet. Existing markers are protected."),
                     Self::Fusion(_) => ("Filter → Plugins → Plugin Package…", "Activate the top of three adjacent linear sRGB float exposures. Deselect before merging."),
                     Self::Place { .. } => ("Filter → Plugins → Plugin Package…", "Open an 8-bit sRGB canvas. Choose one local PNG separately."),
+                    Self::Lighting {..} => ("Effect → Plugin Package…","Select an isolated native 3D primitive or embedded mesh."),
+                    Self::Reveal(_) => ("Effect → Plugin Package…","Select a solid or PNG still with static masks. Start each seed on visible coverage."),
+                    Self::Match(_) if host == FilmCraft => ("Clip → Curve Adjustment…","Choose two distinct SDR frames. Review the target clip before applying curves."),
+                    Self::Match(_) => ("Filter → Plugins → Plugin Package…","Choose a reference and target layer in an 8-bit sRGB document."),
                     Self::Duplicate { .. } => ("Effect → Plugin Package…", "Activate a composition. Review its nested copies and the footage they will share."),
                     Self::CloneKeys { .. } => ("Effect → Plugin Package…", "Select layers and keys on the timeline. Leave room for the copies on their properties."),
                     Self::Spectrum(_) => ("Clip → Audio Chain…", "Select one sample-aligned mono or stereo clip up to ten seconds long at the sequence rate."),
@@ -337,7 +364,7 @@ impl Command {
                         (FilmCraft, Self::Audio(_) | Self::Spectrum(_)) => Route::Audio,
                         (FilmCraft, Self::Quiet(_)) => Route::Pauses,
                         (FilmCraft, Self::Wipe(_)) => Route::Transition,
-                        (FilmCraft, Self::Curves(_)) => Route::Curves,
+                        (FilmCraft, Self::Curves(_) | Self::Match(_)) => Route::Curves,
                         (FilmCraft, Self::Restore(_) | Self::Flow(_)) => Route::Repair,
                         (FilmCraft, Self::Picture(_)) => Route::Snapshot,
                         (FilmCraft, Self::ReviewNotes { .. } | Self::Beats(_) | Self::Markers(_) | Self::Captions { .. }) => Route::Cues,
@@ -513,6 +540,9 @@ mod tests {
             "ProtectSkies",
             "RoomTone",
             "MainsCut",
+            "StudioRim",
+            "InkSpread",
+            "BorrowLight",
             "PlacePrint",
             "DayWindow",
             "SendNotes",

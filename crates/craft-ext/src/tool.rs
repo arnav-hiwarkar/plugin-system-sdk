@@ -56,6 +56,9 @@ presets! {
     "clonekeys" => "RepeatKeys", Command::CloneKeys { .. };
     "develop" => "ProtectSkies", Command::Develop(_);
     "spectrum" => "RoomTone", Command::Spectrum(_);
+    "lighting" => "StudioRim", Command::Lighting { .. };
+    "reveal" => "InkSpread", Command::Reveal(_);
+    "match" => "BorrowLight", Command::Match(_);
     "beats" => "MeasureLine", Command::Beats(_);
     "flow" => "HalfStep", Command::Flow(_);
     "filter" => "GreenRoom", Command::Filter(_);

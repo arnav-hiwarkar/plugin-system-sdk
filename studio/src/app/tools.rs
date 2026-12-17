@@ -545,6 +545,41 @@ fn fields(ui: &mut Ui, tool: &mut Tool) {
             }
             ui.add(egui::Slider::new(&mut f.deghost, 0.0..=1.0).text("Motion tolerance"));
         }
+        Command::Match(m) => {
+            ui.add(egui::Slider::new(&mut m.strength, 0.0..=1.0).text("Match strength"));
+        }
+        Command::Lighting { key, fill, rim, tint, gloss } => {
+            for (label, value) in [("Key", key), ("Fill", fill), ("Rim", rim)] {
+                ui.add(egui::Slider::new(value, 0.0..=300.0).text(label));
+            }
+            ui.horizontal(|ui| {
+                ui.label("Material tint");
+                ui.color_edit_button_rgb(tint);
+            });
+            ui.add(egui::Slider::new(gloss, 0.0..=100.0).text("Gloss"));
+        }
+        Command::Reveal(r) => {
+            for (label, value) in [("Threshold", &mut r.threshold), ("Feather", &mut r.feather), ("Start", &mut r.start), ("End", &mut r.end)] {
+                ui.add(egui::Slider::new(value, 0.0..=1.0).text(label));
+            }
+            ui.label("Starting points · normalized from top left");
+            for (i, seed) in r.seeds.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label((i + 1).to_string());
+                    for (axis, v) in ["X ", "Y "].into_iter().zip(seed) {
+                        ui.add(egui::DragValue::new(v).speed(0.005).range(0.0..=1.0).prefix(axis));
+                    }
+                });
+            }
+            ui.horizontal(|ui| {
+                if ui.add_enabled(r.seeds.len() < 64, egui::Button::new("Add point")).clicked() {
+                    r.seeds.push([0.5, 0.5]);
+                }
+                if ui.add_enabled(r.seeds.len() > 1, egui::Button::new("Remove last")).clicked() {
+                    r.seeds.pop();
+                }
+            });
+        }
         Command::Flow(flow) => {
             ui.add(egui::Slider::new(&mut flow.radius, 1..=8).text("Search radius (px)"));
             ui.add(egui::Slider::new(&mut flow.time, 0.0..=1.0).text("Fraction toward next frame"));
