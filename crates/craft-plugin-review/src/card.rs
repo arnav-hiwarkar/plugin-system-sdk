@@ -6,7 +6,10 @@ use crate::{
 };
 use craft_ext_core::id::ExtensionId;
 use serde::{Deserialize, Serialize};
-use std::sync::{Arc, Weak};
+use std::sync::{
+    Arc, Weak,
+    atomic::{AtomicBool, Ordering},
+};
 
 pub const SCHEMA_ID: &str = "craft.card.1";
 pub const MAX_BYTES: usize = 8192;
@@ -135,7 +138,40 @@ pub struct CardOffer {
 pub struct CardGrant<T> {
     scope: Scope<T>,
     card: Card,
-    latest: std::sync::Mutex<Option<Values>>,
+    latest: std::sync::Mutex<Option<Latest>>,
+}
+
+#[derive(Debug)]
+enum Latest {
+    Synchronous(Values),
+    Request(Weak<AtomicBool>),
+}
+
+impl Latest {
+    fn retire(slot: &mut Option<Self>) {
+        if let Some(Self::Request(previous)) = slot.take()
+            && let Some(stop) = previous.upgrade()
+        {
+            stop.store(true, Ordering::Release);
+        }
+    }
+}
+
+/// Retain this opaque request with its rendered result. Only the originating grant can accept it.
+#[derive(Debug)]
+pub struct CardRequest {
+    values: Values,
+    stop: Arc<AtomicBool>,
+    cancellation: Cancellation,
+}
+
+impl CardRequest {
+    pub fn values(&self) -> &Values {
+        &self.values
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.cancellation.is_cancelled()
+    }
 }
 
 impl CardOffer {
@@ -181,18 +217,44 @@ impl<T: PartialEq> CardGrant<T> {
         self.scope.cancellation.clone()
     }
 
+    /// Retire the previous preview before resolving a new native target, even if resolution fails.
+    pub fn invalidate_preview(&self) {
+        Latest::retire(&mut self.latest.lock().unwrap_or_else(|e| e.into_inner()));
+    }
+
+    pub fn begin_preview(&self, review: &Review, current: &T, values: &Values) -> Result<CardRequest, String> {
+        let mut latest = self.latest.lock().map_err(|_| "Card review interrupted. Enable again.")?;
+        Latest::retire(&mut latest);
+        self.check(review, current)?;
+        self.card.validate_values(values)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let cancellation = self.scope.cancellation.for_request(stop.clone())?;
+        *latest = Some(Latest::Request(Arc::downgrade(&stop)));
+        Ok(CardRequest { values: values.clone(), stop, cancellation })
+    }
+
+    pub fn finish_request(self, review: &Review, current: &T, request: &CardRequest) -> Result<(), String> {
+        if !matches!(self.latest.lock().map_err(|_| "Card review interrupted.")?.as_ref(),
+            Some(Latest::Request(latest)) if latest.ptr_eq(&Arc::downgrade(&request.stop)))
+        {
+            return Err("Preview the current card again.".into());
+        }
+        self.scope.finish_request(review, current, Some(&request.stop))
+    }
+
+    /// Value-only compatibility path for synchronous hosts. Use begin_preview for queued work.
     pub fn propose(&self, review: &Review, current: &T, values: &Values) -> Result<Values, String> {
         self.check(review, current)?;
         let mut latest = self.latest.lock().map_err(|_| "Card review interrupted. Enable again.")?;
-        *latest = None;
+        Latest::retire(&mut latest);
         self.card.validate_values(values)?;
-        *latest = Some(values.clone());
+        *latest = Some(Latest::Synchronous(values.clone()));
         Ok(values.clone())
     }
 
     /// Consume the grant only for the values used to construct the current private preview.
     pub fn finish_preview(self, review: &Review, current: &T, previewed: &Values) -> Result<(), String> {
-        if self.latest.lock().map_err(|_| "Card review interrupted.")?.as_ref() != Some(previewed) {
+        if !matches!(self.latest.lock().map_err(|_| "Card review interrupted.")?.as_ref(), Some(Latest::Synchronous(v)) if v == previewed) {
             return Err("The card preview changed. Preview the current values before applying.".into());
         }
         self.scope.finish(review, current)
@@ -202,7 +264,6 @@ impl<T: PartialEq> CardGrant<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]
     fn published_card_examples_bind_two_roles_without_enabling_a_recipe() {
@@ -257,6 +318,32 @@ mod tests {
             assert!(stop.load(Ordering::Acquire));
             assert!(grant.check(&r, &1).is_err());
         }
+    }
+
+    #[test]
+    fn identical_requests_require_the_latest_result_from_the_same_grant() {
+        let mut review = Review::default();
+        review.import(&Card::guest().pack().unwrap()).unwrap();
+        let offer = review.card_offer().unwrap();
+        let values = offer.card.defaults();
+        let enable = || review.enable_card(&offer, ()).unwrap();
+        let grant = enable();
+        let first = grant.begin_preview(&review, &(), &values).unwrap();
+        let latest = grant.begin_preview(&review, &(), &values).unwrap();
+        assert!(first.is_cancelled());
+        assert!(enable().finish_request(&review, &(), &latest).is_err());
+        assert!(!latest.is_cancelled());
+        grant.finish_request(&review, &(), &latest).unwrap();
+
+        let grant = enable();
+        let previous = grant.begin_preview(&review, &(), &values).unwrap();
+        assert!(grant.begin_preview(&review, &(), &Values { headline: String::new(), badge: false }).is_err());
+        assert!(previous.is_cancelled());
+        assert!(grant.finish_request(&review, &(), &previous).is_err());
+
+        let grant = enable();
+        let queued = grant.begin_preview(&review, &(), &values).unwrap();
+        assert!(grant.finish_preview(&review, &(), queued.values()).is_err());
     }
 
     #[test]

@@ -32,3 +32,7 @@ craft-ext card verify second.json second.craftplugin
 For an independent design, start with a different owned ID. See [GuestCard](../examples/cards/GuestCard.json) and [LeagueScore](../examples/cards/LeagueScore.json) for two starting points.
 
 In a supporting editor, select the intended instance, map both properties and review the requested changes. Enable only the package you intend to use. Check the native preview before applying. If the target changes, review the mapping again. A changed package needs its own review.
+
+## Adapter contract
+
+Call `invalidate_preview` before resolving a replacement target. Call `begin_preview` with the current binding and render from the returned request's `values()`. Retain that request with the result. Check `is_cancelled()` during long work, then call `finish_request` on the live target at adoption. Even a retry with identical text and visibility retires the old result. A failed retry leaves no applicable preview. The earlier value-only methods remain for synchronous callers and cannot consume a request-backed preview.
