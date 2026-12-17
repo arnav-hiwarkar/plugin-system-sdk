@@ -57,6 +57,7 @@ use std::{fs, io::Read, path::Path, sync::Arc};
 pub mod geometry;
 pub mod glow;
 pub mod recipe;
+pub mod recovery;
 pub mod reference;
 
 use craft_ext_core::glow::GlowValidationError;
