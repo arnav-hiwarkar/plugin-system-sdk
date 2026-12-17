@@ -135,8 +135,8 @@ impl Command {
             Self::Flow(f) => f.validate(),
             Self::Curves(c) => c.validate(),
             Self::CurveStack(rows) => {
-                if !(2..=4).contains(&rows.len()) {
-                    Err("Choose two to four curve adjustments.")
+                if !(1..=4).contains(&rows.len()) {
+                    Err("Choose one to four curve adjustments.")
                 } else {
                     rows.iter().try_for_each(craft_field::adjust::Curves::validate)
                 }
@@ -255,7 +255,7 @@ impl Command {
             Self::Lighting { .. } => "Inspect one approved object, adjust its material and add three native lights.",
             Self::Mix(_) => "Read two approved layers. Apply changes their blend or replaces their visibility with one blended layer.",
             Self::Curves(_) => "Review an approved image area or clip and add one editable native curve adjustment.",
-            Self::CurveStack(_) => "Use selection coverage to mask two to four editable curve layers. The editor previews the resulting composite.",
+            Self::CurveStack(_) => "Use selection coverage to mask one to four editable curve layers. The editor previews the resulting composite.",
             Self::Filter(_) => "Read approved pixels and apply a key or sort filter to the reviewed target.",
             Self::Flow(_) => "Read adjacent frames within the approved shot and apply interpolated motion or blur.",
             Self::Guides(_) => "Read the approved bounds and add layout guides.",
@@ -528,7 +528,7 @@ mod tests {
     fn ordered_adjustments_require_a_bounded_nonempty_stack_and_valid_channels() {
         let c = craft_field::adjust::Curves::default();
         for n in 0..=5 {
-            assert_eq!(Command::CurveStack(vec![c.clone(); n]).validate().is_ok(), (2..=4).contains(&n));
+            assert_eq!(Command::CurveStack(vec![c.clone(); n]).validate().is_ok(), (1..=4).contains(&n));
         }
         let mut bad = c.clone();
         bad.red[1][0] = bad.red[0][0];

@@ -36,9 +36,11 @@ Each node has one unique name of 1–48 ASCII letters, digits, underscores or hy
 | Start operation | Next nodes and ports | Native command |
 | --- | --- | --- |
 | `{"Quiet": …}` | Cuts → Notes | CutNotes |
-| `"Selection"` | Layers → one to four Curves | Curves or CurveStack |
+| `"Selection"` | Layers → one to four Curves | CurveStack in PhotoCraft only |
 | `{"Channels":{"blend":"Subtract","invert":false}}` | Layers → one to four Curves | Develop |
 | `{"Mask": …}` | Mask → Repair or Curves, then Layers → further Curves | Finish |
+
+A single selection curve requires `tool.curve_stack` level 2. Two to four layers still work with level 1. The compiler never converts this path to an unmasked clip adjustment.
 
 Use the inner settings from `craft-ext tool new <kind> --id <owned-id>` for Quiet, Curves, Mask and Repair (kinds `quiet`, `curves`, `matte`, `retouch`). For Mask choose `alpha` or `luminance`, `replace_mask` and `limit_to_selection: true`. Finish allows one optional repair before up to four curves and requires at least one edit. Channels combines two editor-approved channels in host order using Add, Subtract, Intersect or Exclude, then applies inversion. Every subsequent Curves connection uses Layers.
 

@@ -169,10 +169,8 @@ fn lower(path: &[&Node]) -> Result<Command, String> {
     match &root.op {
         Op::Mask(matte) => Ok(Command::Finish(Finish { matte: matte.clone(), retouch, adjustments })),
         Op::Channels { blend, invert } => Ok(Command::Develop(Develop { blend: *blend, invert: *invert, adjustments })),
-        Op::Selection => match adjustments.as_slice() {
-            [one] => Ok(Command::Curves(one.clone())),
-            _ => Ok(Command::CurveStack(adjustments)),
-        },
+        // A standalone Curves command may run on an unmasked movie clip.
+        Op::Selection => Ok(Command::CurveStack(adjustments)),
         _ => Err(format!("Missing input at {}.", root.name)),
     }
 }

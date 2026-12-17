@@ -90,6 +90,9 @@ impl Profile {
         for reg in TOOLS.iter().filter(|reg| reg.hosts.contains(&host)) {
             available.insert(reg.name.into(), 1);
         }
+        if host == Host::PhotoCraft {
+            available.insert("tool.curve_stack".into(), 2);
+        }
         if host == Host::EffectCraft {
             available.insert("scene.lathe".into(), 1);
         }

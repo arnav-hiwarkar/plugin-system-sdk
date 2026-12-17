@@ -86,3 +86,23 @@ fn cannot_override_scope_or_bypass_native_limits() {
     assert_eq!(g.nodes.len(), MAX_NODES);
     assert!(g.compile().is_err()); // fifth adjustment
 }
+
+#[test]
+fn removing_a_curve_keeps_selection_scope_and_checks_the_reader() {
+    use crate::{Review, library::Host};
+    let mut graph = curves();
+    let mut review = Review::default();
+    let previous = BTreeMap::from([("tool.curve_stack".to_string(), 1)]);
+    review.import(&graph.compile().unwrap().pack().unwrap()).unwrap();
+    assert!(review.descriptor().unwrap().compatibility(Host::PhotoCraft, &previous).is_ok());
+
+    graph.nodes.pop();
+    graph.edges = vec![edge("base", Port::Layers, "print")];
+    let tool = graph.compile().unwrap();
+    assert!(matches!(&tool.command, Command::CurveStack(rows) if rows.len() == 1));
+    review.import(&tool.pack().unwrap()).unwrap();
+    let descriptor = review.descriptor().unwrap();
+    assert!(descriptor.compatibility(Host::PhotoCraft, &BTreeMap::new()).is_ok());
+    assert!(descriptor.compatibility(Host::PhotoCraft, &previous).unwrap_err().contains("tool.curve_stack"));
+    assert!(descriptor.compatibility(Host::FilmCraft, &BTreeMap::new()).is_err());
+}

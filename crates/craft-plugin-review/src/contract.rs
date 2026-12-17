@@ -155,6 +155,10 @@ impl Contract {
                     contract.required.insert("tool.curves", 1);
                 }
             }
+            CurveStack(rows) if rows.len() == 1 => {
+                contract.required.insert("tool.curve_stack", 2);
+                contract.required.insert("tool.curves", 1);
+            }
             Develop(_) | Match(_) | CurveStack(_) => {
                 contract.required.insert("tool.curves", 1);
             }

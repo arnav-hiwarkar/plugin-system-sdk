@@ -591,7 +591,7 @@ fn fields(ui: &mut Ui, tool: &mut Tool) -> Option<Result<String, String>> {
         }
         Command::Filter(f) => filter_fields(ui, f),
         Command::Curves(curves) => point_curves(ui, curves),
-        Command::CurveStack(rows) => adjustment_rows(ui, rows, 2),
+        Command::CurveStack(rows) => adjustment_rows(ui, rows, 1),
         Command::Develop(d) => {
             use craft_plugin_review::develop::Combine;
             ui.horizontal_wrapped(|ui| {
