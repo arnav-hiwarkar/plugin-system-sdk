@@ -50,9 +50,10 @@ fn focused_curve_keeps_the_second_handle_across_column_reflow() {
         (180., None, Modifiers::NONE),
         (180., Some(Key::ArrowRight), Modifiers::SHIFT),
     ] {
-        let events = key.map(|k| press(k, modifiers)).into_iter().collect();
+        let mut events = vec![Event::ModifiersChanged(modifiers)];
+        events.extend(key.map(|k| press(k, modifiers)));
         let mut changed = false;
-        let _ = ctx.run_ui(RawInput { events, modifiers, ..Default::default() }, |ui| {
+        let _ = ctx.run_ui(RawInput { events, ..Default::default() }, |ui| {
             ui.set_width(width);
             let root = ui.make_persistent_id("case").with("bindings");
             let graphic = root.with((0usize, &controls[0].label)).with("graphic");
