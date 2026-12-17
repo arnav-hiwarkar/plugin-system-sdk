@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Write},
+    io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -204,20 +204,34 @@ impl Preview {
         if chosen_file(target)? != *target {
             return Err("The output folder changed. Preview again.".into());
         }
-        let (stage, mut file) = Stage::create(target).map_err(|e| e.to_string())?;
+        let mut stage = Stage::create(target).map_err(|e| e.to_string())?;
+        let file = &mut stage.file;
         for chunk in self.bytes.chunks(CHUNK) {
             check(&mut cancelled)?;
             file.write_all(chunk).map_err(|e| e.to_string())?;
         }
         file.sync_all().map_err(|e| e.to_string())?;
-        drop(file);
+        let written = file.metadata().map_err(|e| e.to_string())?;
+        if written.len() != self.bytes.len() as u64 {
+            return Err(CHANGED.into());
+        }
+        file.rewind().map_err(|e| e.to_string())?;
+        let mut scratch = vec![0; CHUNK];
+        for expected in self.bytes.chunks(CHUNK) {
+            check(&mut cancelled)?;
+            file.read_exact(&mut scratch[..expected.len()]).map_err(|e| e.to_string())?;
+            if &scratch[..expected.len()] != expected {
+                return Err(CHANGED.into());
+            }
+        }
         check(&mut cancelled)?;
-        Ok(Staged { stage, receipt: self.receipt })
+        Ok(Staged { stage, written, receipt: self.receipt })
     }
 }
 
 pub struct Staged {
     stage: Stage,
+    written: fs::Metadata,
     receipt: Receipt,
 }
 
@@ -228,18 +242,54 @@ impl Staged {
         if chosen_file(target)? != *target {
             return Err("The destination changed. Review the file again.".into());
         }
-        fs::hard_link(&self.stage.0, target).map_err(|e| format!("Cannot publish a new picture. {e}"))?;
+        let current = self.stage.current().ok_or(CHANGED)?;
+        if !unchanged(&self.written, &current) {
+            return Err(CHANGED.into());
+        }
+        fs::hard_link(&self.stage.path, target).map_err(|e| format!("Cannot publish a new picture. {e}"))?;
         Ok(self.receipt)
     }
 }
 
-struct Stage(PathBuf);
+const CHANGED: &str = "The staged picture changed. Preview again.";
+
+struct Stage {
+    path: PathBuf,
+    file: File,
+}
+
+#[cfg(unix)]
+fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    (a.dev(), a.ino()) == (b.dev(), b.ino())
+}
+
+#[cfg(not(unix))]
+fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    matches!((a.created(), b.created()), (Ok(x), Ok(y)) if x == y)
+}
+
+fn unchanged(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (a.ctime(), a.ctime_nsec()) != (b.ctime(), b.ctime_nsec()) || b.nlink() != 1 {
+            return false;
+        }
+    }
+    a.len() == b.len() && matches!((a.modified(), b.modified()), (Ok(x), Ok(y)) if x == y)
+}
 
 impl Stage {
-    fn create(target: &Path) -> io::Result<(Self, File)> {
+    fn current(&self) -> Option<fs::Metadata> {
+        let entry = fs::symlink_metadata(&self.path).ok()?;
+        (entry.is_file() && same_file(&self.file.metadata().ok()?, &entry)).then_some(entry)
+    }
+
+    fn create(target: &Path) -> io::Result<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
+        options.read(true).write(true).create_new(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
@@ -249,7 +299,7 @@ impl Stage {
             let id = NEXT.fetch_add(1, Ordering::Relaxed);
             let path = target.with_file_name(format!(".craft-picture-{}-{id}.tmp", std::process::id()));
             match options.open(&path) {
-                Ok(file) => return Ok((Self(path), file)),
+                Ok(file) => return Ok(Self { path, file }),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e),
             }
@@ -260,7 +310,9 @@ impl Stage {
 
 impl Drop for Stage {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+        if self.current().is_some() {
+            let _ = fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -338,6 +390,30 @@ mod tests {
         assert!(picture.preview(linear(&pixels), Path::new("relative.qoi"), || false).is_err());
         picture.max_bytes = MAX_BYTES + 1;
         assert!(picture.validate().is_err());
+    }
+
+    #[test]
+    fn changed_stage_cannot_be_published() {
+        let folder = Folder::new();
+        let path = folder.0.join("review.qoi");
+        let stage = settings().preview(frame(&[9, 8, 7, 6]), &path, || false).unwrap().stage(|| false).unwrap();
+        fs::write(&stage.stage.path, b"incomplete").unwrap();
+        assert!(stage.publish().is_err());
+        assert!(!path.exists() && !folder.staged());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_replacement_at_the_staging_path_is_neither_published_nor_deleted() {
+        let folder = Folder::new();
+        let path = folder.0.join("review.qoi");
+        let stage = settings().preview(frame(&[9, 8, 7, 6]), &path, || false).unwrap().stage(|| false).unwrap();
+        let tmp = stage.stage.path.clone();
+        fs::rename(&tmp, folder.0.join("moved")).unwrap();
+        fs::write(&tmp, b"other").unwrap();
+        assert!(stage.publish().is_err());
+        assert!(!path.exists());
+        assert_eq!(fs::read(&tmp).unwrap(), b"other");
     }
 
     #[test]
