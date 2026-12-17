@@ -150,7 +150,7 @@ fn rgb_panel_keeps_exact_channels_and_scalar_offsets_across_reflow() {
     let mut changed = false;
     let _ = ctx.run_ui(RawInput::default(), |ui| {
         let mut index = 0;
-        changed |= craft_plugin_review::color_panel!(ui, &offer, &mut values, |_, rgb, _| {
+        let pick = |_: &mut egui::Ui, rgb: &mut [f32; 3], _: egui::Id| {
             index += 1;
             if index == 1 {
                 rgb[2] = f32::NAN;
@@ -158,7 +158,9 @@ fn rgb_panel_keeps_exact_channels_and_scalar_offsets_across_reflow() {
                 rgb[1] = 0.475001;
             }
             true
-        });
+        };
+        changed |= craft_plugin_review::color_panel!(ui, &offer, &mut values, pick);
+        assert_eq!(index, 2);
     });
     expected[start + 4] = 0.475001;
     assert!(changed);

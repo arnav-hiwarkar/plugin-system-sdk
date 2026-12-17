@@ -55,17 +55,21 @@ macro_rules! color_panel {
         $crate::color_panel!($ui, $offer, $values, $crate::color_panel!(@picker))
     };
     ($ui:expr, $offer:expr, $values:expr, $picker:expr $(,)?) => {{
-        let offer: &$crate::Offer = $offer;
-        let values: &mut [f32] = $values;
-        let mut changed = false;
-        if values.len() == offer.controls.len() + 3 * offer.colors.len() {
-            let triples = values[offer.controls.len()..].as_chunks_mut::<3>().0;
-            for (index, (color, value)) in offer.colors.iter().zip(triples).enumerate() {
-                changed |= $crate::color_panel!(@row $ui, (&offer.status.digest, index), color, value, Some(color.default), $picker);
+        fn colors(
+            ui: &mut egui::Ui, offer: &$crate::Offer, values: &mut [f32],
+            mut picker: impl FnMut(&mut egui::Ui, &mut [f32; 3], egui::Id) -> bool,
+        ) -> bool {
+            let mut changed = false;
+            if values.len() == offer.controls.len() + 3 * offer.colors.len() {
+                let triples = values[offer.controls.len()..].as_chunks_mut::<3>().0;
+                for (index, (color, value)) in offer.colors.iter().zip(triples).enumerate() {
+                    changed |= $crate::color_panel!(@row ui, (&offer.status.digest, index), color, value, Some(color.default), &mut picker);
+                }
+            } else if !offer.colors.is_empty() {
+                ui.label("Reload the package to restore its RGB controls.");
             }
-        } else if !offer.colors.is_empty() {
-            $ui.label("Reload the package to restore its RGB controls.");
+            changed
         }
-        changed
+        colors($ui, $offer, $values, $picker)
     }};
 }
