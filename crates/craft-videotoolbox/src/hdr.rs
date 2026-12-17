@@ -37,7 +37,7 @@ impl Transfer {
         require(set_value(session, mk, m.as_ref()), "Rec.2020 matrix")
     }
 
-    fn tag_buffer(self, buffer: &CVImageBuffer) {
+    pub(super) fn tag_buffer(self, buffer: &CVImageBuffer) {
         // SAFETY: The caller retains the buffer. The framework defines these immutable CFString
         // values for the primaries, transfer and matrix attachment keys.
         unsafe {
