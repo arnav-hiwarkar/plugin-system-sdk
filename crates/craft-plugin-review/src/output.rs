@@ -24,7 +24,9 @@ const MOVED: &str = "The output folder changed or is unavailable. Choose the des
 
 impl Destination {
     pub fn capture(path: &Path) -> Result<Self, String> {
-        if !path.is_absolute() || path.file_name().is_none() {
+        // Path::file_name normalizes a trailing separator or "/.". Never
+        // publish to a shortened path that differs from the displayed choice.
+        if !path.is_absolute() || !path.file_name().is_some_and(|name| path.as_os_str().as_encoded_bytes().ends_with(name.as_encoded_bytes())) {
             return Err("Choose an absolute output filename.".into());
         }
         let parent = path.parent().ok_or(MOVED)?;

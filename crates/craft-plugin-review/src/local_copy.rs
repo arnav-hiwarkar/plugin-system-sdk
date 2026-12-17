@@ -284,6 +284,9 @@ mod tests {
         let moved = folder.0.join("moved");
         fs::create_dir(&parent).unwrap();
         let file = parent.join("strokes");
+        for suffix in ["strokes/", "strokes/."] {
+            assert!(Destination::capture(&parent.join(suffix)).is_err());
+        }
         let chosen = Destination::capture(&file).unwrap();
         let staged = chosen.stage(b"strokes", || Ok(())).unwrap();
         let temporary = staged.temporary().to_owned();
