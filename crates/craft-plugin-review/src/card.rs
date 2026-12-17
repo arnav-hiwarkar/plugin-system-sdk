@@ -156,15 +156,17 @@ impl Review {
 
     /// Call only on a native consent gesture for the two displayed destinations.
     pub fn enable_card<T: PartialEq>(&self, offer: &CardOffer, target: T) -> Result<CardGrant<T>, String> {
-        let current = self.card_offer()?;
-        if !current.import.ptr_eq(&offer.import) || current.card != offer.card || current.status != offer.status {
-            return Err("The card changed. Review the current file and bindings again.".into());
-        }
-        if matches!(current.status.comparison, Some(ReceiptComparison::Invalid | ReceiptComparison::Mismatch)) {
-            return Err("Receipt did not match. Review the file again.".into());
-        }
-        self.verify_source()?;
-        Ok(CardGrant { scope: Scope::new(current.import, target), card: current.card, latest: Default::default() })
+        self.authorize(|| {
+            let current = self.card_offer()?;
+            if !current.import.ptr_eq(&offer.import) || current.card != offer.card || current.status != offer.status {
+                return Err("The card changed. Review the current file and bindings again.".into());
+            }
+            if matches!(current.status.comparison, Some(ReceiptComparison::Invalid | ReceiptComparison::Mismatch)) {
+                return Err("Receipt did not match. Review the file again.".into());
+            }
+            self.verify_source()?;
+            Ok(CardGrant { scope: Scope::new(self, current.import, target), card: current.card, latest: Default::default() })
+        })
     }
 }
 

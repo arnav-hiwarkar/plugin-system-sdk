@@ -460,6 +460,7 @@ pub(super) struct Scope<T> {
 #[derive(Default, Debug)]
 pub(super) struct Signals {
     revoked: AtomicBool,
+    observation: Option<crate::events::GrantEvent>,
     workers: std::sync::Mutex<Vec<Weak<AtomicBool>>>,
 }
 
@@ -478,11 +479,21 @@ impl Signals {
     }
 
     pub(super) fn revoke(&self) {
-        self.revoked.store(true, Ordering::Release);
+        self.end(crate::events::Kind::Cancelled);
+    }
+
+    fn end(&self, kind: crate::events::Kind) -> bool {
+        if self.revoked.swap(true, Ordering::AcqRel) {
+            return false;
+        }
+        if let Some(event) = &self.observation {
+            event.end(kind);
+        }
         let mut workers = self.workers.lock().unwrap_or_else(|e| e.into_inner());
         for flag in workers.drain(..).filter_map(|w| w.upgrade()) {
             flag.store(true, Ordering::Release);
         }
+        true
     }
 }
 
@@ -739,26 +750,28 @@ impl Review {
 
     /// Validate consent, import identity and the receipt before resolving native data for this target.
     pub fn enable_with<T: PartialEq>(&self, offer: &Offer, resolve: impl FnOnce() -> Result<T, String>) -> Result<Grant<T>, String> {
-        let current = self.offer_with(offer.settings.operation(), offer.required)?;
-        if !current.import.ptr_eq(&offer.import)
-            || current.field != offer.field
-            || current.required != offer.required
-            || current.status != offer.status
-            || current.tool != offer.tool
-            || current.settings != offer.settings
-            || current.controls != offer.controls
-            || current.variations != offer.variations
-            || current.colors != offer.colors
-            || current.permission != offer.permission
-        {
-            return Err(STALE.into());
-        }
-        if matches!(current.status.comparison, Some(ReceiptComparison::Invalid | ReceiptComparison::Mismatch)) {
-            return Err("Receipt did not match. Review the file again.".into());
-        }
-        self.verify_source()?;
-        let target = resolve()?;
-        Ok(Grant { scope: Scope::new(current.import, target), settings: current.settings })
+        self.authorize(|| {
+            let current = self.offer_with(offer.settings.operation(), offer.required)?;
+            if !current.import.ptr_eq(&offer.import)
+                || current.field != offer.field
+                || current.required != offer.required
+                || current.status != offer.status
+                || current.tool != offer.tool
+                || current.settings != offer.settings
+                || current.controls != offer.controls
+                || current.variations != offer.variations
+                || current.colors != offer.colors
+                || current.permission != offer.permission
+            {
+                return Err(STALE.into());
+            }
+            if matches!(current.status.comparison, Some(ReceiptComparison::Invalid | ReceiptComparison::Mismatch)) {
+                return Err("Receipt did not match. Review the file again.".into());
+            }
+            self.verify_source()?;
+            let target = resolve()?;
+            Ok(Grant { scope: Scope::new(self, current.import, target), settings: current.settings })
+        })
     }
 
     fn require_recipe_picker(&self) -> Result<(), String> {
@@ -773,15 +786,18 @@ impl Review {
 }
 
 impl<T: PartialEq> Scope<T> {
-    pub(super) fn new(import: Weak<Signals>, target: T) -> Self {
-        Self { target, cancellation: Cancellation { import, grant: Arc::new(Signals::default()), request: None } }
+    pub(super) fn new(review: &Review, import: Weak<Signals>, target: T) -> Self {
+        let mut signals = Signals::default();
+        signals.observation = review.2.granted();
+        Self { target, cancellation: Cancellation { import, grant: Arc::new(signals), request: None } }
     }
 
     pub(super) fn finish(&self, review: &Review, current: &T) -> Result<(), String> {
         self.check(review, current)?;
         review.verify_source()?;
         // A worker may cancel during the bounded source read.
-        self.check(review, current)
+        self.check(review, current)?;
+        self.cancellation.grant.end(crate::events::Kind::Consumed).then_some(()).ok_or_else(|| STALE.into())
     }
 
     pub(super) fn check(&self, review: &Review, current: &T) -> Result<(), String> {

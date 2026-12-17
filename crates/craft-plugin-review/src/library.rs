@@ -276,7 +276,8 @@ impl Entry {
 
     pub fn open(&self, review: &mut Review) -> Result<Status, String> {
         review.clear();
-        review.import_from(&self.path, &self.read()?, self.suite.as_ref().map(|s| s.digest.as_str()))
+        let bytes = self.read().inspect_err(|_| review.2.record(crate::events::Kind::ImportRefused))?;
+        review.import_from(&self.path, &bytes, self.suite.as_ref().map(|s| s.digest.as_str()))
     }
 }
 

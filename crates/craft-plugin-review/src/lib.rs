@@ -54,6 +54,7 @@ mod variation;
 pub use controls::{ColorBinding, ColorControl, Condition, Control, ControlKind, ControlPoint, ControlStyle, ControlView, PanelStop, Slider};
 pub use variation::{Variation, VariationChoice};
 mod budget;
+pub mod events;
 pub mod health;
 mod invocation;
 mod preview;
@@ -113,9 +114,15 @@ enum ReviewedPackage {
 }
 
 #[derive(Debug, Default)]
-pub struct Review(Option<Import>, bool);
+pub struct Review(Option<Import>, bool, events::Publisher);
 
 mod safe_mode;
+
+impl Drop for Review {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
 
 impl Review {
     pub fn has_package(&self) -> bool {
@@ -125,15 +132,16 @@ impl Review {
     /// Every attempt retires the previous import and its comparison, even when the new file is invalid.
     pub fn import(&mut self, bytes: &[u8]) -> Result<Status, String> {
         self.clear();
-        let package = ReviewedPackage::read(bytes)?;
+        let package = ReviewedPackage::read(bytes).inspect_err(|_| self.2.record(events::Kind::ImportRefused))?;
         let import = self.0.insert(Import { identity: Arc::new(invocation::Signals::default()), package, source: None, comparison: None });
+        self.2.record(events::Kind::Imported);
         Ok(import.status())
     }
 
     /// Read one file chosen in the native picker. Automation must supply bytes through its own permitted reader.
     pub fn import_file(&mut self, path: &Path) -> Result<Status, String> {
         self.clear();
-        let bytes = read_package(path)?;
+        let bytes = read_package(path).inspect_err(|_| self.2.record(events::Kind::ImportRefused))?;
         self.import_from(path, &bytes, None)
     }
 
@@ -148,6 +156,7 @@ impl Review {
     /// Replace the previous comparison, including on blank or malformed input.
     pub fn compare(&mut self, line: &str) -> Result<Status, String> {
         let import = self.0.as_mut().ok_or("Import a package for review first.")?;
+        self.2.record(events::Kind::ReceiptChanged);
         import.identity.revoke();
         import.identity = Arc::new(invocation::Signals::default());
         import.comparison = Some(import.package.compare_test_line(line));
@@ -164,7 +173,9 @@ impl Review {
     }
 
     pub fn clear(&mut self) {
-        self.0 = None;
+        if self.0.take().is_some() {
+            self.2.record(events::Kind::Retired);
+        }
     }
 }
 

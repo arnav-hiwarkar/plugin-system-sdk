@@ -453,16 +453,18 @@ impl Review {
     }
 
     pub fn enable_tool<T: PartialEq>(&self, offer: &ToolOffer, target: T) -> Result<ToolGrant<T>, String> {
-        let fresh = self.tool_offer(offer.host)?;
-        if !fresh.import.ptr_eq(&offer.import)
-            || fresh.status != offer.status
-            || fresh.tool != offer.tool
-            || matches!(fresh.status.comparison, Some(ReceiptComparison::Mismatch | ReceiptComparison::Invalid))
-        {
-            return Err("The reviewed tool or receipt changed. Review it again.".into());
-        }
-        self.verify_source()?;
-        Ok(ToolGrant { scope: Scope::new(fresh.import, target), latest: Mutex::default() })
+        self.authorize(|| {
+            let fresh = self.tool_offer(offer.host)?;
+            if !fresh.import.ptr_eq(&offer.import)
+                || fresh.status != offer.status
+                || fresh.tool != offer.tool
+                || matches!(fresh.status.comparison, Some(ReceiptComparison::Mismatch | ReceiptComparison::Invalid))
+            {
+                return Err("The reviewed tool or receipt changed. Review it again.".into());
+            }
+            self.verify_source()?;
+            Ok(ToolGrant { scope: Scope::new(self, fresh.import, target), latest: Mutex::default() })
+        })
     }
 }
 
