@@ -410,6 +410,39 @@ fn matte_fields(ui: &mut Ui, matte: &mut craft_plugin_review::field::matte::Matt
         ui.add(egui::Slider::new(&mut matte.falloff, 0.0..=1.0).text("Falloff"));
     }
 }
+fn starter_lathe() -> Surface {
+    Surface::Lathe { segments: 32, points: vec![[0.3, -0.5], [0.45, 0.0], [0.25, 0.5]], phase: 0.0 }
+}
+
+fn profile_fields(ui: &mut Ui, points: &mut Vec<[f32; 2]>) {
+    ui.label("Profile · increasing heights from −1 to 1");
+    let mut edit = None;
+    for i in 0..points.len() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label((i + 1).to_string());
+            let [r, h] = &mut points[i];
+            let radius = ui.label("Radius");
+            ui.add(egui::DragValue::new(r).speed(0.001).range(0.01..=1.0)).labelled_by(radius.id);
+            let height = ui.label("Height");
+            ui.add(egui::DragValue::new(h).speed(0.001).range(-1.0..=1.0)).labelled_by(height.id);
+            let mid = Surface::midpoint(points, i);
+            if ui.add_enabled(mid.is_some(), egui::Button::new("Insert after")).clicked() {
+                edit = Some((i, mid));
+            }
+            if ui.add_enabled(points.len() > 2, egui::Button::new("Remove")).clicked() {
+                edit = Some((i, None));
+            }
+        });
+    }
+    match edit {
+        Some((i, Some(point))) => points.insert(i + 1, point),
+        Some((i, None)) => {
+            points.remove(i);
+        }
+        None => {}
+    }
+}
+
 fn fields(ui: &mut Ui, tool: &mut Tool) -> Option<Result<String, String>> {
     for (label, value) in [("Title", &mut tool.title), ("Package ID", &mut tool.id)] {
         let id = ui.label(label).id;
@@ -655,7 +688,24 @@ fn fields(ui: &mut Ui, tool: &mut Tool) -> Option<Result<String, String>> {
             ui.add(egui::Slider::new(&mut pattern.relief, 0.0..=1.0).text("Normal strength"));
         }
         Command::Surface(surface) => {
+            ui.horizontal_wrapped(|ui| {
+                if !matches!(surface, Surface::WaveSheet { .. }) && ui.button("Use wave sheet defaults").clicked() {
+                    *surface = Surface::WaveSheet { cells: [48, 32], cycles: [3, 2], amplitude: 0.18, phase: 0.125 };
+                }
+                if !matches!(surface, Surface::TwistedRibbon { .. }) && ui.button("Use ribbon defaults").clicked() {
+                    *surface = Surface::TwistedRibbon { cells: [48, 8], width: 0.35, twist: 0.5, phase: 0.0 };
+                }
+                let label = if matches!(surface, Surface::Lathe { .. }) { "Reset lathe defaults" } else { "Use lathe defaults" };
+                if ui.button(label).clicked() {
+                    *surface = starter_lathe();
+                }
+            });
             let phase = match surface {
+                Surface::Lathe { segments, points, phase } => {
+                    ui.add(egui::Slider::new(segments, 3..=255).text("Segments"));
+                    profile_fields(ui, points);
+                    phase
+                }
                 Surface::WaveSheet { amplitude, phase, .. } => {
                     ui.add(egui::Slider::new(amplitude, 0.0..=0.5).text("Wave amplitude"));
                     phase
@@ -745,6 +795,23 @@ fn fields(ui: &mut Ui, tool: &mut Tool) -> Option<Result<String, String>> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn lathe_uses_the_surface_authoring_and_package_path() {
+        let mut tool = starter("surface", "org.example.profile").unwrap();
+        tool.command = Command::Surface(starter_lathe());
+        let mut designer = Designer::from_tool(tool.clone());
+        designer.edit_json().unwrap();
+        designer.use_json().unwrap();
+        assert_eq!(designer.tool, tool);
+        assert!(!inspect(&designer.tool).unwrap().status.enabled);
+        let mut draft = serde_json::to_value(&tool).unwrap();
+        draft["command"]["Surface"]["points"][1][1] = serde_json::json!(-0.5);
+        designer.edit_json().unwrap();
+        designer.source.as_mut().unwrap().text = draft.to_string();
+        assert!(designer.use_json().is_err());
+        assert_eq!(designer.tool, tool);
+    }
 
     #[test]
     fn starters_survive_json_and_have_review_targets() {

@@ -6,8 +6,24 @@ use std::f32::consts::TAU;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Surface {
-    WaveSheet { cells: [u8; 2], cycles: [u8; 2], amplitude: f32, phase: f32 },
-    TwistedRibbon { cells: [u8; 2], width: f32, twist: f32, phase: f32 },
+    WaveSheet {
+        cells: [u8; 2],
+        cycles: [u8; 2],
+        amplitude: f32,
+        phase: f32,
+    },
+    TwistedRibbon {
+        cells: [u8; 2],
+        width: f32,
+        twist: f32,
+        phase: f32,
+    },
+    /// Open rings about Y, ordered [radius, height] from low to high.
+    Lathe {
+        segments: u8,
+        points: Vec<[f32; 2]>,
+        phase: f32,
+    },
 }
 
 /// One normal and UV per vertex. Triangles face the U tangent crossed with V.
@@ -20,18 +36,43 @@ pub struct SurfaceMesh {
 }
 
 impl Surface {
-    fn cells(&self) -> [u8; 2] {
+    pub const MAX_POINTS: usize = 32;
+
+    /// Split a profile edge without moving the existing rings.
+    pub fn midpoint(points: &[[f32; 2]], index: usize) -> Option<[f32; 2]> {
+        if points.len() >= Self::MAX_POINTS {
+            return None;
+        }
+        let [[r, h], [s, k], ..] = points.get(index..)? else { return None };
+        let y = (h + k) * 0.5;
+        (y - h >= 0.001 && k - y >= 0.001).then_some([(r + s) * 0.5, y])
+    }
+
+    /// Grid dimensions. Validate the recipe before using these for allocation.
+    pub fn cells(&self) -> [u8; 2] {
         match *self {
             Self::WaveSheet { cells, .. } | Self::TwistedRibbon { cells, .. } => cells,
+            Self::Lathe { segments, ref points, .. } => [segments, u8::try_from(points.len().saturating_sub(1)).unwrap_or(0)],
         }
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
+        if let Self::Lathe { segments, points, .. } = self {
+            if *segments < 3 || !(2..=Self::MAX_POINTS).contains(&points.len()) {
+                return Err("Use 3–255 segments and 2–32 profile points.");
+            }
+            if points.iter().any(|[r, h]| !(0.01..=1.0).contains(r) || !(-1.0..=1.0).contains(h))
+                || points.windows(2).any(|pair| pair[1][1] - pair[0][1] < 0.001)
+            {
+                return Err("Use radius 0.01–1 and heights −1 to 1 increasing by at least 0.001.");
+            }
+        }
         let [cols, rows] = self.cells().map(usize::from);
         if cols == 0 || rows == 0 || (cols + 1) * (rows + 1) > 4096 || 2 * cols * rows > 8192 {
             return Err("Use positive cell counts within 4096 vertices and 8192 triangles.");
         }
         let phase = match *self {
+            Self::Lathe { phase, .. } => phase,
             Self::WaveSheet { cycles, amplitude, phase, .. } => {
                 let [x, y] = cycles.map(usize::from);
                 if !(0.0..=0.5).contains(&amplitude) || 4 * x > cols || 4 * y > rows {
@@ -73,7 +114,7 @@ impl Surface {
             let v = f32::from(j) / f32::from(rows);
             for i in 0..=cols {
                 let u = f32::from(i) / f32::from(cols);
-                let (position, normal) = self.sample(u, v);
+                let (position, normal) = self.sample(u, v, usize::from(j));
                 mesh.vertices.push(position);
                 mesh.normals.push(normal);
                 mesh.uvs.push([u, v]);
@@ -88,8 +129,27 @@ impl Surface {
         Ok(mesh)
     }
 
-    fn sample(&self, u: f32, v: f32) -> ([f32; 3], [f32; 3]) {
+    fn sample(&self, u: f32, v: f32, row: usize) -> ([f32; 3], [f32; 3]) {
         let (position, normal) = match *self {
+            Self::Lathe { ref points, phase, .. } => {
+                // Duplicate the first ring vertex exactly while retaining U=1.
+                let turn = if u == 0.0 || u == 1.0 { phase } else { phase + u };
+                let (s, c) = (TAU * turn).sin_cos();
+                let [r, h] = points[row];
+                let slope = |[x, y]: [f32; 2]| (x - r) / (y - h);
+                // Limit the slope at corners so the normal faces out on both
+                // adjacent strips, including abrupt peaks and valleys.
+                let dr = if row == 0 {
+                    slope(points[1])
+                } else if row + 1 == points.len() {
+                    slope(points[row - 1])
+                } else {
+                    let a = slope(points[row - 1]);
+                    let b = slope(points[row + 1]);
+                    if a * b <= 0.0 { 0.0 } else { a.abs().min(b.abs()).copysign(a) }
+                };
+                ([r * c, h, -r * s], [c, -dr, -s])
+            }
             Self::WaveSheet { cycles, amplitude, phase, .. } => {
                 let [x, y] = cycles.map(f32::from);
                 let (sx, cx) = (TAU * (x * u + phase)).sin_cos();
@@ -103,7 +163,7 @@ impl Surface {
                 ([u - 0.5, r * c, r * s], [-TAU * twist * r, -s, c])
             }
         };
-        // The sheet has unit Z and the ribbon has a unit YZ projection.
+        // The sheet has unit Z and the ribbon and lathe have unit YZ and XZ projections.
         let length = normal.iter().map(|n| n * n).sum::<f32>().sqrt();
         (position, normal.map(|n| n / length))
     }
@@ -119,6 +179,56 @@ mod tests {
 
     fn ribbon(twist: f32) -> Surface {
         Surface::TwistedRibbon { cells: [64, 8], width: 1.0, twist, phase: 0.0 }
+    }
+
+    fn lathe(segments: u8, points: Vec<[f32; 2]>) -> Surface {
+        Surface::Lathe { segments, points, phase: 0.0 }
+    }
+
+    #[test]
+    fn lathe_rejects_bad_profiles_before_polling() {
+        let rings = (0..32).map(|i| [0.25, i as f32 / 32.0]).collect::<Vec<_>>();
+        assert_eq!(lathe(127, rings.clone()).mesh(|| false).unwrap().vertices.len(), 4096);
+        for surface in [
+            lathe(128, rings),
+            lathe(2, vec![[0.2, 0.0], [0.4, 1.0]]),
+            lathe(8, vec![]),
+            lathe(8, vec![[0.2, 0.0]]),
+            lathe(8, (0..33).map(|i| [0.25, i as f32 / 32.0]).collect()),
+            lathe(8, vec![[0.0, 0.0], [0.4, 1.0]]),
+            lathe(8, vec![[0.1, 0.0], [f32::NAN, 1.0]]),
+            lathe(8, vec![[0.1, 0.0], [0.4, f32::INFINITY]]),
+            lathe(8, vec![[0.1, 0.0], [0.4, -0.1]]),
+            lathe(8, vec![[0.1, 0.0], [0.4, 0.0001]]),
+        ] {
+            assert!(surface.mesh(|| panic!("invalid profile reached generation")).is_err());
+        }
+    }
+
+    #[test]
+    fn lathe_preserves_rings_and_splits_only_the_uv_seam() {
+        let points = vec![[0.25, -0.5], [0.5, 0.25], [0.1, 0.5]];
+        assert_eq!(Surface::midpoint(&points, 0), Some([0.375, -0.125]));
+        assert_eq!(Surface::midpoint(&points, 2), None);
+        let surface = lathe(8, points);
+        let mesh = surface.mesh(|| false).unwrap();
+        assert_eq!(mesh.vertices[9], [0.5, 0.25, 0.0]);
+        assert_eq!(mesh.normals[9], [1.0, 0.0, 0.0]);
+        assert!((mesh.vertices[11][2] + 0.5).abs() < 1e-6);
+        for start in [0, 9, 18] {
+            assert_eq!(mesh.vertices[start], mesh.vertices[start + 8]);
+            assert_eq!(mesh.normals[start], mesh.normals[start + 8]);
+            assert_eq!(mesh.uvs[start][0], 0.0);
+            assert_eq!(mesh.uvs[start + 8][0], 1.0);
+        }
+        let calls = std::cell::Cell::new(0);
+        assert_eq!(
+            surface.mesh(|| {
+                calls.set(calls.get() + 1);
+                calls.get() == 3
+            }),
+            Err("Surface generation cancelled.")
+        );
     }
 
     #[test]
@@ -142,7 +252,7 @@ mod tests {
 
     #[test]
     fn bounded_indexed_geometry_and_unit_normals() {
-        for surface in [sheet([63, 63], 0.5), ribbon(-8.0), ribbon(8.0)] {
+        for surface in [sheet([63, 63], 0.5), ribbon(-8.0), ribbon(8.0), lathe(3, vec![[0.1, -1.0], [1.0, 0.0], [0.2, 0.5]])] {
             let mesh = surface.mesh(|| false).unwrap();
             let [x, y] = surface.cells().map(usize::from);
             let n = (x + 1) * (y + 1);
