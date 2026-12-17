@@ -21,17 +21,22 @@ pub fn destination<'a>(choices: &'a [Destination], editor: &str) -> Result<&'a D
 
 /// Rebuild from the actual editable bytes. A package hash on its own says
 /// nothing about the accompanying JSON or the current editor's capabilities.
-pub fn check(source: &[u8], package: &[u8], editor: &str) -> Result<CheckedPair> {
+pub fn review(source: &[u8], package: &[u8]) -> Result<(Review, craft_plugin_review::Offer, [u16; 2])> {
     let recipe = Recipe::from_source(source)?;
     if recipe.pack()? != package {
         return Err("This source builds a different package. Repack the edited JSON or choose its matching revision.".into());
     }
     let mut review = Review::default();
-    let status = review.import(package)?;
+    review.import(package)?;
     let offer = review.offer_with(recipe.settings.operation(), Capabilities::ALL)?;
+    Ok((review, offer, recipe.api))
+}
+
+pub fn check(source: &[u8], package: &[u8], editor: &str) -> Result<CheckedPair> {
+    let (review, offer, _) = self::review(source, package)?;
     let destination = destination(&offer.destinations(), editor)?.clone();
     review.offer_for(destination.adapter)?;
-    Ok(CheckedPair { status, destination })
+    Ok(CheckedPair { status: offer.status, destination })
 }
 
 pub fn verify(source: &Path, package: &Path, editor: &str) -> Result<CheckedPair> {

@@ -71,6 +71,9 @@ enum Surface {
 }
 
 impl Adapter {
+    /// Selection picker used by the current author tools and PhotoCraft.
+    pub const CURRENT_PHOTO: Self = Self::PhotoSelectionV17;
+
     fn contract(self) -> (Surface, u8) {
         use Adapter::*;
         match self {
@@ -220,7 +223,7 @@ impl Offer {
         use Adapter::*;
         use Reference::*;
         let op = self.settings.operation();
-        [EffectLayerV17, FilmClipV17, FilmDialogueV9, PhotoSelectionV17]
+        [EffectLayerV17, FilmClipV17, FilmDialogueV9, Adapter::CURRENT_PHOTO]
             .into_iter()
             .filter(|adapter| adapter.operations().contains(&op))
             .map(|adapter| {

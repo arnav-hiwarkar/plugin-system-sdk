@@ -6,6 +6,36 @@ Use the kit and editors from the same local handoff. These are development inter
 The source and package pairs in [examples/recipes](../examples/recipes/) are ready for the
 editor workflow. The desktop builds are local development builds.
 
+## Check a folder before sharing
+
+Keep each editable recipe and its package together, for example `Aureole.json` and
+`Aureole.craftplugin`. Run from the kit root with the CLI on your path.
+
+```sh
+craft-ext audit examples/recipes
+craft-ext audit examples/recipes --json > inventory.json
+```
+
+For a folder meant for one editor, use `craft-ext audit my-pack --for photocraft`.
+The command requires **every** pair to work with the named adapter. Choose
+`effectcraft`, `filmcraft` or `photocraft`. Without a filter it requires at least one
+compatible adapter per pair. A Grade can count toward several editors.
+
+The command rebuilds each recipe in memory and compares the complete package bytes.
+It checks the import offer while Off. It never enables a plugin, reads a project or
+renders pixels. The `craft.audit.1` JSON lists the package SHA-256 in `sha256`, the
+editable file SHA-256 in `source_sha256`, the recipe API, permission, menu and target
+for each supported editor. A matching digest proves file identity only. Still review
+the source and permission and try the package on a suitable project.
+
+Save the report **outside** the checked directory. Only direct children with lowercase
+`.json` and `.craftplugin` extensions belong to pairs. Split larger collections at
+256 pairs or 1,024 entries. Resolve missing partners, symlinks, case-only name conflicts,
+duplicate ID/version combinations and mismatched rebuilds before sharing. A failure
+returns a nonzero exit code and writes diagnostics to stderr without a partial inventory.
+
+## Choose an authoring path
+
 For a first interactive tool try [SplitWash](../examples/live/SplitWash.live). Its two
 point pairs share one Path group. PhotoCraft uses those controls to blend two separately
 approved reference layers into the selection. [OrbitPath](../examples/live/OrbitPath.live)

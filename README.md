@@ -7,8 +7,10 @@ Open [Craft Plugin Studio](studio/README.md) for the desktop authoring path or u
 `.craftplugin` file. Editable examples are in [examples/recipes](examples/recipes).
 Grade targets all three editors. Beacon drives a light in EffectCraft, Dialogue plans
 picture cuts in FilmCraft, and Portrait and Mend edit selections in PhotoCraft.
-Every editor import starts Off. Studio and the newer editor adapters await their
-first build and in-app verification.
+Every editor import starts Off. These interfaces are in development. For an offline
+inventory of the examples, run `craft-ext audit examples/recipes`. See
+[checking a folder](docs/plugin-author-path.md#check-a-folder-before-sharing) for the
+machine-readable report and per-editor checks.
 
 ## Earlier Glow receipt experiment
 

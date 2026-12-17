@@ -122,6 +122,6 @@ impl crate::recipe::Recipe {
     pub fn portrait_budget(&self) -> Result<PortraitBudget, String> {
         let mut review = crate::Review::default();
         review.import(&self.pack()?)?;
-        review.offer_for(crate::Adapter::PhotoSelectionV16)?.portrait_budget().ok_or_else(|| "Choose a Portrait package.".into())
+        review.offer_for(crate::Adapter::CURRENT_PHOTO)?.portrait_budget().ok_or_else(|| "Choose a Portrait package.".into())
     }
 }

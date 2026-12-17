@@ -1,3 +1,4 @@
+mod audit;
 mod golden;
 use craft_plugin_review::{Review, glow::ReceiptComparison};
 use sha2::{Digest, Sha256};
