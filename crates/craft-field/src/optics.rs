@@ -3,8 +3,10 @@ use serde::{Deserialize, Serialize};
 mod aperture;
 mod diffusion;
 mod glass;
+mod regions;
 mod resident;
 pub use diffusion::{diffusion_decay, diffusion_response};
+pub use regions::{FullFrameReason, Region, RegionPlan};
 pub use resident::{BLOOM_WGSL, BloomPass};
 
 type Pixel = [f32; 4];
@@ -359,6 +361,10 @@ impl Optics {
         stack.validate()?;
         Ok(stack)
     }
+}
+
+fn scaled_distance(n: u8, scale: f32, lo: usize, hi: usize) -> usize {
+    ((n as f32 * scale).round() as usize).clamp(lo, hi)
 }
 
 fn unit(v: f32) -> bool {
@@ -832,7 +838,7 @@ impl Stack {
         let supports_scale = native
             || comparison.is_some_and(|c| matches!(c.dispatch, Dispatch::Scaled(_)))
             || !self.plan.passes.iter().any(|p| matches!(p, Pass::Crt { .. }));
-        let scaled = |n: u8, lo: usize, hi: usize| ((n as f32 * scale).round() as usize).clamp(lo, hi);
+        let scaled = |n, lo, hi| scaled_distance(n, scale, lo, hi);
         let adjust_grain = |cell: u8, amount: f32| {
             let size = cell as f32 * scale;
             (scaled(cell, 1, 32) as u8, amount * size.min(1.))
