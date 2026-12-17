@@ -11,6 +11,7 @@ Read the steps from top to bottom. Connections determine the order, even when no
 | Selection → Curves | PhotoCraft | One to four editable adjustments masked by the current selection, including feathering |
 | Channels → Curves | PhotoCraft | A new alpha channel combined from two chosen channels and editable adjustments masked by that coverage |
 | Mask → Repair or Curves | PhotoCraft | A private selection-limited matte, an optional correction layer and up to four Curves layers. At least one edit is required |
+| Tile → Cycle | EffectCraft or FilmCraft | A procedural loop on a chosen solid or a new generated bin item. The tile is private to the edit |
 | Quiet → Notes | FilmCraft | Reviewed linked cuts, optional caption remapping and individually approved join comments or marker moves |
 
 Check the required capabilities, editor routes, permissions and package SHA-256. Expand **Compiled tool JSON** to inspect the exact settings, including values with no dedicated control. No project data is read in Studio. Each recipient starts with access off.

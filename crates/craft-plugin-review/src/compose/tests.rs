@@ -106,3 +106,38 @@ fn removing_a_curve_keeps_selection_scope_and_checks_the_reader() {
     assert!(descriptor.compatibility(Host::PhotoCraft, &previous).unwrap_err().contains("tool.curve_stack"));
     assert!(descriptor.compatibility(Host::FilmCraft, &BTreeMap::new()).is_err());
 }
+
+#[test]
+fn a_tile_stays_private_to_its_cycle_and_keeps_native_motion_limits() {
+    use crate::{
+        Review,
+        library::{Host, Route},
+    };
+    let pattern: Pattern = serde_json::from_slice(include_bytes!("../../../../examples/pattern.json")).unwrap();
+    let mut graph = curves();
+    graph.output = "cycle".into();
+    graph.nodes = vec![node("cycle", Op::Cycle { period: [256, 128], frames: 180, travel: [-1, 2] }), node("tile", Op::Tile(pattern.clone()))];
+    graph.edges = vec![edge("tile", Port::Texture, "cycle")];
+    let tool = Graph::read(&serde_json::to_vec(&graph).unwrap()).unwrap().compile().unwrap();
+    let motion = Motion { pattern, period: [256, 128], frames: 180, travel: [-1, 2] };
+    assert_eq!(tool.command, Command::TileMotion(motion));
+    let mut review = Review::default();
+    review.import(&tool.pack().unwrap()).unwrap();
+    let info = review.descriptor().unwrap();
+    assert!(!info.status.enabled);
+    assert!(info.targets.iter().any(|t| t.host == Host::FilmCraft && t.route == Route::Generator));
+    assert!(review.tool_offer(Host::EffectCraft).is_ok());
+    assert!(review.tool_offer(Host::PhotoCraft).is_err());
+    let reduced = BTreeMap::from([("tool.tile_motion".to_string(), 0)]);
+    assert!(info.compatibility(Host::FilmCraft, &reduced).is_err());
+
+    graph.edges[0].port = Port::Layers;
+    assert!(graph.compile().is_err());
+    graph.edges[0].port = Port::Texture;
+    graph.nodes[0].op = Op::Cycle { period: [7, 128], frames: 180, travel: [0, 1] };
+    assert!(graph.compile().is_err());
+    graph.nodes.remove(0);
+    graph.edges.clear();
+    graph.output = "tile".into();
+    assert!(graph.compile().is_err());
+}

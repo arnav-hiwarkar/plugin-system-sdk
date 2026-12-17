@@ -126,3 +126,20 @@ fn save_publishes_only_the_approved_snapshot_and_keeps_the_graph_separate() {
     }
     fs::remove_dir(folder).unwrap();
 }
+
+#[test]
+fn loop_conversion_discloses_both_destinations_and_preserves_the_package() {
+    let native = super::super::starter("tile-motion", "org.example.loop").unwrap();
+    let Command::TileMotion(motion) = native.command.clone() else { unreachable!() };
+    let mut graph = selection();
+    graph.id = native.id.clone();
+    graph.title = native.title.clone();
+    graph.version = native.version;
+    graph.nodes[1].op = Op::Tile(motion.pattern);
+    graph.nodes[0].op = Op::Cycle { frames: motion.frames, travel: motion.travel, period: motion.period };
+    graph.edges[0].port = Port::Texture;
+    let proposal = read(&graph).unwrap();
+    assert!(proposal.steps[0].1.contains("RGBA"));
+    assert!(proposal.steps[1].1.contains("solid") && proposal.steps[1].1.contains("bin"));
+    assert_eq!(proposal.tool.pack().unwrap(), native.pack().unwrap());
+}

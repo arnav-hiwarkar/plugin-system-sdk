@@ -4,7 +4,13 @@ use crate::{
     finish::Finish,
     tool::{self, Command, Tool},
 };
-use craft_field::{adjust::Curves, matte::Matte, quiet::Quiet, retouch::Retouch};
+use craft_field::{
+    adjust::Curves,
+    matte::Matte,
+    pattern::{Motion, Pattern},
+    quiet::Quiet,
+    retouch::Retouch,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -40,6 +46,8 @@ pub enum Op {
     Selection,
     Repair(Retouch),
     Curves(Curves),
+    Tile(Pattern),
+    Cycle { period: [u16; 2], frames: u16, travel: [i8; 2] },
     Quiet(Quiet),
     Notes { prefix: String },
 }
@@ -57,6 +65,7 @@ pub enum Port {
     Mask,
     Layers,
     Cuts,
+    Texture,
 }
 
 impl Op {
@@ -64,13 +73,20 @@ impl Op {
         match self {
             Self::Mask(_) => Some(Port::Mask),
             Self::Channels { .. } | Self::Selection | Self::Repair(_) | Self::Curves(_) => Some(Port::Layers),
+            Self::Tile(_) => Some(Port::Texture),
             Self::Quiet(_) => Some(Port::Cuts),
-            Self::Notes { .. } => None,
+            Self::Cycle { .. } | Self::Notes { .. } => None,
         }
     }
 
     fn accepts(&self, port: Port) -> bool {
-        matches!((self, port), (Self::Repair(_), Port::Mask) | (Self::Curves(_), Port::Mask | Port::Layers) | (Self::Notes { .. }, Port::Cuts))
+        matches!(
+            (self, port),
+            (Self::Repair(_), Port::Mask)
+                | (Self::Curves(_), Port::Mask | Port::Layers)
+                | (Self::Notes { .. }, Port::Cuts)
+                | (Self::Cycle { .. }, Port::Texture)
+        )
     }
 }
 
@@ -146,6 +162,11 @@ impl Graph {
 
 fn lower(path: &[&Node]) -> Result<Command, String> {
     let Some((root, rest)) = path.split_first() else { return Err("Choose an output node.".into()) };
+    if let Op::Tile(pattern) = &root.op {
+        let [cycle] = rest else { return Err(format!("Connect {} to Cycle through Texture.", root.name)) };
+        let Op::Cycle { period, frames, travel } = &cycle.op else { return Err("Expected a texture cycle.".into()) };
+        return Ok(Command::TileMotion(Motion { pattern: pattern.clone(), period: *period, frames: *frames, travel: *travel }));
+    }
     if let Op::Quiet(quiet) = &root.op {
         if let [notes] = rest
             && let Op::Notes { prefix } = &notes.op

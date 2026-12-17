@@ -35,10 +35,13 @@ Each node has one unique name of 1–48 ASCII letters, digits, underscores or hy
 
 | Start operation | Next nodes and ports | Native command |
 | --- | --- | --- |
+| `{"Tile": …}` | Texture → Cycle | TileMotion in EffectCraft or FilmCraft |
 | `{"Quiet": …}` | Cuts → Notes | CutNotes |
 | `"Selection"` | Layers → one to four Curves | CurveStack in PhotoCraft only |
 | `{"Channels":{"blend":"Subtract","invert":false}}` | Layers → one to four Curves | Develop |
 | `{"Mask": …}` | Mask → Repair or Curves, then Layers → further Curves | Finish |
+
+For **Tile → Cycle**, use the `Pattern` settings from a pattern tool as the value of `Tile`. Set `Cycle` to an object with `period` (two pixel sizes, 8–512 each), `frames` (2–1,800) and `travel` (two signed whole tile counts, −8 to 8 each). The tile supplies only its RGBA plane. Height and normal channels are never written. The single compiled operation needs `tool.tile_motion`. An EffectCraft user chooses a solid and gets an editable effect. A FilmCraft user chooses a bin and gets a generated source. Neither route reads a document as the tile or writes a media file.
 
 A single selection curve requires `tool.curve_stack` level 2. Two to four layers still work with level 1. The compiler never converts this path to an unmasked clip adjustment.
 

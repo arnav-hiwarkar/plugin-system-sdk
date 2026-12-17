@@ -60,6 +60,14 @@ fn describe(op: &Op) -> String {
             r.detail_radius, r.tone_radius
         ),
         Op::Curves(c) => format!("Use the coverage above to add a masked Curves layer with {} control points.", c.cost()),
+        Op::Tile(tile) => format!(
+            "Generate a private RGBA tile from seed {} on a {} × {} cell grid. No document pixels are read.",
+            tile.seed, tile.cells[0], tile.cells[1]
+        ),
+        Op::Cycle { period, frames, travel } => format!(
+            "Repeat a {} × {} px tile for {frames} frames with travel of {} by {} tiles. Review one solid in EffectCraft or one destination bin in FilmCraft.",
+            period[0], period[1], travel[0], travel[1]
+        ),
         Op::Quiet(q) => format!(
             "Read linked audio for pauses of at least {} ms. Trim approved picture and audio spans and remap approved caption tracks.",
             q.min_pause_ms
