@@ -1,0 +1,19 @@
+craft.rgb.2
+# Sort a copy of the channels, then pull each one toward the median.
+let tones[3]
+tones[0] = r
+tones[1] = g
+tones[2] = b
+repeat 2 pass
+    repeat 2 i
+        if tones[i] > tones[i+1]
+            let saved = tones[i]
+            tones[i] = tones[i+1]
+            tones[i+1] = saved
+        end
+    end
+end
+let mix = 0.5
+r = r + mix * (tones[1] - r)
+g = g + mix * (tones[1] - g)
+b = b + mix * (tones[1] - b)

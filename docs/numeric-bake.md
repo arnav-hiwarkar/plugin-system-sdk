@@ -64,10 +64,31 @@ Each sample starts fresh. Grid inputs are normalized red, green and blue on a 17
 - Use decimal literals up to 64 in magnitude and parentheses. From highest to lowest precedence use unary minus, then `* / %`, then `+ -`, then `< <= > >= == !=`. Binary operators associate left. Comparisons return 1 or 0. Arithmetic uses single precision. Transcendental functions may vary slightly across systems.
 - One argument functions are `abs floor ceil round sqrt sin cos exp log fract sat`. Angles use radians, log is natural, rounding ties go to even, fract subtracts the floor and sat clamps to [0, 1]. Two argument functions are `min max pow hypot atan2`, as in `atan2(y, x)`.
 
+## Reuse values in a local array
+
+[MidTone](../examples/bake/MidTone.rgb) copies the three channels into an array and swaps adjacent values in two passes. It pulls each original channel halfway toward the middle value. For example, (1, 0, 0.25) becomes (0.625, 0.125, 0.25). Set `mix` to 1 for grayscale based on the median, or 0 to recover the input.
+
+```sh
+craft-ext bake examples/bake/MidTone.rgb --allow-generated-grid --id studio.example.midtone
+```
+
+Declare a fixed length with a positive integer literal. Each declaration starts every element at zero, including on each loop iteration. Declare the array outside a loop to retain writes across iterations. Here the counter chooses a different element on each pass.
+
+```text
+craft.rgb.2
+let taps[3]
+repeat 3 i
+    taps[i] = r * (i + 1) / 3
+end
+r = taps[round(g * 2)]
+```
+
+Read or write one element at a time. The index expression must evaluate to a finite whole number from zero through length minus one. An executed invalid access rejects the entire bake. There is no implicit rounding or wrapping. Guard optional accesses with `if`. Each sample has its own storage.
+
 ## Limits and permission
 
-Use at most 8192 ASCII bytes, 32 live names including inputs and counters, eight block levels and 64 steps per expression. The expression parser allows 16 nested descents including parentheses, function arguments, unary minus and right operands. Split complex expressions with `let`.
+Use at most 8192 ASCII bytes, 32 live scalar slots including inputs, counters and one slot per array element (at most 29 elements after the three inputs), eight block levels and 64 steps per expression. The expression parser allows 16 nested descents including parentheses, function arguments, unary minus and right operands. Split complex expressions with `let`.
 
-The review count is an upper bound of 512 scalar assignments per sample. Each literal, variable read, operator or function produces one temporary result. The last result supplies the destination. Tests count their expression plus the larger arm. Repeats count one counter assignment plus the body per iteration. Existing `craft.rgb.1` files retain their 96-assignment limit. The separate experimental tile example accepts version 1 only.
+The review count is an upper bound of 512 scalar assignments per sample. Each literal, variable read, operator or function produces one temporary result. The last result supplies the destination. An array declaration costs its length. A read costs the index expression plus one step. A write costs the index and value expressions plus one step. MidTone costs at most 123 steps per sample. Tests count their expression plus the larger arm. Repeats count one counter assignment plus the body per iteration. Existing `craft.rgb.1` files retain their 96-assignment limit. The separate experimental tile example accepts version 1 only.
 
 Each grant covers one source snapshot and target. The isolated worker receives only numeric source and generates its own inputs. No document, file or network operations, native loading or guest modules are available to formulas. Missing OS confinement, cancellation or exceeding the five-second parent deadline yields no draft. The package carries sampled data only.

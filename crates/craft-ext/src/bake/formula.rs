@@ -1,6 +1,6 @@
 use super::{
     Result,
-    program::{SLOTS, slot},
+    program::{Array, Binding, SLOTS, binding},
 };
 
 const TERMS: usize = 64;
@@ -8,6 +8,7 @@ const TERMS: usize = 64;
 enum Step {
     Number(f32),
     Read(usize),
+    Load(Array, usize),
     Unary(fn(f32) -> f32, usize),
     Binary(fn(f32, f32) -> f32, usize, usize),
 }
@@ -15,7 +16,7 @@ enum Step {
 pub(super) struct Expression(Vec<Step>);
 
 impl Expression {
-    pub(super) fn parse(text: &str, names: &[&str]) -> Result<Self> {
+    pub(super) fn parse(text: &str, names: &[(&str, Binding)]) -> Result<Self> {
         let mut parser = Parser { rest: text, names, steps: Vec::new() };
         parser.expression(0, 0)?;
         if !parser.rest.trim().is_empty() {
@@ -35,6 +36,7 @@ impl Expression {
             value = match *step {
                 Step::Number(v) => v,
                 Step::Read(n) => slots[n],
+                Step::Load(array, index) => slots[array.index(temp[index])?],
                 Step::Unary(f, a) => f(temp[a]),
                 Step::Binary(f, a, b) => f(temp[a], temp[b]),
             };
@@ -49,7 +51,7 @@ impl Expression {
 
 struct Parser<'a> {
     rest: &'a str,
-    names: &'a [&'a str],
+    names: &'a [(&'a str, Binding)],
     steps: Vec<Step>,
 }
 
@@ -132,7 +134,19 @@ impl Parser<'_> {
         let name = &text[..len];
         self.rest = &text[len..];
         if !self.take("(") {
-            return self.push(Step::Read(slot(self.names, name)?));
+            return match binding(self.names, name)? {
+                Binding::Scalar(slot) => self.push(Step::Read(slot)),
+                Binding::Array(array) => {
+                    if !self.take("[") {
+                        return Err("Supply an array index.");
+                    }
+                    let index = self.expression(0, depth)?;
+                    if !self.take("]") {
+                        return Err("Expected a closing bracket.");
+                    }
+                    self.push(Step::Load(array, index))
+                }
+            };
         }
         let a = self.expression(0, depth)?;
         let step = if self.take(",") {

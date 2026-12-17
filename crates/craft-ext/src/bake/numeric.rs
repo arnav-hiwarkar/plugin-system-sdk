@@ -16,7 +16,32 @@ pub(super) struct Block {
     cost: usize,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Array {
+    start: usize,
+    len: usize,
+}
+
+impl Array {
+    pub(super) fn index(self, value: f32) -> Result<usize> {
+        if !(0.0..self.len as f32).contains(&value) || value.fract() != 0.0 {
+            return Err("Use a whole array index from zero through length minus one.");
+        }
+        Ok(self.start + value as usize)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Binding {
+    Scalar(usize),
+    Array(Array),
+}
+
+type Names<'a> = Vec<(&'a str, Binding)>;
+
 enum Statement {
+    Clear(Array),
+    Store(Array, Expression, Expression),
     Assign(usize, Expression),
     Repeat(usize, usize, Block),
     If(Expression, Block, Option<Block>),
@@ -32,7 +57,7 @@ impl Program {
         match lines.next() {
             Some("craft.rgb.1") => legacy::Program::parse(bytes).map(Self::Registers),
             Some("craft.rgb.2") => {
-                let mut names = vec!["r", "g", "b"];
+                let mut names = vec![("r", Binding::Scalar(0)), ("g", Binding::Scalar(1)), ("b", Binding::Scalar(2))];
                 let block = Block::parse(&mut lines, &mut names, 0)?;
                 if lines.next().is_some() {
                     return Err("Unexpected else or end.");
@@ -63,28 +88,78 @@ impl Program {
     }
 }
 
-fn define<'a>(names: &mut Vec<&'a str>, name: &'a str) -> Result<usize> {
-    if names.len() >= SLOTS {
-        return Err("Use at most 32 live names including r, g, b and loop counters.");
+fn define<'a>(names: &mut Names<'a>, name: &'a str, len: Option<usize>) -> Result<usize> {
+    let start = names.last().map_or(0, |(_, binding)| match binding {
+        Binding::Scalar(i) => i + 1,
+        Binding::Array(a) => a.start + a.len,
+    });
+    if len.unwrap_or(1) > SLOTS - start {
+        return Err("Use at most 32 live slots including r, g, b, loop counters and array elements.");
     }
     if name.len() > 32
         || !name.starts_with(|c: char| c.is_ascii_alphabetic())
         || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
         || matches!(name, "if" | "else" | "end" | "repeat" | "let")
-        || names.contains(&name)
+        || names.iter().any(|(n, _)| *n == name)
     {
         return Err("Choose a fresh name starting with a letter, up to 32 letters, digits or underscores.");
     }
-    names.push(name);
-    Ok(names.len() - 1)
+    let binding = match len {
+        Some(len) => Binding::Array(Array { start, len }),
+        None => Binding::Scalar(start),
+    };
+    names.push((name, binding));
+    Ok(start)
 }
 
-pub(super) fn slot(names: &[&str], name: &str) -> Result<usize> {
-    names.iter().position(|&n| n == name).ok_or("Unknown name. Declare a variable with let before using it.")
+pub(super) fn binding(names: &[(&str, Binding)], name: &str) -> Result<Binding> {
+    names.iter().find(|(n, _)| *n == name).map(|(_, b)| *b).ok_or("Unknown name. Declare a variable with let before using it.")
+}
+
+fn assignment<'a>(line: &'a str, names: &mut Names<'a>) -> Result<(Statement, usize)> {
+    let mut brackets = 0usize;
+    let split = line.find(|c| {
+        match c {
+            '[' => brackets += 1,
+            ']' => brackets = brackets.saturating_sub(1),
+            '=' if brackets == 0 => return true,
+            _ => {}
+        }
+        false
+    });
+    let Some(split) = split else {
+        let (name, size) = line
+            .strip_prefix("let ")
+            .and_then(|s| s.strip_suffix(']'))
+            .and_then(|s| s.split_once('['))
+            .ok_or("Expected an assignment, array declaration, repeat or if.")?;
+        let len = size.trim().parse::<usize>().ok().filter(|&n| n > 0).ok_or("Declare a positive literal length, for example let taps[3].")?;
+        let start = define(names, name.trim(), Some(len))?;
+        return Ok((Statement::Clear(Array { start, len }), len));
+    };
+    let left = line[..split].trim();
+    let value = Expression::parse(&line[split + 1..], names)?;
+    let work = value.cost();
+    let target = if let Some(name) = left.strip_prefix("let ") {
+        define(names, name.trim(), None)?
+    } else if let Some((name, index)) = left.split_once('[') {
+        let Binding::Array(array) = binding(names, name.trim())? else {
+            return Err("Only arrays take an index.");
+        };
+        let index = Expression::parse(index.strip_suffix(']').ok_or("Expected a closing bracket.")?, names)?;
+        let work = work + index.cost() + 1;
+        return Ok((Statement::Store(array, index, value), work));
+    } else {
+        let Binding::Scalar(target) = binding(names, left)? else {
+            return Err("Supply an array index.");
+        };
+        target
+    };
+    Ok((Statement::Assign(target, value), work))
 }
 
 impl Block {
-    fn parse<'a>(lines: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>, names: &mut Vec<&'a str>, depth: usize) -> Result<Self> {
+    fn parse<'a>(lines: &mut std::iter::Peekable<impl Iterator<Item = &'a str>>, names: &mut Names<'a>, depth: usize) -> Result<Self> {
         if depth > DEPTH {
             return Err("Nest at most eight repeat or if blocks.");
         }
@@ -104,7 +179,7 @@ impl Block {
                     .filter(|n| (1..=64).contains(n))
                     .ok_or("Use repeat 1 through 64 followed by a counter name.")?;
                 let name = words.next().filter(|_| words.next().is_none()).ok_or("Use repeat 8 i followed by a body and end.")?;
-                let counter = define(names, name)?;
+                let counter = define(names, name, None)?;
                 let block = Self::parse(lines, names, depth + 1)?;
                 names.pop();
                 if lines.next() != Some("end") {
@@ -122,14 +197,7 @@ impl Block {
                 let work = test.cost() + yes.cost.max(no.as_ref().map_or(0, |b| b.cost));
                 (Statement::If(test, yes, no), work)
             } else {
-                let (left, right) = line.split_once('=').ok_or("Expected an assignment, repeat or if.")?;
-                let value = Expression::parse(right, names)?;
-                let target = match left.trim().strip_prefix("let ") {
-                    Some(name) => define(names, name.trim())?,
-                    None => slot(names, left.trim())?,
-                };
-                let work = value.cost();
-                (Statement::Assign(target, value), work)
+                assignment(line, names)?
             };
             cost += work;
             if cost > WORK {
@@ -147,6 +215,11 @@ impl Block {
     fn run(&self, slots: &mut [f32; SLOTS]) -> Result<()> {
         for statement in &self.body {
             match statement {
+                Statement::Clear(array) => slots[array.start..array.start + array.len].fill(0.0),
+                Statement::Store(array, index, expr) => {
+                    let dst = array.index(index.eval(slots)?)?;
+                    slots[dst] = expr.eval(slots)?;
+                }
                 Statement::Assign(dst, expr) => slots[*dst] = expr.eval(slots)?,
                 Statement::Repeat(counter, count, body) => {
                     for i in 0..*count {

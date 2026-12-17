@@ -110,3 +110,96 @@ fn review_keeps_the_chosen_bytes_and_honors_preflight_cancellation() {
     assert_eq!(review.text().as_bytes(), source);
     assert!(matches!(review.bake(Target::Grid, "studio.example.test", || false), Err(e) if e.contains("Cancelled")));
 }
+
+#[test]
+fn indexed_storage_is_local_to_each_block_entry_and_sample() {
+    let p = parse(
+        "let a[2]
+         repeat 2 i
+             let scratch[1]
+             a[i == 1] = scratch[0] + i
+             scratch[0] = 5
+         end
+         let pick[1]
+         pick[0] = r
+         g = a[pick[0]]
+         if r
+             a[0] = 1
+         end
+         b = a[0]",
+    )
+    .unwrap();
+    for r in [1., 0., 1.] {
+        assert_eq!(p.evaluate([r, 0., 0., 0.75]).unwrap(), [r, r, r, 0.75]);
+    }
+    let p = parse("let a[1]\nif r\na[0] = 1\nend\ng = a[0]").unwrap();
+    assert_eq!(p.evaluate([1.; 4]).unwrap()[1], 1.);
+    assert_eq!(p.evaluate([0.; 4]).unwrap()[1], 0.);
+}
+
+#[test]
+fn arrays_charge_storage_indexing_and_loop_work() {
+    let p = parse("let a[2]\na[1-r] = g+b\nb = a[r]").unwrap();
+    assert_eq!(p.assignments(), 2 + 3 + 3 + 1 + 2);
+    let exact = "repeat 64 i\nlet a[4]\na[0] = i\nend";
+    assert_eq!(parse(exact).unwrap().assignments(), 512);
+    assert!(parse(&format!("{exact}\nr = 0")).is_err());
+    let p = parse("let a[29]\na[28] = 1\nr = a[28]").unwrap();
+    assert_eq!(p.evaluate([0.; 4]).unwrap()[0], 1.);
+    assert!(parse("if r\nlet a[29]\nelse\nlet a[29]\nend\nlet b2[29]").is_ok());
+}
+
+#[test]
+fn invalid_array_shapes_names_and_expressions_fail_review() {
+    for body in [
+        "let a[0]",
+        "let a[-1]",
+        "let a[30]",
+        "let a[18446744073709551615]",
+        "let a[r]",
+        "let a[1.5]",
+        "let a[29]\nlet x = 1",
+        "let a[29]\nrepeat 1 i\nr = i\nend",
+        "let a[2]\nlet a = 0",
+        "let r[2]",
+        "let a[2]\nif r\nlet a[1]\nend",
+        "if r\nlet a[2]\nend\nr = a[1]",
+        "let a[1]\nr = a",
+        "let a[1]\na = 0",
+        "r[0] = 0",
+        "b = r[1]",
+        "let a[1]\na[] = 1",
+        "let a[1]\nr = a[0",
+        "let a[1]\na[0][0] = 1",
+        "let a[1] = 0",
+    ] {
+        assert!(parse(body).is_err(), "{body}");
+    }
+    assert!(parse(&format!("let a[1]\nr = {}0{}", "a[".repeat(17), "]".repeat(17))).is_err());
+    assert!(parse(&format!("let a[1]\nr = {}0", "a[0]+".repeat(22))).is_err());
+}
+
+#[test]
+fn only_executed_indices_must_be_finite_whole_and_in_bounds() {
+    for index in ["-1", "0.5", "2", "64*64", "1/0", "sqrt(-1)"] {
+        for statement in [format!("a[{index}] = 1"), format!("r = a[{index}]")] {
+            let p = parse(&format!("let a[2]\nlet adjacent = 0\nif g\n{statement}\nend")).unwrap();
+            assert_eq!(p.evaluate([0.; 4]).unwrap(), [0.; 4]);
+            let error = p.evaluate([1.; 4]).unwrap_err();
+            assert_eq!(p.evaluate([1.; 4]).unwrap_err(), error);
+        }
+    }
+}
+
+#[test]
+fn midtone_moves_each_grid_channel_halfway_to_the_median() {
+    let p = Program::parse(include_bytes!("../../../../examples/bake/MidTone.rgb")).unwrap();
+    assert_eq!(p.assignments(), 123);
+    for i in 0..Target::Grid.count() {
+        let rgb = [i % 17, i / 17 % 17, i / 289].map(|v| v as f32 / 16.);
+        let [r, g, b] = rgb;
+        let median = r + g + b - r.min(g).min(b) - r.max(g).max(b);
+        let [x, y, z] = rgb.map(|c| (c + median) / 2.);
+        assert_eq!(p.evaluate([r, g, b, 1.]).unwrap(), [x, y, z, 1.]);
+    }
+}
