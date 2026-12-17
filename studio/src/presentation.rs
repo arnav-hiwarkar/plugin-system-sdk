@@ -102,6 +102,14 @@ impl Editor {
             .count()
     }
 
+    pub fn changed_values(&self) -> usize {
+        self.controls.iter().zip(&self.reset_values).filter(|(control, value)| control.default != **value).count()
+    }
+
+    pub fn dirty(&self) -> bool {
+        self.reviewing() || self.changed_styles() != 0 || self.changed_values() != 0
+    }
+
     pub fn reviewing(&self) -> bool {
         self.proposal.is_some()
     }

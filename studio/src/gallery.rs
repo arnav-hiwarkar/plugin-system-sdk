@@ -9,7 +9,7 @@ use eframe::egui::{self, Ui};
 pub enum Action {
     Stay,
     Back,
-    Use(Draft, bool),
+    Use(Draft),
 }
 
 #[derive(Default)]
@@ -79,8 +79,8 @@ impl Selection {
                 ui.colored_label(ui.visuals().error_fg_color, e.as_str());
             }
             Ok(draft) => {
-                if ui.button("Use this template").on_hover_text("Open a new draft with this variation as the starting values.").clicked() {
-                    return Action::Use(draft.clone(), self.variation.is_none());
+                if ui.button("Use this template").on_hover_text("Choose a new package ID and keep this variation as the starting values.").clicked() {
+                    return Action::Use(draft.clone());
                 }
                 ui.separator();
                 ui.small("Generated sample · no project or local media");

@@ -27,6 +27,13 @@ impl Workspace {
     fn encode(draft: &Draft, panel: Option<&Editor>, bounds: [u32; 2]) -> Result<Vec<u8>, String> {
         let candidate = panel.map(|p| p.candidate(draft, &p.controls)).transpose()?;
         let artifact = Artifact::prepare(candidate.as_ref().unwrap_or(draft))?;
+        if let Some(panel) = panel {
+            // Trial values live in the recipe. Never publish a stale copy if a
+            // widget and its binding have fallen out of sync.
+            if panel.reviewing() || artifact.controls != panel.controls {
+                return Err("Finish layout review and check the panel values before saving.".into());
+            }
+        }
         let source = String::from_utf8(artifact.source).map_err(|e| e.to_string())?;
         let bytes = if let Some(editor) = panel.filter(|p| p.layout != Layout::default()) {
             serde_json::to_vec(&(WITH_LAYOUT, source, editor.position(), bounds, editor.layout.key()))
@@ -83,11 +90,19 @@ impl Workspace {
         let Some(path) = FileDialog::new().add_filter("Studio workspace", &["craftstudio"]).set_file_name("Workspace.craftstudio").save_file() else {
             return Ok(None);
         };
+        Self::write(&path, &bytes)?;
+        Ok(Some(format!("Saved workspace to {}. Save source separately for export.", path.display())))
+    }
+
+    fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         if !path.extension().is_some_and(|s| s.eq_ignore_ascii_case("craftstudio")) {
             return Err("Use a new filename ending in .craftstudio.".into());
         }
-        craft_ext::publish(&path, &bytes, false).map_err(|e| e.to_string())?;
-        Ok(Some(format!("Saved workspace to {}. Save source separately for export.", path.display())))
+        craft_ext::publish(path, bytes, false).map_err(|e| e.to_string())?;
+        if craft_ext::bounded(path, LIMIT).map_err(|e| e.to_string())? != bytes {
+            return Err("Workspace changed during save. Choose a new file and try again.".into());
+        }
+        Ok(())
     }
 }
 
@@ -133,6 +148,65 @@ mod tests {
                 assert!(Workspace::decode(&serde_json::to_vec(&snapshot).unwrap()).is_err());
             }
         }
+    }
+
+    #[test]
+    fn trial_values_survive_resize_dock_and_reopen_but_stale_snapshots_fail() {
+        use eframe::egui;
+        let mut draft = Workspace::example().unwrap().draft;
+        let mut panel = Editor::resume(&draft, &Artifact::prepare(&draft).unwrap(), (false, true, 1)).unwrap();
+        panel.layout = Layout::Beside;
+        draft.set_default(0, 0.375).unwrap();
+        assert!(Workspace::encode(&draft, Some(&panel), [800, 600]).is_err());
+        panel.controls[0].default = 0.375;
+        assert!(panel.dirty());
+        let ctx = egui::Context::default();
+        ctx.set_embed_viewports(true);
+        for width in [960., 380., 960.] {
+            let mut output = ctx.run_ui(Default::default(), |ui| {
+                ui.set_width(width);
+                panel.layout.show(ui, |ui, region| {
+                    if region == crate::presentation::Region::Controls {
+                        assert!(crate::presentation::defaults(ui, &draft, &panel.controls).unwrap().is_none());
+                    }
+                });
+            });
+            output.textures_delta.clear();
+        }
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            panel.toolbar(ui, &draft).unwrap();
+        });
+        output.textures_delta.clear();
+        assert_eq!(panel.position(), (false, false, 1));
+        let bytes = Workspace::encode(&draft, Some(&panel), [800, 600]).unwrap();
+        let restored = Workspace::decode(&bytes).unwrap();
+        assert_eq!(restored.draft.source().unwrap(), draft.source().unwrap());
+        let reopened = restored.panel.unwrap();
+        assert_eq!(reopened.controls, panel.controls);
+        assert_eq!(reopened.layout, Layout::Beside);
+        assert!(!reopened.dirty());
+    }
+
+    #[test]
+    fn conflicting_save_preserves_the_previous_workspace_and_unsaved_panel() {
+        let mut original = Workspace::example().unwrap();
+        let bytes = Workspace::encode(&original.draft, original.panel.as_ref(), original.bounds).unwrap();
+        let dir = std::env::temp_dir().join(format!(
+            "craft-studio-workspace-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("trial.craftstudio");
+        Workspace::write(&path, &bytes).unwrap();
+        let panel = original.panel.as_mut().unwrap();
+        panel.controls[0].style.hint = "Keep this change".into();
+        let changed = Workspace::encode(&original.draft, Some(panel), original.bounds).unwrap();
+        assert!(Workspace::write(&path, &changed).is_err());
+        assert!(panel.dirty());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]

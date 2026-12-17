@@ -1,4 +1,5 @@
 mod cards;
+mod fork;
 mod library;
 mod live;
 mod suite;
@@ -18,6 +19,7 @@ use workspace::Workspace;
 enum Replace {
     Switch(Draft, bool),
     Resume(Box<Workspace>),
+    CancelPanel,
     Close,
 }
 
@@ -46,6 +48,7 @@ pub struct Studio {
     suite: Option<suite::Designer>,
     tools: Option<tools::Designer>,
     library: library::Browser,
+    fork: Option<fork::Fork>,
     gallery: Option<crate::gallery::Gallery>,
     view: View,
     media: crate::media::SampleMedia,
@@ -104,6 +107,7 @@ impl Studio {
             suite: None,
             tools: None,
             library: Default::default(),
+            fork: None,
             gallery: None,
             learner: None,
             baker: None,
@@ -125,7 +129,8 @@ impl Studio {
             || self.last_formula.as_ref().is_some_and(|e| e.formula_dirty)
             || self.editor.is_some()
             || self.blocks.is_some()
-            || self.presentation.as_ref().is_some_and(|panel| panel.changed_styles() != 0 || panel.reviewing())
+            || self.fork.as_ref().is_some_and(fork::Fork::dirty)
+            || self.presentation.as_ref().is_some_and(crate::presentation::Editor::dirty)
     }
 
     fn saved(&self) -> bool {
@@ -195,6 +200,13 @@ impl Studio {
         self.preview.update(ctx, &self.draft, self.view, self.media.current.as_ref());
     }
 
+    fn start_fork(&mut self, template: Draft) {
+        match fork::Fork::new(template) {
+            Ok(fork) => self.fork = Some(fork),
+            Err(e) => self.notice = Some(Err(e)),
+        }
+    }
+
     fn request(&mut self, ctx: &egui::Context, action: Replace) {
         if self.should_confirm_discard() {
             self.pending = Some(action);
@@ -227,6 +239,12 @@ impl Studio {
                 self.replace(ctx, Replace::Switch(draft, true));
                 self.presentation = panel;
                 self.bounds = bounds;
+            }
+            Replace::CancelPanel => {
+                if let Some(discarded) = self.presentation.take() {
+                    self.draft = discarded.original;
+                    self.refresh(ctx);
+                }
             }
             Replace::Close => {
                 self.closing = true;
@@ -326,10 +344,15 @@ impl Studio {
                 return;
             }
             ui.menu_button("Workspace", |ui| {
-                ui.label("Save this draft, panel view and selection size.");
+                ui.label("Save the draft, current control values, panel view and selection size.");
                 ui.weak("Formula text, local media and undo history stay in this session.");
-                ui.weak("Only applied styles are saved. Reopening starts a new undo history.");
-                if ui.button("Save workspace…").clicked() {
+                ui.weak("Reopening uses these defaults and styles as the new reset point. Export separately.");
+                let reviewing = self.presentation.as_ref().is_some_and(crate::presentation::Editor::reviewing);
+                if ui
+                    .add_enabled(!reviewing, egui::Button::new("Save workspace…"))
+                    .on_disabled_hover_text("Finish reviewing the proposed layout first.")
+                    .clicked()
+                {
                     ui.close();
                     match Workspace::save(self) {
                         Ok(Some(message)) => self.notice = Some(Ok(message)),
@@ -348,7 +371,8 @@ impl Studio {
             });
             if let Some(panel) = &self.presentation {
                 let changes = panel.changed_styles();
-                ui.label(format!("{} controls · {changes} styles changed", panel.controls.len()));
+                ui.label(format!("{} controls · {changes} styles changed · {} values changed", panel.controls.len(), panel.changed_values()));
+                ui.weak("Save layout to return to Save for editor…");
                 return;
             }
             if self.library.button(ui) {
@@ -465,7 +489,7 @@ impl Studio {
                                     ui.close();
                                     let id = format!("studio.example.my-{}", example.name.to_ascii_lowercase());
                                     match example.create(&id) {
-                                        Ok(draft) => self.request(ui.ctx(), Replace::Switch(draft, true)),
+                                        Ok(draft) => self.start_fork(draft),
                                         Err(e) => self.notice = Some(Err(e)),
                                     }
                                 }
@@ -608,9 +632,10 @@ impl Studio {
                 self.refresh(ui.ctx());
             }
             Ok(Action::Cancel) => {
-                if let Some(discarded) = self.presentation.take() {
-                    self.draft = discarded.original;
-                    self.refresh(ui.ctx());
+                if self.presentation.as_ref().is_some_and(crate::presentation::Editor::dirty) {
+                    self.pending = Some(Replace::CancelPanel);
+                } else {
+                    self.replace(ui.ctx(), Replace::CancelPanel);
                 }
             }
             Err(e) => self.notice = Some(Err(e)),
@@ -1022,7 +1047,15 @@ impl eframe::App for Studio {
             ui.spacing_mut().item_spacing = egui::vec2(10.0, 8.0);
             ui.spacing_mut().interact_size.y = 24.0;
             if self.pending.is_some() {
-                ui.heading("Discard unsaved source changes?");
+                if matches!(self.pending, Some(Replace::CancelPanel)) {
+                    ui.heading("Discard panel edits?");
+                    ui.label("This restores the values and styles from when you opened the panel. Saved workspace files stay unchanged.");
+                } else {
+                    ui.heading("Discard unsaved changes?");
+                    if self.presentation.is_some() {
+                        ui.label("Keep editing to save a workspace or apply the panel with Save layout before exporting.");
+                    }
+                }
                 if self.suite.as_ref().is_some_and(suite::Designer::dirty) {
                     ui.label("Closing will discard the unsaved suite and its package order.");
                 }
@@ -1097,13 +1130,25 @@ impl eframe::App for Studio {
                 ui.ctx().request_repaint();
                 return;
             }
+            if let Some(fork) = &mut self.fork {
+                match egui::ScrollArea::vertical().id_salt("template-copy").show(ui, |ui| fork.show(ui, &self.draft.id)).inner {
+                    fork::Action::Stay => return,
+                    fork::Action::Back => self.fork = None,
+                    fork::Action::Create(draft) => {
+                        self.fork = None;
+                        self.request(ui.ctx(), Replace::Switch(draft, false));
+                    }
+                }
+                ui.ctx().request_repaint();
+                return;
+            }
             if let Some(gallery) = &mut self.gallery {
                 match gallery.show(ui) {
                     crate::gallery::Action::Stay => return,
                     crate::gallery::Action::Back => self.gallery = None,
-                    crate::gallery::Action::Use(draft, saved) => {
+                    crate::gallery::Action::Use(draft) => {
                         self.gallery = None;
-                        self.request(ui.ctx(), Replace::Switch(draft, saved));
+                        self.start_fork(draft);
                     }
                 }
                 ui.ctx().request_repaint();
@@ -1120,6 +1165,7 @@ impl eframe::App for Studio {
             });
             if self.pending.is_some()
                 || self.library.visible()
+                || self.fork.is_some()
                 || self.gallery.is_some()
                 || self.cards.is_some()
                 || self.tools.is_some()
