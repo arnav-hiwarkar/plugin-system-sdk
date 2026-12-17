@@ -85,6 +85,14 @@ register_tools! {
     Command::Captions { .. } => ("tool.captions", &[EffectCraft, FilmCraft], File),
 }
 
+/// Shape identity for saved-result discovery. Approval still checks the actual package.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub enum SurfaceKind {
+    WaveSheet,
+    TwistedRibbon,
+    Lathe,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Contract {
     required: BTreeMap<&'static str, u16>,
@@ -93,11 +101,13 @@ pub struct Contract {
     pub recipe_api: Option<[u16; 2]>,
     /// Editors that can resume the package-specific editing session after fresh review.
     pub saved_schema: Option<(Host, u8)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub surface_kind: Option<SurfaceKind>,
 }
 
 impl Contract {
     fn new(name: &'static str, work: Work) -> Self {
-        Self { required: BTreeMap::from([(name, 1)]), optional: BTreeMap::new(), work, recipe_api: None, saved_schema: None }
+        Self { required: BTreeMap::from([(name, 1)]), optional: BTreeMap::new(), work, recipe_api: None, saved_schema: None, surface_kind: None }
     }
     /// Add the suite reader requirement when previewing a single member in an authoring tool.
     pub fn in_suite(&mut self) {
@@ -120,11 +130,19 @@ impl Contract {
         let mut contract = Self::new(reg.name, reg.work);
         use Command::*;
         match command {
-            Surface(craft_field::surfaces::Surface::Lathe { .. }) => {
-                contract.required.insert("scene.lathe", 1);
-                contract.saved_schema = Some((Host::EffectCraft, 2));
+            Surface(shape) => {
+                use craft_field::surfaces::Surface as Shape;
+                let (kind, schema) = match shape {
+                    Shape::WaveSheet { .. } => (SurfaceKind::WaveSheet, 1),
+                    Shape::TwistedRibbon { .. } => (SurfaceKind::TwistedRibbon, 1),
+                    Shape::Lathe { .. } => {
+                        contract.required.insert("scene.lathe", 1);
+                        (SurfaceKind::Lathe, 2)
+                    }
+                };
+                contract.surface_kind = Some(kind);
+                contract.saved_schema = Some((Host::EffectCraft, schema));
             }
-            Surface(_) => contract.saved_schema = Some((Host::EffectCraft, 1)),
             Pattern(_) => contract.saved_schema = Some((Host::PhotoCraft, 1)),
             Wipe(_) => contract.saved_schema = Some((Host::FilmCraft, 2)),
             Audio(_) | Spectrum(_) => contract.saved_schema = Some((Host::FilmCraft, 1)),
@@ -300,6 +318,8 @@ mod tests {
         tool.command = Command::Surface(craft_field::surfaces::Surface::Lathe { segments: 16, points: vec![[0.2, -0.4], [0.3, 0.4]], phase: 0.0 });
         let d = inspect(&tool.pack().unwrap());
         assert_eq!(d.contract.saved_schema, Some((Host::EffectCraft, 2)));
+        assert_eq!(d.contract.surface_kind, Some(SurfaceKind::Lathe));
+        assert!(matches!(legacy.contract.surface_kind, Some(SurfaceKind::WaveSheet | SurfaceKind::TwistedRibbon)));
         let mut previous = Profile::current(Host::EffectCraft);
         assert!(d.compatibility_with(&previous, &BTreeMap::new()).is_ok());
         previous.capabilities.remove("scene.lathe");
