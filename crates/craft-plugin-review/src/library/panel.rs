@@ -157,7 +157,6 @@ macro_rules! library_panel {
             library: &mut $crate::library::Library,
             host: $crate::library::Host,
             routes: &[$crate::library::Route],
-            mut register_folder: impl FnMut(egui::Rect),
         ) -> Option<$crate::library::Action> {
             use $crate::library::{Action, Host};
             let label = ui.label("Find a saved action");
