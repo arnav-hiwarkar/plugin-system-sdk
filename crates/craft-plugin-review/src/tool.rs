@@ -166,6 +166,7 @@ impl Command {
                         ("Effect → Plugin Package…", "Select one unlocked 2D layer to export or append editable masks.")
                     }
                     Self::Audio(_) => ("Clip → Audio Chain…", "One file-backed audio clip at normal speed."),
+                    Self::Stroke { .. } => ("Filter → Plugins → Plugin Package…", "Make a pixel selection and choose an editable raster mask."),
                     Self::Matte(_) => ("Filter → Plugins → Plugin Package…", "Select a supported raster and an editable destination."),
                     Self::Rig(_) => ("Effect → Plugin Package…", "Select the two bones and their controllers in order."),
                     Self::Bodies(_) => ("Effect → Plugin Package…", "Select unlocked planar bodies in joint order."),
