@@ -24,53 +24,62 @@ pub(crate) struct Registration {
     work: Work,
 }
 
-impl Command {
-    pub(crate) fn registration(&self) -> Registration {
-        use Host::*;
-        use Work::*;
-        let (name, hosts, work): (&str, &'static [Host], Work) = match self {
-            Self::Inspect(_) => ("tool.inspect", &[EffectCraft, FilmCraft, PhotoCraft], Metadata),
-            Self::Audio(_) => ("tool.audio", &[FilmCraft], Audio),
-            Self::Spectrum(_) => ("tool.spectrum", &[FilmCraft], Audio),
-            Self::Quiet(_) => ("tool.quiet", &[FilmCraft], Audio),
-            Self::CutNotes { .. } => ("tool.cut_notes", &[FilmCraft], Audio),
-            Self::ReviewNotes { .. } => ("tool.review_notes", &[FilmCraft], File),
-            Self::Restore(_) => ("tool.restore", &[FilmCraft], Frames),
-            Self::Finish(_) => ("tool.finish", &[PhotoCraft], Pixels),
-            Self::Develop(_) => ("tool.develop", &[PhotoCraft], Pixels),
-            Self::Place { .. } => ("tool.place", &[PhotoCraft], File),
-            Self::Fusion(_) => ("tool.fusion", &[PhotoCraft], Pixels),
-            Self::CurveStack(_) => ("tool.curve_stack", &[PhotoCraft], Pixels),
-            Self::Matte(_) => ("tool.matte", &[PhotoCraft], Pixels),
-            Self::Pattern(_) => ("tool.pattern", &[PhotoCraft], Pixels),
-            Self::Retouch(_) => ("tool.retouch", &[PhotoCraft], Pixels),
-            Self::Stroke { .. } => ("tool.stroke", &[PhotoCraft], Pixels),
-            Self::Curves(_) => ("tool.curves", &[FilmCraft, PhotoCraft], Pixels),
-            Self::Match(_) => ("tool.match", &[FilmCraft, PhotoCraft], Pixels),
-            Self::Art { .. } => ("tool.art", &[EffectCraft, PhotoCraft], File),
-            Self::Guides(_) => ("tool.guides", &[EffectCraft, PhotoCraft], Geometry),
-            Self::Mix(_) => ("tool.mix", &[EffectCraft, PhotoCraft], Pixels),
-            Self::Filter(_) => ("tool.filter", &[EffectCraft, PhotoCraft], Pixels),
-            Self::Lighting { .. } => ("tool.lighting", &[EffectCraft], Geometry),
-            Self::Reveal(_) => ("tool.reveal", &[EffectCraft], Pixels),
-            Self::Duplicate { .. } => ("tool.duplicate", &[EffectCraft], Metadata),
-            Self::CloneKeys { .. } => ("tool.clone_keys", &[EffectCraft], Metadata),
-            Self::Surface(_) => ("tool.surface", &[EffectCraft], Geometry),
-            Self::Shake(_) => ("tool.shake", &[EffectCraft], Geometry),
-            Self::Emitter(_) => ("tool.emitter", &[EffectCraft], Geometry),
-            Self::Rig(_) => ("tool.rig", &[EffectCraft], Geometry),
-            Self::Bodies(_) => ("tool.bodies", &[EffectCraft], Geometry),
-            Self::Track { .. } => ("tool.track", &[EffectCraft], Frames),
-            Self::Beats(_) => ("tool.beats", &[EffectCraft, FilmCraft], Audio),
-            Self::Flow(_) => ("tool.flow", &[EffectCraft, FilmCraft], Frames),
-            Self::Delivery(_) => ("tool.delivery", &[EffectCraft, FilmCraft], Metadata),
-            Self::Wipe(_) => ("tool.wipe", &[EffectCraft, FilmCraft], Frames),
-            Self::Picture(_) => ("tool.picture", &[EffectCraft, FilmCraft], File),
-            Self::Markers(_) => ("tool.markers", &[EffectCraft, FilmCraft], Audio),
-            Self::Captions { .. } => ("tool.captions", &[EffectCraft, FilmCraft], File),
-        };
-        Registration { name, hosts, work }
+mod profile;
+pub use profile::{MAX_PROFILE_BYTES, Profile};
+
+macro_rules! register_tools {
+    ($($pattern:pat => ($name:literal, &[$($host:ident),+], $work:ident),)+) => {
+        const TOOLS: &[Registration] = &[$(Registration {name:$name, hosts:&[$(Host::$host),+], work:Work::$work}),+];
+        impl Command {
+            pub(crate) fn registration(&self) -> Registration {
+                match self {
+                    $($pattern => Registration {name:$name, hosts:&[$(Host::$host),+], work:Work::$work},)+
+                }
+            }
+        }
     }
+}
+
+register_tools! {
+    Command::Inspect(_) => ("tool.inspect", &[EffectCraft, FilmCraft, PhotoCraft], Metadata),
+    Command::Audio(_) => ("tool.audio", &[FilmCraft], Audio),
+    Command::Spectrum(_) => ("tool.spectrum", &[FilmCraft], Audio),
+    Command::Quiet(_) => ("tool.quiet", &[FilmCraft], Audio),
+    Command::CutNotes { .. } => ("tool.cut_notes", &[FilmCraft], Audio),
+    Command::ReviewNotes { .. } => ("tool.review_notes", &[FilmCraft], File),
+    Command::Restore(_) => ("tool.restore", &[FilmCraft], Frames),
+    Command::Finish(_) => ("tool.finish", &[PhotoCraft], Pixels),
+    Command::Develop(_) => ("tool.develop", &[PhotoCraft], Pixels),
+    Command::Place { .. } => ("tool.place", &[PhotoCraft], File),
+    Command::Fusion(_) => ("tool.fusion", &[PhotoCraft], Pixels),
+    Command::CurveStack(_) => ("tool.curve_stack", &[PhotoCraft], Pixels),
+    Command::Matte(_) => ("tool.matte", &[PhotoCraft], Pixels),
+    Command::Pattern(_) => ("tool.pattern", &[PhotoCraft], Pixels),
+    Command::Retouch(_) => ("tool.retouch", &[PhotoCraft], Pixels),
+    Command::Stroke { .. } => ("tool.stroke", &[PhotoCraft], Pixels),
+    Command::Curves(_) => ("tool.curves", &[FilmCraft, PhotoCraft], Pixels),
+    Command::Match(_) => ("tool.match", &[FilmCraft, PhotoCraft], Pixels),
+    Command::Art { .. } => ("tool.art", &[EffectCraft, PhotoCraft], File),
+    Command::Guides(_) => ("tool.guides", &[EffectCraft, PhotoCraft], Geometry),
+    Command::Mix(_) => ("tool.mix", &[EffectCraft, PhotoCraft], Pixels),
+    Command::Filter(_) => ("tool.filter", &[EffectCraft, PhotoCraft], Pixels),
+    Command::Lighting { .. } => ("tool.lighting", &[EffectCraft], Geometry),
+    Command::Reveal(_) => ("tool.reveal", &[EffectCraft], Pixels),
+    Command::Duplicate { .. } => ("tool.duplicate", &[EffectCraft], Metadata),
+    Command::CloneKeys { .. } => ("tool.clone_keys", &[EffectCraft], Metadata),
+    Command::Surface(_) => ("tool.surface", &[EffectCraft], Geometry),
+    Command::Shake(_) => ("tool.shake", &[EffectCraft], Geometry),
+    Command::Emitter(_) => ("tool.emitter", &[EffectCraft], Geometry),
+    Command::Rig(_) => ("tool.rig", &[EffectCraft], Geometry),
+    Command::Bodies(_) => ("tool.bodies", &[EffectCraft], Geometry),
+    Command::Track { .. } => ("tool.track", &[EffectCraft], Frames),
+    Command::Beats(_) => ("tool.beats", &[EffectCraft, FilmCraft], Audio),
+    Command::Flow(_) => ("tool.flow", &[EffectCraft, FilmCraft], Frames),
+    Command::Delivery(_) => ("tool.delivery", &[EffectCraft, FilmCraft], Metadata),
+    Command::Wipe(_) => ("tool.wipe", &[EffectCraft, FilmCraft], Frames),
+    Command::Picture(_) => ("tool.picture", &[EffectCraft, FilmCraft], File),
+    Command::Markers(_) => ("tool.markers", &[EffectCraft, FilmCraft], Audio),
+    Command::Captions { .. } => ("tool.captions", &[EffectCraft, FilmCraft], File),
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -86,6 +95,9 @@ pub struct Contract {
 impl Contract {
     fn new(name: &'static str, work: Work) -> Self {
         Self { required: BTreeMap::from([(name, 1)]), optional: BTreeMap::new(), work, recipe_api: None, saved_schema: None }
+    }
+    pub(crate) fn in_suite(&mut self) {
+        self.required.insert("package.suite", 1);
     }
     pub fn required(&self) -> &BTreeMap<&'static str, u16> {
         &self.required
@@ -226,24 +238,37 @@ impl Descriptor {
         }
         Ok(target)
     }
-    /// Additional ceilings only. Neither unsupported operations nor missing handlers
-    /// can be made available by entering a higher number.
+    /// Check the current registered editor with optional, more restrictive ceilings.
     pub fn compatibility(&self, host: Host, limits: &BTreeMap<String, u16>) -> Result<Vec<String>, String> {
+        self.compatibility_with(Profile::builtin(host), limits)
+    }
+
+    pub fn compatibility_with(&self, profile: &Profile, limits: &BTreeMap<String, u16>) -> Result<Vec<String>, String> {
+        let host = profile.host;
         self.target(host)?;
-        for (&name, &required) in &self.contract.required {
-            if let Some(&max) = limits.get(name)
-                && max < required
+        let current = Profile::builtin(host);
+        for p in [current, profile] {
+            if !p.readers.iter().any(|s| s == self.status.schema) {
+                return Err(format!("{host:?} cannot read {}. Choose a compatible reader or earlier package.", self.status.schema));
+            }
+            if let Some([major, minor]) = self.contract.recipe_api
+                && (p.recipe_api[0] != major || p.recipe_api[1] < minor)
             {
-                return Err(format!("{host:?} needs {name} v{required}. The selected limit is {max}. Update the editor or simplify this entry."));
+                return Err(format!("This entry needs recipe API {major}.{minor}. Update {host:?} or use an earlier recipe."));
+            }
+        }
+        let available = |name: &str| current.level(name).min(profile.level(name)).min(limits.get(name).copied().unwrap_or(u16::MAX));
+        for (&name, &required) in &self.contract.required {
+            let max = available(name);
+            if max < required {
+                return Err(format!("{host:?} needs {name} v{required}. Profile supports v{max}. Update the editor or simplify this entry."));
             }
         }
         Ok(self
             .contract
             .optional
             .iter()
-            .filter_map(|(&name, &version)| {
-                limits.get(name).is_some_and(|&max| max < version).then(|| format!("{name} v{version} unavailable. Use the CPU preview."))
-            })
+            .filter_map(|(&name, &v)| (available(name) < v).then(|| format!("{name} v{v} unavailable. Use the CPU preview.")))
             .collect())
     }
 }

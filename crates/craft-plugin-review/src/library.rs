@@ -12,7 +12,7 @@ use std::{
 pub mod panel;
 pub use panel::Action;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub enum Host {
     EffectCraft,
     FilmCraft,
@@ -120,7 +120,7 @@ impl Review {
         self.describe(&mut Illustration::None)
     }
 
-    fn describe(&self, illustration: &mut Illustration) -> Result<Descriptor, String> {
+    pub(crate) fn describe(&self, illustration: &mut Illustration) -> Result<Descriptor, String> {
         let import = self.0.as_ref().ok_or("Open a package first.")?;
         let status = import.status();
         let title = status.id.rsplit('.').next().unwrap_or(&status.id).replace(['-', '_'], " ");
@@ -358,27 +358,26 @@ impl Catalog {
 
 fn inspect_file(path: &Path) -> Result<Vec<(Entry, Illustration)>, String> {
     let bytes = read_package(path)?;
-    let mut review = Review::default();
-    let mut inspect = |bytes: &[u8], suite: Option<Origin>| -> Result<_, String> {
-        review.import(bytes)?;
+    if !crate::suite::is_suite(&bytes) {
+        let mut review = Review::default();
+        review.import(&bytes)?;
         let mut illustration = Illustration::None;
         let descriptor = review.describe(&mut illustration)?;
-        Ok((Entry { path: path.to_owned(), descriptor, suite, conflict: false }, illustration))
-    };
-    if !crate::suite::is_suite(&bytes) {
-        return Ok(vec![inspect(&bytes, None)?]);
+        return Ok(vec![(Entry { path: path.to_owned(), descriptor, suite: None, conflict: false }, illustration)]);
     }
-    let suite = crate::suite::Suite::read(&bytes)?;
+    let mut illustrations = Vec::new();
+    let suite = crate::suite::Suite::inspect(&bytes, |sample| illustrations.push(sample))?;
+    let title = suite.title.clone();
     let origin = Origin { id: suite.id.clone(), version: suite.version, digest: suite.digest.clone() };
-    suite
-        .entries()
-        .iter()
-        .map(|d| {
-            let (mut entry, illustration) = inspect(suite.member(&d.status.id)?, Some(origin.clone()))?;
-            entry.descriptor.detail = format!("{} · {} · {}", suite.title, suite.id, entry.descriptor.detail);
-            Ok((entry, illustration))
+    Ok(suite
+        .into_entries()
+        .into_iter()
+        .zip(illustrations)
+        .map(|(mut descriptor, sample)| {
+            descriptor.detail = format!("{} · {} · {}", title, origin.id, descriptor.detail);
+            (Entry { path: path.to_owned(), descriptor, suite: Some(origin.clone()), conflict: false }, sample)
         })
-        .collect()
+        .collect())
 }
 
 #[derive(Debug)]

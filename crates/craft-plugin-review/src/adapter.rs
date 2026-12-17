@@ -216,12 +216,12 @@ pub struct Destination {
     pub compatible: Result<(), String>,
 }
 
+pub(crate) const CURRENT: [Adapter; 4] = [Adapter::EffectLayerV17, Adapter::FilmClipV17, Adapter::FilmDialogueV9, Adapter::CURRENT_PHOTO];
 impl Offer {
     pub fn destinations(&self) -> Vec<Destination> {
-        use Adapter::*;
         use Reference::*;
         let op = self.settings.operation();
-        [EffectLayerV17, FilmClipV17, FilmDialogueV9, Adapter::CURRENT_PHOTO]
+        CURRENT
             .into_iter()
             .filter(|adapter| adapter.operations().contains(&op))
             .map(|adapter| {

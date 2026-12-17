@@ -56,6 +56,9 @@ impl Suite {
         Self::read(&read_package(path)?)
     }
     pub fn read(bytes: &[u8]) -> Result<Self, String> {
+        Self::inspect(bytes, |_| {})
+    }
+    pub(crate) fn inspect(bytes: &[u8], mut sample: impl FnMut(crate::library::Illustration)) -> Result<Self, String> {
         let data = carrier::read(bytes, MAX_DECLARATION).ok_or("Choose a valid suite up to 64 KiB.")?;
         let manifest: Manifest = serde_json::from_slice(data).map_err(|_| "Open a multi-entry suite built by Studio or craft-ext.")?;
         if manifest.schema != SCHEMA_ID {
@@ -78,10 +81,17 @@ impl Suite {
             if !ids.insert(status.id.clone()) {
                 return Err(format!("Use a distinct ID for each entry and the suite. Duplicate: {}", status.id));
             }
-            entries.push(review.descriptor()?);
+            let mut illustration = crate::library::Illustration::None;
+            let mut descriptor = review.describe(&mut illustration)?;
+            descriptor.contract.in_suite();
+            sample(illustration);
+            entries.push(descriptor);
             packages.push(member);
         }
         Ok(Self { id: manifest.id, title: manifest.title, version: manifest.version, digest: package_digest(bytes), entries, packages })
+    }
+    pub(crate) fn into_entries(self) -> Vec<Descriptor> {
+        self.entries
     }
     pub fn entries(&self) -> &[Descriptor] {
         &self.entries
