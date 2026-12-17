@@ -119,7 +119,7 @@ impl Contract {
         match command {
             Surface(_) => contract.saved_schema = Some((Host::EffectCraft, 1)),
             Pattern(_) => contract.saved_schema = Some((Host::PhotoCraft, 1)),
-            Wipe(_) | Audio(_) => contract.saved_schema = Some((Host::FilmCraft, 1)),
+            Wipe(_) | Audio(_) | Spectrum(_) => contract.saved_schema = Some((Host::FilmCraft, 1)),
             Finish(f) => {
                 contract.required.insert("tool.matte", 1);
                 if f.retouch.is_some() {
@@ -283,6 +283,16 @@ mod tests {
         let mut review = Review::default();
         review.import(bytes).unwrap();
         review.descriptor().unwrap()
+    }
+
+    #[test]
+    fn saved_audio_instances_share_the_same_editor_schema() {
+        for bytes in [
+            include_bytes!("../../../examples/tools/RoomTone.craftplugin").as_slice(),
+            include_bytes!("../../../examples/tools/VoiceLift.craftplugin").as_slice(),
+        ] {
+            assert_eq!(inspect(bytes).contract.saved_schema, Some((Host::FilmCraft, 1)));
+        }
     }
 
     #[test]

@@ -23,7 +23,7 @@ impl Inspection {
     fn read(entry: &Entry) -> Result<Self, String> {
         let mut review = Review::default();
         entry.open(&mut review)?;
-        let descriptor = review.descriptor()?;
+        let descriptor = entry.descriptor.clone();
         let example = matching_example(&descriptor);
         Ok(Self { descriptor, example })
     }
@@ -139,6 +139,17 @@ impl Browser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inspecting_a_member_keeps_its_suite_origin_and_reader_requirement() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/suites");
+        let catalog = craft_plugin_review::library::Catalog::scan(&dir, || false).unwrap();
+        let entry = catalog.entries.iter().find(|e| e.descriptor.status.id == "studio.example.aureole").unwrap();
+        let shown = Inspection::read(entry).unwrap();
+        assert_eq!(shown.descriptor.contract.required()["package.suite"], 1);
+        assert!(shown.descriptor.detail.contains(&entry.suite.as_ref().unwrap().id));
+        assert!(!shown.descriptor.status.enabled);
+    }
 
     #[test]
     fn inspection_rechecks_bytes_and_replaces_previous_results() {
