@@ -27,7 +27,7 @@ impl Preset {
 }
 
 macro_rules! presets {
-    ($($key:literal => $file:literal, $command:pat;)+) => {
+    ($($key:literal => $file:literal, $command:pat,)+) => {
         pub const PRESETS: &[Preset] = &[$(Preset {
             key: $key,
             example: $file,
@@ -42,47 +42,47 @@ macro_rules! presets {
 }
 
 presets! {
-    "inspect" => "CleanSlate", Command::Inspect(_);
-    "remove-marker" => "ClearCue", Command::RemoveMarker { .. };
-    "remove-empty" => "ClearDraft", Command::RemoveEmptyLayer { .. };
-    "audio" => "VoiceLift", Command::Audio(_);
-    "cutnotes" => "JoinNotes", Command::CutNotes { .. };
-    "quiet" => "SilenceLift", Command::Quiet(_);
-    "emitter" => "Crosswind", Command::Emitter(_);
-    "matte" => "BrightPlate", Command::Matte(_);
-    "retouch" => "ToneSplit", Command::Retouch(_);
-    "stroke" => "SoftWeave", Command::Stroke { .. };
-    "curves" => "WarmPrint", Command::Curves(_);
-    "curvestack" => "SplitPrint", Command::CurveStack(_);
-    "place" => "PlacePrint", Command::Place { .. };
-    "fusion" => "DayWindow", Command::Fusion(_);
-    "notes" => "SendNotes", Command::ReviewNotes { .. };
-    "duplicate" => "BranchScene", Command::Duplicate { .. };
-    "clonekeys" => "RepeatKeys", Command::CloneKeys { .. };
-    "finish" => "SoftProof", Command::Finish(_);
-    "develop" => "ProtectSkies", Command::Develop(_);
-    "spectrum" => "RoomTone", Command::Spectrum(_);
-    "lighting" => "StudioRim", Command::Lighting { .. };
-    "reveal" => "InkSpread", Command::Reveal(_);
-    "match" => "BorrowLight", Command::Match(_);
-    "beats" => "MeasureLine", Command::Beats(_);
-    "flow" => "HalfStep", Command::Flow(_);
-    "filter" => "GreenRoom", Command::Filter(_);
-    "mix" => "ScreenPair", Command::Mix(_);
-    "guides" => "GridLines", Command::Guides(_);
-    "shake" => "HandheldShift", Command::Shake(_);
-    "delivery" => "ReviewMovie", Command::Delivery(_);
-    "pattern" => "MintIslands", Command::Pattern(_);
-    "surface" => "TidalPlane", Command::Surface(_);
-    "rig" => "ReachArm", Command::Rig(_);
-    "bodies" => "BlockFall", Command::Bodies(_);
-    "wipe" => "WindowSweep", Command::Wipe(_);
-    "restore" => "DustGuard", Command::Restore(_);
-    "picture" => "ProofFrame", Command::Picture(_);
-    "markers" => "Downstroke", Command::Markers(_);
-    "captions" => "HarborTitles", Command::Captions { .. };
-    "art" => "RibbonTransfer", Command::Art { .. };
-    "track" => "PinFollow", Command::Track { .. };
+    "inspect" => "CleanSlate", Command::Inspect(_),
+    "remove-marker" => "ClearCue", Command::RemoveMarker { .. },
+    "remove-empty" => "ClearDraft", Command::RemoveEmptyLayer { .. },
+    "audio" => "VoiceLift", Command::Audio(_),
+    "cutnotes" => "JoinNotes", Command::CutNotes { .. },
+    "quiet" => "SilenceLift", Command::Quiet(_),
+    "emitter" => "Crosswind", Command::Emitter(_),
+    "matte" => "BrightPlate", Command::Matte(_),
+    "retouch" => "ToneSplit", Command::Retouch(_),
+    "stroke" => "SoftWeave", Command::Stroke { .. },
+    "curves" => "WarmPrint", Command::Curves(_),
+    "curvestack" => "SplitPrint", Command::CurveStack(_),
+    "place" => "PlacePrint", Command::Place { .. },
+    "fusion" => "DayWindow", Command::Fusion(_),
+    "notes" => "SendNotes", Command::ReviewNotes { .. },
+    "duplicate" => "BranchScene", Command::Duplicate { .. },
+    "clonekeys" => "RepeatKeys", Command::CloneKeys { .. },
+    "finish" => "SoftProof", Command::Finish(_),
+    "develop" => "ProtectSkies", Command::Develop(_),
+    "spectrum" => "RoomTone", Command::Spectrum(_),
+    "lighting" => "StudioRim", Command::Lighting { .. },
+    "reveal" => "InkSpread", Command::Reveal(_),
+    "match" => "BorrowLight", Command::Match(_),
+    "beats" => "MeasureLine", Command::Beats(_),
+    "flow" => "HalfStep", Command::Flow(_),
+    "filter" => "GreenRoom", Command::Filter(_),
+    "mix" => "ScreenPair", Command::Mix(_),
+    "guides" => "GridLines", Command::Guides(_),
+    "shake" => "HandheldShift", Command::Shake(_),
+    "delivery" => "ReviewMovie", Command::Delivery(_),
+    "pattern" => "MintIslands", Command::Pattern(_),
+    "surface" => "TidalPlane", Command::Surface(_),
+    "rig" => "ReachArm", Command::Rig(_),
+    "bodies" => "BlockFall", Command::Bodies(_),
+    "wipe" => "WindowSweep", Command::Wipe(_),
+    "restore" => "DustGuard", Command::Restore(_),
+    "picture" => "ProofFrame", Command::Picture(_),
+    "markers" => "Downstroke", Command::Markers(_),
+    "captions" => "HarborTitles", Command::Captions { .. },
+    "art" => "RibbonTransfer", Command::Art { .. },
+    "track" => "PinFollow", Command::Track { .. },
 }
 
 pub fn starter(kind: &str, id: &str) -> Result<Tool, String> {

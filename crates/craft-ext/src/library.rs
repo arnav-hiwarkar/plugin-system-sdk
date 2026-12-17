@@ -10,7 +10,7 @@ use std::path::Path;
 struct Report<'a> {
     schema: &'static str,
     entries: Vec<Item<'a>>,
-    rejected: Vec<Issue<'a>>,
+    rejected: Vec<Issue>,
 }
 
 #[derive(Serialize)]
@@ -29,7 +29,7 @@ struct Example {
 }
 
 #[derive(Serialize)]
-struct Issue<'a> {
+struct Issue {
     file: String,
     reason: String,
 }
