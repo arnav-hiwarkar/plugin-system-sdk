@@ -29,6 +29,7 @@ impl Command {
         use Host::*;
         use Work::*;
         let (name, hosts, work): (&str, &'static [Host], Work) = match self {
+            Self::Inspect(_) => ("tool.inspect", &[EffectCraft, FilmCraft, PhotoCraft], Metadata),
             Self::Audio(_) => ("tool.audio", &[FilmCraft], Audio),
             Self::Spectrum(_) => ("tool.spectrum", &[FilmCraft], Audio),
             Self::Quiet(_) => ("tool.quiet", &[FilmCraft], Audio),

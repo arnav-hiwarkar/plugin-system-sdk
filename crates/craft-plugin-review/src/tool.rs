@@ -62,6 +62,7 @@ pub enum Command {
     Rig(rig::Rig),
     Bodies(bodies::Settings),
     Wipe(frames::Wipe),
+    Inspect(crate::inspection::Rules),
     Restore(frames::Restore),
     Picture(Picture),
     Markers(cues::OnsetControls),
@@ -155,6 +156,7 @@ impl Command {
             Self::Rig(r) => r.validate(),
             Self::Bodies(b) => b.validate(),
             Self::Wipe(w) => w.validate().map_err(|_| "Check the sweep angle and softness."),
+            Self::Inspect(rules) => rules.validate(),
             Self::Restore(r) => r.validate().map_err(|_| "Check the excursion and agreement thresholds."),
             Self::Picture(p) => return p.validate(),
             Self::Markers(m) => cues::Onsets::new(48_000, *m).map(|_| ()).map_err(|_| "Check the transient threshold and interval."),
@@ -203,6 +205,7 @@ impl Command {
             Self::Rig(_) => "Two-bone rig",
             Self::Bodies(_) => "Rigid bodies",
             Self::Wipe(_) => "Wipe",
+            Self::Inspect(_) => "Inspect layout",
             Self::Restore(_) => "Temporal repair",
             Self::Picture(_) => "QOI snapshot",
             Self::Markers(_) => "Transient markers",
@@ -251,6 +254,7 @@ impl Command {
             Self::Rig(_) => "Sample approved controller transforms and bake rotations on two bones.",
             Self::Bodies(_) => "Read selected shapes and bake their positions and rotations.",
             Self::Wipe(_) => "Read both approved sources and apply one transition.",
+            Self::Inspect(_) => "Read item count, names, visibility, locks and canvas dimensions on one approved target. Show a private report only.",
             Self::Restore(_) => "Read adjacent frames within the shot and apply one repair.",
             Self::Picture(_) => "Write one reviewed image to a new local file you choose.",
             Self::Markers(_) => "Read approved audio and add transient markers.",
@@ -266,6 +270,9 @@ impl Command {
             .iter()
             .map(|&host| {
                 let (menu, selection) = match self {
+                    Self::Inspect(_) if host == FilmCraft => ("Clip → Inspect Sequence…", "Open one sequence to review its layout."),
+                    Self::Inspect(_) if host == PhotoCraft => ("Filter → Plugins → Plugin Package…", "Open one document to review its layers."),
+                    Self::Inspect(_) => ("Effect → Plugin Package…", "Open one composition to review its layers."),
                     Self::ReviewNotes { export:true } => ("Clip → Captions and Markers…", "Choose the sequence range and a new local review sheet for its comments."),
                     Self::ReviewNotes { export:false } => ("Clip → Captions and Markers…", "Choose the sequence range and a local review sheet. Existing markers are protected."),
                     Self::Fusion(_) => ("Filter → Plugins → Plugin Package…", "Activate the top of three adjacent linear sRGB float exposures. Deselect before merging."),
@@ -347,6 +354,7 @@ impl Command {
                 Target {
                     host,
                     route: match (host, self) {
+                        (FilmCraft, Self::Inspect(_)) => Route::Inspection,
                         (FilmCraft, Self::Delivery(_)) => Route::Delivery,
                         (FilmCraft, Self::Audio(_) | Self::Spectrum(_)) => Route::Audio,
                         (FilmCraft, Self::Quiet(_) | Self::CutNotes { .. }) => Route::Pauses,

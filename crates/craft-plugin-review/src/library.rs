@@ -31,6 +31,7 @@ pub enum Route {
     Tool,
     Audio,
     Pauses,
+    Inspection,
     Cues,
     Transition,
     Repair,
@@ -46,7 +47,15 @@ impl Route {
             || (self == Self::Tool
                 && matches!(
                     offered,
-                    Self::Audio | Self::Pauses | Self::Cues | Self::Transition | Self::Repair | Self::Snapshot | Self::Delivery | Self::Curves
+                    Self::Audio
+                        | Self::Inspection
+                        | Self::Pauses
+                        | Self::Cues
+                        | Self::Transition
+                        | Self::Repair
+                        | Self::Snapshot
+                        | Self::Delivery
+                        | Self::Curves
                 ))
     }
 }
@@ -126,7 +135,12 @@ impl Review {
                     status,
                     operation: tool.command.name().into(),
                     permission: tool.command.permission().into(),
-                    detail: "One native operation · review each input before enabling".into(),
+                    detail: if matches!(&tool.command, crate::tool::Command::Inspect(_)) {
+                        "Read-only · no document changes or file access"
+                    } else {
+                        "One native operation · review each input before enabling"
+                    }
+                    .into(),
                     targets: tool.command.targets(),
                 })
             }

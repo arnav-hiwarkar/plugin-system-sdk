@@ -198,6 +198,7 @@ impl Designer {
                 Ok(info) => {
                     ui.strong(info.operation);
                     ui.label(info.detail);
+                    ui.label(info.contract.summary());
                     for target in info.targets {
                         ui.label(target_line(&target));
                     }
@@ -466,6 +467,28 @@ fn fields(ui: &mut Ui, tool: &mut Tool) -> Option<Result<String, String>> {
             ui.add(egui::Slider::new(&mut q.min_pause_ms, q.window_ms..=60_000).text("Minimum pause (ms)"));
             ui.add(egui::Slider::new(&mut q.after_ms, 0..=10_000).text("Keep after speech (ms)"));
             ui.add(egui::Slider::new(&mut q.before_ms, 0..=10_000).text("Keep before speech (ms)"));
+        }
+        Command::Inspect(r) => {
+            ui.label("Read-only report for one approved canvas");
+            ui.checkbox(&mut r.duplicate_names, "Flag duplicate names");
+            ui.checkbox(&mut r.empty_names, "Flag unnamed items");
+            ui.checkbox(&mut r.hidden, "Flag hidden or disabled items");
+            ui.checkbox(&mut r.locked, "Flag locked items");
+            ui.add(egui::Slider::new(&mut r.max_items, 0..=4096).text("Item target"));
+            ui.horizontal_wrapped(|ui| {
+                let label = ui.label("Pixel target").id;
+                ui.add(egui::DragValue::new(&mut r.max_pixels).range(0..=1_000_000_000)).labelled_by(label);
+                if ui.button("1080p").clicked() {
+                    r.max_pixels = 1920 * 1080;
+                }
+                if ui.button("UHD").clicked() {
+                    r.max_pixels = 3840 * 2160;
+                }
+                if ui.button("Reset rules").clicked() {
+                    *r = Default::default();
+                }
+            });
+            ui.weak("Zero skips that target. Reports never change the project.");
         }
         Command::Quiet(q) => {
             ui.add(egui::Slider::new(&mut q.min_pause_ms, q.window_ms..=60_000).text("Minimum pause (ms)"));
