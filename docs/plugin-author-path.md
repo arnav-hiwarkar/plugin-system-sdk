@@ -8,6 +8,35 @@ Use the kit and editors from the same local handoff. These are development inter
 The source and package pairs in [examples/recipes](../examples/recipes/) are ready for the
 editor workflow. The desktop builds are local development builds.
 
+## Check compatibility before sharing
+
+Choose one editor and a single package or suite. From the SDK root, try
+
+```sh
+craft-ext compatibility examples/cards/GuestCard.craftplugin --for photocraft
+craft-ext compatibility examples/recipes/Aureole.craftplugin --for effectcraft --limit gpu.preview=0 --json
+craft-ext compatibility examples/tools/Crosswind.craftplugin --for filmcraft
+```
+
+The check uses the SDK's current editor capabilities. It reads the package
+without opening media, enabling plugins or granting access. Repeat
+`--limit capability=version` for distinct capabilities to simulate a more
+restricted editor. Zero disables a capability. A higher limit cannot add
+support. For example, disabling `ui.card` refuses Guest Card, while disabling
+optional `gpu.preview` lets Aureole use a fallback.
+
+For each entry, check the editor menu, required selection and requested access.
+A refusal affects only that entry. Read the reason before changing the package
+or choosing another editor. A compatible result still requires review in the editor.
+
+With `--json`, the `craft.compatibility.1` report includes the host, requested
+limits, package identity and ordered entries. Each entry includes its descriptor
+and contract, requirements summary, role, menu, selection and decision.
+A missing editor target has a null role, menu and selection. Check each
+`decision` for `compatible`, `fallback` with `notices`, or `refused` with a
+`reason`. Exit zero means the report completed, even with refusals. Invalid
+arguments and unreadable or invalid packages fail without a report.
+
 ## Ship several plugins in one suite
 
 From the kit root, try two bundled recipes. Replace the example ID with one you own

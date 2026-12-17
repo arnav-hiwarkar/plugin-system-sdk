@@ -1,5 +1,6 @@
 mod audit;
 mod card;
+mod compatibility;
 mod golden;
 mod library;
 mod suite;
