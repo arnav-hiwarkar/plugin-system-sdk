@@ -23,10 +23,15 @@ pub use author::{
 mod adapter;
 pub use adapter::Adapter;
 pub use adapter::Destination;
+pub mod art;
 mod canvas;
 pub mod card;
+pub mod picture;
+pub use craft_field as field;
 mod carrier;
 mod controls;
+pub use craft_field::easing;
+mod easing_panel;
 pub mod library;
 pub mod panel;
 mod variation;

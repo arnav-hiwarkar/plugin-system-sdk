@@ -1,0 +1,8 @@
+{
+  "source": "luminance",
+  "range": [0.65, 1.0],
+  "falloff": 0.2,
+  "invert": false,
+  "limit_to_selection": false,
+  "operation": "replace_mask"
+}

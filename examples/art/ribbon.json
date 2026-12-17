@@ -1,0 +1,22 @@
+{
+  "schema": "craft.art.1",
+  "origin": "effect_craft",
+  "canvas": [640, 480],
+  "to_canvas": [2, 0, 0, 3, 20, 30],
+  "subpaths": [
+    {
+      "closed": false,
+      "knots": [
+        {"anchor": [10, 20], "in_ctrl": [9, 18], "out_ctrl": [11, 22], "smooth": true},
+        {"anchor": [120, 60], "in_ctrl": [80, 110], "out_ctrl": [120, 60], "smooth": false}
+      ]
+    },
+    {
+      "closed": true,
+      "knots": [
+        {"anchor": [120, 60], "in_ctrl": [130, 80], "out_ctrl": [130, 40], "smooth": false},
+        {"anchor": [150, 60], "in_ctrl": [140, 40], "out_ctrl": [140, 80], "smooth": false}
+      ]
+    }
+  ]
+}

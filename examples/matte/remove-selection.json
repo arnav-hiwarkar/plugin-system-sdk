@@ -1,0 +1,8 @@
+{
+  "source": "selection",
+  "range": null,
+  "falloff": 0.0,
+  "invert": false,
+  "limit_to_selection": false,
+  "operation": "subtract_mask"
+}

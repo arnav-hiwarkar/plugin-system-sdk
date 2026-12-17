@@ -1,0 +1,13 @@
+{
+  "steps": 360,
+  "stride": 4,
+  "gravity": [0, 980],
+  "floor": 1080,
+  "bounce": 0.35,
+  "friction": 0.4,
+  "seed": 72,
+  "force": 35,
+  "joints": [
+    { "a": 0, "b": 1, "anchor_a": [0, 0], "anchor_b": [0, -30], "length": 240 }
+  ]
+}
