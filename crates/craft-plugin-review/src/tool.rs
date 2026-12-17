@@ -164,7 +164,7 @@ impl Command {
 
     pub fn permission(&self) -> &'static str {
         match self {
-            Self::Quiet(_) => "Read approved audio and trim the reviewed linked sequence ranges.",
+            Self::Quiet(_) => "Read approved audio, trim linked ranges and remap only approved caption tracks.",
             Self::Emitter(_) => "Sample the approved emission source and bake a particle layer.",
             Self::Audio(_) => "Read one audio clip and insert a local processing chain.",
             Self::Retouch(_) => "Read selected pixels and create a separate retouched layer with editable coverage.",
@@ -173,7 +173,7 @@ impl Command {
             Self::Beats(_) => "Analyze approved audio and insert the reviewed beat grid as editable markers.",
             Self::Mix(_) => "Read two approved layers. Apply changes their blend or replaces their visibility with one blended layer.",
             Self::Curves(_) => "Review an approved image area or clip and add one editable native curve adjustment.",
-            Self::CurveStack(_) => "Read selected pixels and create two to four editable curve layers with the approved mask.",
+            Self::CurveStack(_) => "Use selection coverage to mask two to four editable curve layers. The editor previews the resulting composite.",
             Self::Filter(_) => "Read approved pixels and apply a key or sort filter to the reviewed target.",
             Self::Flow(_) => "Read adjacent frames within the approved shot and apply interpolated motion or blur.",
             Self::Guides(_) => "Read the approved bounds and add layout guides.",
@@ -225,9 +225,14 @@ impl Command {
                     Self::Mix(_) => {
                         ("Filter → Plugins → Plugin Package…", "Activate the upper of two adjacent full-canvas RGB layers. Apply hides both inputs.")
                     }
-                    Self::Curves(_) | Self::Filter(_) if host == PhotoCraft => {
+                    Self::CurveStack(_) | Self::Curves(_) | Self::Filter(_) if host == PhotoCraft => {
                         ("Filter → Plugins → Plugin Package…", "Select pixels on an unlocked top-level 8-bit sRGB layer.")
                     }
+                    Self::Curves(_) => ("Clip → Curve Adjustment…", "Select one visible movie or still without a transition or existing grade. A selected shape mask will be copied."),
+                    Self::Filter(_) => ("Effect → Plugin Package…", "Select one unlocked visible 2D layer with square pixels. Adjustment layers are unavailable."),
+                    Self::Flow(_) if host == EffectCraft => ("Effect → Plugin Package…", "Select one progressive sRGB movie. Set the playhead and work area end for a bake of up to 24 frames."),
+                    Self::Beats(_) if host == EffectCraft => ("Effect → Plugin Package…", "Position the playhead and approve one PCM16 WAV file."),
+                    Self::Beats(_) => ("Clip → Captions and Markers…", "Select one online audio clip and review its proposed sequence markers."),
                     Self::Flow(_) if host == FilmCraft => {
                         ("Clip → Temporal Repair…", "Select one online movie without transitions. Approve the current and following frames.")
                     }
@@ -244,7 +249,7 @@ impl Command {
                     }
                     Self::Delivery(_) => ("Effect → Plugin Package…", "Choose a managed Rec. 709 composition. The new queue item starts unchecked."),
                     Self::Wipe(_) if host == EffectCraft => {
-                        ("Effect → Plugin Package…", "Select two full-frame opaque solids with at least three overlapping frames.")
+                        ("Effect → Plugin Package…", "Select two full-frame opaque solids or two distinct opaque files with at least three overlapping frames. Approve each file separately.")
                     }
                     Self::Matte(_) => ("Filter → Plugins → Plugin Package…", "Select a supported raster and an editable destination."),
                     Self::Rig(_) => ("Effect → Plugin Package…", "Select the two bones and their controllers in order."),
@@ -255,7 +260,7 @@ impl Command {
                     Self::Art { .. } if host == PhotoCraft => {
                         ("Filter → Plugins → Plugin Package…", "Select a work or saved path to export, or place paths in the current RGB document.")
                     }
-                    Self::Wipe(_) if host == FilmCraft => ("Clip → Package Wipe…", "Choose two adjacent clips with at least six frames of handles."),
+                    Self::Wipe(_) if host == FilmCraft => ("Clip → Package Wipe…", "Choose two adjacent clips. Set at least three frames and check the source handles for your cut alignment."),
                     Self::Picture(p) if host == FilmCraft && p.profile == crate::picture::Profile::Srgb => {
                         ("File → Export → QOI Snapshot…", "Pause the sequence at a frame and choose a new local .qoi file.")
                     }
