@@ -99,7 +99,9 @@ enum ReviewedPackage {
 }
 
 #[derive(Debug, Default)]
-pub struct Review(Option<Import>);
+pub struct Review(Option<Import>, bool);
+
+mod safe_mode;
 
 impl Review {
     pub fn has_package(&self) -> bool {

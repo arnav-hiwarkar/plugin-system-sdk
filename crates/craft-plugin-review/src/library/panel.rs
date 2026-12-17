@@ -186,6 +186,9 @@ macro_rules! library_panel {
         ) -> Option<$crate::library::Action> {
             use $crate::library::{Action, Host};
             const PAGE: usize = 4;
+            if host != Host::Studio && $crate::Review::safe_start() {
+                ui.label("Inspection only · Package access is off. Restart without CRAFT_PLUGIN_SAFE_MODE=1 to enable packages.");
+            }
             if library.poll() {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(80));
             }

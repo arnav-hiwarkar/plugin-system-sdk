@@ -715,6 +715,9 @@ impl Review {
 
     // Check the container once at consent, never per frame or paint event.
     pub(super) fn verify_source(&self) -> Result<(), String> {
+        if self.is_inspection_only() {
+            return Err("Plugin access is off in inspection-only mode. Return to normal mode and review the package again.".into());
+        }
         let import = self.0.as_ref().ok_or(STALE)?;
         if import.identity.revoked.load(Ordering::Acquire) {
             return Err(STALE.into());
