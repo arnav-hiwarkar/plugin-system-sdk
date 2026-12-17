@@ -190,7 +190,20 @@ impl Command {
                     Self::Stroke { .. } => ("Filter → Plugins → Plugin Package…", "Make a pixel selection and choose an editable raster mask."),
                     Self::Pattern(_) => ("Filter → Plugins → Plugin Package…", "Open an editable RGB document and choose tile dimensions."),
                     Self::Restore(_) => ("Clip → Temporal Repair…", "Choose a file-backed shot and review its neighboring frames."),
-                    Self::Matte(m) if m.operation == matte::Operation::CreateChannel => ("", ""),
+                    Self::Matte(m) if m.operation == matte::Operation::CreateChannel => {
+                        ("Filter → Plugins → Plugin Package…", "Choose a new alpha channel name and polarity.")
+                    }
+                    Self::Guides(_) if host == PhotoCraft => ("Filter → Plugins → Plugin Package…", "Choose the canvas or current selection bounds."),
+                    Self::Guides(_) => ("Effect → Plugin Package…", "Open a composition and review the additional guide positions."),
+                    Self::Shake(_) => ("Effect → Plugin Package…", "Select one precomposition. Any shutter changes need separate approval."),
+                    Self::Surface(_) => ("Effect → Plugin Package…", "Choose a square-pixel composition for the mesh."),
+                    Self::Delivery(_) if host == FilmCraft => {
+                        ("File → Export → Delivery Settings…", "Choose an active sequence and review the frame range.")
+                    }
+                    Self::Delivery(_) => ("Effect → Plugin Package…", "Choose a managed Rec. 709 composition. The new queue item starts unchecked."),
+                    Self::Wipe(_) if host == EffectCraft => {
+                        ("Effect → Plugin Package…", "Select two full-frame opaque solids with at least three overlapping frames.")
+                    }
                     Self::Matte(_) => ("Filter → Plugins → Plugin Package…", "Select a supported raster and an editable destination."),
                     Self::Rig(_) => ("Effect → Plugin Package…", "Select the two bones and their controllers in order."),
                     Self::Bodies(_) => ("Effect → Plugin Package…", "Select unlocked planar bodies in joint order."),

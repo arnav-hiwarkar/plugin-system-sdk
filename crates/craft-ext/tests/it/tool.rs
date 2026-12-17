@@ -58,7 +58,11 @@ fn mixed_and_unavailable_targets_stay_explicit_and_off() {
         ("retouch", vec![(PhotoCraft, true)]),
         ("pattern", vec![(PhotoCraft, true)]),
         ("restore", vec![(FilmCraft, true)]),
-        ("surface", vec![(EffectCraft, false)]),
+        ("surface", vec![(EffectCraft, true)]),
+        ("guides", vec![(EffectCraft, true), (PhotoCraft, true)]),
+        ("delivery", vec![(EffectCraft, true), (FilmCraft, true)]),
+        ("shake", vec![(EffectCraft, true)]),
+        ("wipe", vec![(EffectCraft, true), (FilmCraft, true)]),
     ] {
         let root = tempdir().unwrap();
         let tool = craft_ext::tool::starter(key, "org.example.demo").unwrap();
