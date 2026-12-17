@@ -132,6 +132,11 @@ impl Contract {
             surface_kind: None,
         }
     }
+    /// The optional, package-specific editor for an existing native result.
+    pub fn saved_reader(&self) -> Option<&'static str> {
+        self.record.map(|record| record.key)
+    }
+
     /// Add the suite reader requirement when previewing a single member in an authoring tool.
     pub fn in_suite(&mut self) {
         self.required.insert("package.suite", 1);

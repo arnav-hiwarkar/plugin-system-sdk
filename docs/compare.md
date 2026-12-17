@@ -16,3 +16,9 @@ For individual builds, pass the previous file first and the candidate second. Tw
 The JSON report uses `craft.update.1`. Each entry has prior and candidate descriptors where present. Inspect `new_required` for added or raised minimum levels and `regressions` for lost support or new fallbacks against the SDK's built-in editor profiles. A changed saved schema calls for a reopen check on a copy of a real project. The report cannot prove migration works.
 
 Comparison reads two bounded files. A successful command means both inputs were readable and validated. It neither verifies authorship nor installs, enables or grants access. Review each candidate entry separately before use.
+
+Check `saved_reader_changed` and `surface_kind_changed` as well as the schema
+number. VoiceLift and RoomTone use different editing paths even when both
+records say version 1. Wave sheets and twisted ribbons share a record reader
+but cannot replace one another through a Surface update. A comparison describes
+both sides. The editor still validates the actual saved object before editing.

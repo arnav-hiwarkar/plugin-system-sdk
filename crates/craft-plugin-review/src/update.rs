@@ -55,6 +55,8 @@ pub struct Entry {
     pub reader_changed: bool,
     pub recipe_api_changed: bool,
     pub saved_schema_changed: bool,
+    pub saved_reader_changed: bool,
+    pub surface_kind_changed: bool,
     pub regressions: Vec<Regression>,
 }
 
@@ -83,7 +85,7 @@ fn inspect(bytes: &[u8]) -> Result<(Package, Vec<Descriptor>), String> {
     Ok((Package::single(&d), vec![d]))
 }
 
-fn entry(prior: Option<Descriptor>, candidate: Option<Descriptor>) -> Entry {
+pub(crate) fn entry(prior: Option<Descriptor>, candidate: Option<Descriptor>) -> Entry {
     let a = prior.as_ref();
     let b = candidate.as_ref();
     let change = match (a, b) {
@@ -124,6 +126,8 @@ fn entry(prior: Option<Descriptor>, candidate: Option<Descriptor>) -> Entry {
         reader_changed: a.map(|d| d.status.schema) != b.map(|d| d.status.schema),
         recipe_api_changed: a.and_then(|d| d.contract.recipe_api) != b.and_then(|d| d.contract.recipe_api),
         saved_schema_changed: a.and_then(|d| d.contract.saved_schema) != b.and_then(|d| d.contract.saved_schema),
+        saved_reader_changed: a.and_then(|d| d.contract.saved_reader()) != b.and_then(|d| d.contract.saved_reader()),
+        surface_kind_changed: a.and_then(|d| d.contract.surface_kind) != b.and_then(|d| d.contract.surface_kind),
         prior,
         candidate,
         new_required,
@@ -172,36 +176,52 @@ impl Report {
             lines.push("Different package IDs · verify the intended replacement.".into());
         }
         for e in &self.entries {
-            let a = e.prior.as_ref();
-            let b = e.candidate.as_ref();
-            lines.push(format!("{:?} entry", e.change));
-            for (side, d) in [("Prior", a), ("Candidate", b)] {
-                if let Some(d) = d {
-                    lines.push(format!("  {side} · {} · {}", Package::single(d).label(), d.operation));
-                }
+            lines.extend(e.lines());
+        }
+        lines
+    }
+}
+
+impl Entry {
+    pub(crate) fn lines(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        let a = self.prior.as_ref();
+        let b = self.candidate.as_ref();
+        lines.push(format!("{:?} entry", self.change));
+        for (side, d) in [("Prior", a), ("Candidate", b)] {
+            if let Some(d) = d {
+                lines.push(format!("  {side} · {} · {}", Package::single(d).label(), d.operation));
             }
-            if e.permission_changed {
-                let permission = |d: Option<&Descriptor>| d.map_or("none", |d| d.permission.as_str()).to_owned();
-                lines.push(format!("  Requested access · {} → {}", permission(a), permission(b)));
-            }
-            for (name, level) in &e.new_required {
-                lines.push(format!("  New requirement · {name} v{level}"));
-            }
-            if e.reader_changed {
-                lines.push(format!("  Reader schema · {} → {}", a.map_or("none", |d| d.status.schema), b.map_or("none", |d| d.status.schema)));
-            }
-            if e.recipe_api_changed {
-                let api = |d: Option<&Descriptor>| d.and_then(|d| d.contract.recipe_api).map_or_else(|| "none".into(), |[x, y]| format!("{x}.{y}"));
-                lines.push(format!("  Recipe API · {} → {}", api(a), api(b)));
-            }
-            if e.saved_schema_changed {
-                let saved =
-                    |d: Option<&Descriptor>| d.and_then(|d| d.contract.saved_schema).map_or_else(|| "none".into(), |(h, v)| format!("{h:?} v{v}"));
-                lines.push(format!("  Saved data schema · {} → {}", saved(a), saved(b)));
-            }
-            for loss in &e.regressions {
-                lines.push(format!("  Reduced support · {:?} · {}", loss.host, loss.reason));
-            }
+        }
+        if self.permission_changed {
+            let permission = |d: Option<&Descriptor>| d.map_or("none", |d| d.permission.as_str()).to_owned();
+            lines.push(format!("  Requested access · {} → {}", permission(a), permission(b)));
+        }
+        for (name, level) in &self.new_required {
+            lines.push(format!("  New requirement · {name} v{level}"));
+        }
+        if self.reader_changed {
+            lines.push(format!("  Reader schema · {} → {}", a.map_or("none", |d| d.status.schema), b.map_or("none", |d| d.status.schema)));
+        }
+        if self.recipe_api_changed {
+            let api = |d: Option<&Descriptor>| d.and_then(|d| d.contract.recipe_api).map_or_else(|| "none".into(), |[x, y]| format!("{x}.{y}"));
+            lines.push(format!("  Recipe API · {} → {}", api(a), api(b)));
+        }
+        if self.saved_reader_changed {
+            let reader = |d: Option<&Descriptor>| d.and_then(|d| d.contract.saved_reader()).unwrap_or("none");
+            lines.push(format!("  Saved editor · {} → {}", reader(a), reader(b)));
+        }
+        if self.surface_kind_changed {
+            let shape = |d: Option<&Descriptor>| d.and_then(|d| d.contract.surface_kind).map_or_else(|| "none".into(), |s| format!("{s:?}"));
+            lines.push(format!("  Surface type · {} → {}. Keep existing geometry separate.", shape(a), shape(b)));
+        }
+        if self.saved_schema_changed {
+            let saved =
+                |d: Option<&Descriptor>| d.and_then(|d| d.contract.saved_schema).map_or_else(|| "none".into(), |(h, v)| format!("{h:?} v{v}"));
+            lines.push(format!("  Saved data schema · {} → {}", saved(a), saved(b)));
+        }
+        for loss in &self.regressions {
+            lines.push(format!("  Reduced support · {:?} · {}", loss.host, loss.reason));
         }
         lines
     }
@@ -213,6 +233,24 @@ mod tests {
     use crate::tool::Tool;
     const CARD: &[u8] = include_bytes!("../../../examples/cards/GuestCard.craftplugin");
     const AUDIO: &[u8] = include_bytes!("../../../examples/tools/VoiceLift.craftplugin");
+
+    #[test]
+    fn equal_schema_numbers_do_not_make_different_editors_interchangeable() {
+        let mut room = Tool::read(include_bytes!("../../../examples/tools/RoomTone.json")).unwrap();
+        room.id = "studio.example.voice-lift".into();
+        let report = compare(AUDIO, &room.pack().unwrap()).unwrap();
+        assert!(!report.entries[0].saved_schema_changed);
+        assert!(report.entries[0].saved_reader_changed);
+        assert!(report.lines().iter().any(|line| line.contains("state.audio → state.spectrum")));
+
+        let old = include_bytes!("../../../examples/tools/TidalPlane.craftplugin");
+        let mut ribbon = Tool::read(include_bytes!("../../../examples/tools/SilkHelix.json")).unwrap();
+        ribbon.id = Tool::read(include_bytes!("../../../examples/tools/TidalPlane.json")).unwrap().id;
+        let report = compare(old, &ribbon.pack().unwrap()).unwrap();
+        assert!(!report.entries[0].saved_schema_changed && !report.entries[0].saved_reader_changed);
+        assert!(report.entries[0].surface_kind_changed);
+        assert!(report.lines().iter().any(|line| line.contains("WaveSheet → TwistedRibbon")));
+    }
 
     #[test]
     fn worked_updates_keep_the_instance_schema_and_host_requirements() {

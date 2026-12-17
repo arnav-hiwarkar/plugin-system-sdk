@@ -23,3 +23,9 @@ Choose **Cancel import** to return to your draft or **Convert to editable tool**
 The converted tool stays unsaved until you choose **Save JSON and .craftplugin…**. Changes to the controls update the package inspection and digest. Use **Advanced JSON** for precise settings. The editable declaration must fit 16 KiB. Choose a folder where both output names are unused. A failed save leaves your changes in the designer.
 
 Keep the original graph separately. Saving creates tool JSON and the matching package. It does not write graph connections or modify the input. To pick up later graph changes, open the file again and review the new result.
+
+For a separate, editable copy of the graph after changes, use **Save operation
+graph copy…** and choose an unused path. The copy uses generated step names
+and preserves the order and values of the current tool. Studio checks the
+compiled bytes against the tool before writing. The copy does not mark a
+tool or package as saved. See [graph export and limits](compose.md#go-back-from-a-tool-to-editable-steps).
