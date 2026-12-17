@@ -28,6 +28,8 @@
 //! compressed frame, and the muxer asks for them after the first group of frames.
 
 mod hdr;
+#[cfg(feature = "metal")]
+pub mod metal;
 
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::panic::AssertUnwindSafe;

@@ -6,11 +6,17 @@ license.workspace = true
 rust-version.workspace = true
 publish = false
 
+[features]
+metal = ["dep:wgpu", "dep:objc2-metal"]
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-core-foundation = "0.3.2"
 objc2-core-media = "0.3.2"
 objc2-core-video = "0.3.2"
 objc2-video-toolbox = "0.3.2"
+
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "metal"], optional = true }
+objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLTexture"], optional = true }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
