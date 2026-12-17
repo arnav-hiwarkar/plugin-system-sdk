@@ -468,6 +468,11 @@ fn fields(ui: &mut Ui, tool: &mut Tool) -> Option<Result<String, String>> {
             ui.add(egui::Slider::new(&mut q.after_ms, 0..=10_000).text("Keep after speech (ms)"));
             ui.add(egui::Slider::new(&mut q.before_ms, 0..=10_000).text("Keep before speech (ms)"));
         }
+        Command::RemoveMarker { prefix } | Command::RemoveEmptyLayer { prefix } => {
+            ui.label("Match names starting with");
+            ui.add(egui::TextEdit::singleline(prefix).char_limit(32));
+            ui.weak("Literal text only. The artist chooses one item and separately confirms removal. No bulk changes.");
+        }
         Command::Inspect(r) => {
             ui.label("Read-only report for one approved canvas");
             ui.checkbox(&mut r.duplicate_names, "Flag duplicate names");

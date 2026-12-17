@@ -42,6 +42,8 @@ macro_rules! presets {
 
 presets! {
     "inspect" => "CleanSlate", Command::Inspect(_);
+    "remove-marker" => "ClearCue", Command::RemoveMarker { .. };
+    "remove-empty" => "ClearDraft", Command::RemoveEmptyLayer { .. };
     "audio" => "VoiceLift", Command::Audio(_);
     "cutnotes" => "JoinNotes", Command::CutNotes { .. };
     "quiet" => "SilenceLift", Command::Quiet(_);

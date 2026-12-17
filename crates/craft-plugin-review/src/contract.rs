@@ -41,6 +41,8 @@ macro_rules! register_tools {
 }
 
 register_tools! {
+    Command::RemoveMarker { .. } => ("tool.remove_marker", &[EffectCraft, FilmCraft], Metadata),
+    Command::RemoveEmptyLayer { .. } => ("tool.remove_empty_layer", &[PhotoCraft], Pixels),
     Command::Inspect(_) => ("tool.inspect", &[EffectCraft, FilmCraft, PhotoCraft], Metadata),
     Command::Audio(_) => ("tool.audio", &[FilmCraft], Audio),
     Command::Spectrum(_) => ("tool.spectrum", &[FilmCraft], Audio),

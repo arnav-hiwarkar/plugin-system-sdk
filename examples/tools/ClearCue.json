@@ -1,0 +1,15 @@
+{
+  "schema": "craft.tool.1",
+  "id": "studio.example.clear-cue",
+  "version": [
+    1,
+    0,
+    0
+  ],
+  "title": "Clear Cue",
+  "command": {
+    "RemoveMarker": {
+      "prefix": "Draft ·"
+    }
+  }
+}

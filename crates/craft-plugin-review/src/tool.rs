@@ -63,6 +63,8 @@ pub enum Command {
     Bodies(bodies::Settings),
     Wipe(frames::Wipe),
     Inspect(crate::inspection::Rules),
+    RemoveMarker { prefix: String },
+    RemoveEmptyLayer { prefix: String },
     Restore(frames::Restore),
     Picture(Picture),
     Markers(cues::OnsetControls),
@@ -157,6 +159,13 @@ impl Command {
             Self::Bodies(b) => b.validate(),
             Self::Wipe(w) => w.validate().map_err(|_| "Check the sweep angle and softness."),
             Self::Inspect(rules) => rules.validate(),
+            Self::RemoveMarker { prefix } | Self::RemoveEmptyLayer { prefix } => {
+                if prefix.trim().is_empty() || prefix.chars().count() > 32 || prefix.chars().any(char::is_control) {
+                    Err("Choose a nonblank literal prefix of up to 32 printable characters.")
+                } else {
+                    Ok(())
+                }
+            }
             Self::Restore(r) => r.validate().map_err(|_| "Check the excursion and agreement thresholds."),
             Self::Picture(p) => return p.validate(),
             Self::Markers(m) => cues::Onsets::new(48_000, *m).map(|_| ()).map_err(|_| "Check the transient threshold and interval."),
@@ -206,6 +215,8 @@ impl Command {
             Self::Bodies(_) => "Rigid bodies",
             Self::Wipe(_) => "Wipe",
             Self::Inspect(_) => "Inspect layout",
+            Self::RemoveMarker { .. } => "Remove one draft marker",
+            Self::RemoveEmptyLayer { .. } => "Remove one empty layer",
             Self::Restore(_) => "Temporal repair",
             Self::Picture(_) => "QOI snapshot",
             Self::Markers(_) => "Transient markers",
@@ -254,6 +265,12 @@ impl Command {
             Self::Rig(_) => "Sample approved controller transforms and bake rotations on two bones.",
             Self::Bodies(_) => "Read selected shapes and bake their positions and rotations.",
             Self::Wipe(_) => "Read both approved sources and apply one transition.",
+            Self::RemoveMarker { .. } => {
+                "Inspect marker labels, timing and dependencies. Remove only the single matching point marker you choose and confirm."
+            }
+            Self::RemoveEmptyLayer { .. } => {
+                "Check the selected raster for content, locks and references. Remove only this empty layer after confirmation."
+            }
             Self::Inspect(_) => "Read item count, names, visibility, locks and canvas dimensions on one approved target. Show a private report only.",
             Self::Restore(_) => "Read adjacent frames within the shot and apply one repair.",
             Self::Picture(_) => "Write one reviewed image to a new local file you choose.",
@@ -270,6 +287,9 @@ impl Command {
             .iter()
             .map(|&host| {
                 let (menu, selection) = match self {
+                    Self::RemoveMarker { .. } if host == FilmCraft => ("Clip → Inspect Sequence…", "Choose one matching point comment in the active sequence."),
+                    Self::RemoveMarker { .. } => ("Effect → Plugin Package…", "Choose one matching point marker in the active composition."),
+                    Self::RemoveEmptyLayer { .. } => ("Filter → Plugins → Plugin Package…", "Select one matching empty, unlocked raster layer."),
                     Self::Inspect(_) if host == FilmCraft => ("Clip → Inspect Sequence…", "Open one sequence to review its layout."),
                     Self::Inspect(_) if host == PhotoCraft => ("Filter → Plugins → Plugin Package…", "Open one document to review its layers."),
                     Self::Inspect(_) => ("Effect → Plugin Package…", "Open one composition to review its layers."),
@@ -354,7 +374,7 @@ impl Command {
                 Target {
                     host,
                     route: match (host, self) {
-                        (FilmCraft, Self::Inspect(_)) => Route::Inspection,
+                        (FilmCraft, Self::Inspect(_) | Self::RemoveMarker { .. }) => Route::Inspection,
                         (FilmCraft, Self::Delivery(_)) => Route::Delivery,
                         (FilmCraft, Self::Audio(_) | Self::Spectrum(_)) => Route::Audio,
                         (FilmCraft, Self::Quiet(_) | Self::CutNotes { .. }) => Route::Pauses,
@@ -473,6 +493,27 @@ impl<T: PartialEq> ToolGrant<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inspection_cannot_grant_a_cleanup_and_empty_prefixes_fail() {
+        let mut review = Review::default();
+        review.import(include_bytes!("../../../examples/tools/CleanSlate.craftplugin")).unwrap();
+        let read_only = review.tool_offer(Host::FilmCraft).unwrap();
+        review.import(include_bytes!("../../../examples/tools/ClearCue.craftplugin")).unwrap();
+        assert!(review.enable_tool(&read_only, ()).is_err());
+        assert!(review.tool_offer(Host::PhotoCraft).is_err());
+        for host in [Host::FilmCraft, Host::EffectCraft] {
+            let offer = review.tool_offer(host).unwrap();
+            assert_ne!(read_only.tool.command.permission(), offer.tool.command.permission());
+        }
+        review.import(include_bytes!("../../../examples/tools/ClearDraft.craftplugin")).unwrap();
+        assert!(review.tool_offer(Host::PhotoCraft).is_ok());
+        assert!(review.tool_offer(Host::EffectCraft).is_err());
+        for prefix in ["", "  ", "A\nB", &"x".repeat(33)] {
+            assert!(Command::RemoveMarker { prefix: prefix.into() }.validate().is_err());
+            assert!(Command::RemoveEmptyLayer { prefix: prefix.into() }.validate().is_err());
+        }
+    }
 
     #[test]
     fn ordered_adjustments_require_a_bounded_nonempty_stack_and_valid_channels() {
