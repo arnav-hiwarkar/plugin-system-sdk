@@ -261,6 +261,10 @@ impl Command {
                     Self::ReviewNotes { export:false } => ("Clip → Captions and Markers…", "Choose the sequence range and a local review sheet. Existing markers are protected."),
                     Self::Fusion(_) => ("Filter → Plugins → Plugin Package…", "Activate the top of three adjacent linear sRGB float exposures. Deselect before merging."),
                     Self::Place { .. } => ("Filter → Plugins → Plugin Package…", "Open an 8-bit sRGB canvas. Choose one local PNG separately."),
+                    Self::Duplicate { .. } => ("Effect → Plugin Package…", "Activate a composition. Review its nested copies and the footage they will share."),
+                    Self::CloneKeys { .. } => ("Effect → Plugin Package…", "Select layers and keys on the timeline. Leave room for the copies on their properties."),
+                    Self::Spectrum(_) => ("Clip → Audio Chain…", "Select one sample-aligned mono or stereo clip up to ten seconds long at the sequence rate."),
+                    Self::Develop(_) => ("Filter → Plugins → Plugin Package…", "Choose two saved alpha channels in an 8-bit sRGB document and a new channel name."),
                     Self::Quiet(_) => ("Clip → Shorten Pauses…", "Select one linked picture and audio pair."),
                     Self::Emitter(_) => ("Effect → Plugin Package…", "Choose a composition. Mask emitters require one closed manual mask."),
                     Self::Art { .. } if host == EffectCraft => {
