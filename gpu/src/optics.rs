@@ -301,6 +301,7 @@ impl Renderer {
         stop: &dyn Fn() -> bool,
     ) -> Option<Vec<Pixel>> {
         let layout = budget::Layout::live(self, passes, size, u64::MAX)?;
+        self.prepare(SHADER)?;
         let output = self.encode_optics(passes, luma, layout, scale, linear, stop);
         self.retire_uploads(output)
     }
