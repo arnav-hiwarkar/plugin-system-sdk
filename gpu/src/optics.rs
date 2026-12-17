@@ -38,6 +38,7 @@ fn grain_words(pass: &Pass) -> Option<[u32; 4]> {
     Some([seed, cell.into(), amount.to_bits(), chroma.to_bits()])
 }
 
+#[cfg(test)]
 fn records(pass: &Pass) -> usize {
     match pass {
         Pass::Diffusion { .. } | Pass::Bloom { .. } | Pass::SoftGlow { .. } => 2,
@@ -164,11 +165,43 @@ fn active(pass: &Pass) -> bool {
     }
 }
 
-pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, scale: f32, linear: &[Pixel], stop: &dyn Fn() -> bool) -> Option<Vec<Pixel>> {
-    if width == 0 || linear.len() > 2_097_152 || !linear.len().is_multiple_of(width) || passes.len() > 4 || stop() {
+mod budget;
+
+fn emit(pass: Pass, mut record: impl FnMut(u32, u32, [f32; 3], [f32; 3], [f32; 9]) -> Option<()>) -> Option<()> {
+    match pass {
+        Pass::Aperture { radius, threshold, knee, gain, tint, .. } => {
+            record(13, radius.into(), [threshold, knee, 0.], tint.map(|v| v * gain), [0.; 9])?
+        }
+        Pass::Diffusion { radius, threshold, knee, gain, tint, perceptual } => {
+            let args = [threshold, knee, craft_field::optics::diffusion_decay(radius)];
+            record(8, u32::from(perceptual), args, [0.0; 3], [0.0; 9])?;
+            record(9, u32::from(perceptual), args, tint.map(|v| v * gain), [0.0; 9])?;
+        }
+        Pass::SoftGlow { radius, threshold, knee, gain, tint } | Pass::Bloom { radius, threshold, knee, gain, tint } => {
+            let op = if matches!(pass, Pass::SoftGlow { .. }) { 6 } else { 0 };
+            record(op, radius.into(), [threshold, knee, 0.0], [0.0; 3], [0.0; 9])?;
+            record(op + 1, radius.into(), [0.0; 3], tint.map(|v| v * gain), [0.0; 9])?;
+        }
+        Pass::Lens { bend, fringe, shade } => record(10, 0, [(bend * 2048.).round(), (fringe * 128.).round(), shade], [0.; 3], [0.; 9])?,
+        Pass::Grain { .. } => record(11, 0, [0.; 3], [0.; 3], [0.; 9])?,
+        Pass::Contour { threshold, softness, gain, colors, vertical, alpha_edges, background } => {
+            let flags = u32::from(vertical) | (u32::from(alpha_edges) << 1);
+            let palette = std::array::from_fn(|i| colors[i / 3][i % 3] * gain);
+            record(12, flags, [threshold, softness, background], [0.; 3], palette)?;
+        }
+        Pass::Outline { threshold, softness, gain, tint } => record(2, 1, [threshold, softness, 0.0], tint.map(|v| v * gain), [0.0; 9])?,
+        Pass::Raster { lines, depth, phase, gain } => record(5, lines.into(), [depth, phase, gain], [0.0; 3], [0.0; 9])?,
+        Pass::Crt { pitch, scan, grille, split } => record(3, pitch.into(), [scan, grille, split as f32], [0.0; 3], [0.0; 9])?,
+        Pass::Kernel { weights, amount, gain, bias } => record(4, 1, [amount, gain, bias], [0.0; 3], weights)?,
+    }
+    Some(())
+}
+
+fn admitted(passes: &[Pass], [width, height]: [usize; 2]) -> Option<Optics> {
+    let pixels = width.checked_mul(height)?;
+    if pixels == 0 || pixels > 2_097_152 || passes.len() > 4 {
         return None;
     }
-    let height = linear.len() / width;
     Stack::admit(width, height).ok()?;
     let mut plan = Optics { version: 7, passes: passes.to_vec() };
     plan.validate().ok()?;
@@ -203,11 +236,40 @@ pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, scale: f32
     if passes.iter().any(|pass| matches!(pass, Pass::Diffusion { .. })) && width.max(height) > 4096 {
         return None;
     }
-    if taps > (128 * 1024 * 1024) / linear.len() {
+    if taps > (128 * 1024 * 1024) / pixels {
+        return None;
+    }
+    Some(plan)
+}
+
+pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, scale: f32, linear: &[Pixel], stop: &dyn Fn() -> bool) -> Option<Vec<Pixel>> {
+    dispatch_with_budget(passes, luma, width, scale, linear, stop, u64::MAX)
+}
+
+fn dispatch_with_budget(
+    passes: &[Pass],
+    luma: [f32; 3],
+    width: usize,
+    scale: f32,
+    linear: &[Pixel],
+    stop: &dyn Fn() -> bool,
+    ceiling: u64,
+) -> Option<Vec<Pixel>> {
+    if width == 0 || !linear.len().is_multiple_of(width) || stop() {
+        return None;
+    }
+    let height = linear.len() / width;
+    let plan = admitted(passes, [width, height])?;
+    let passes = plan.passes.as_slice();
+    if linear.len().checked_mul(16)? as u64 > ceiling || stop() {
         return None;
     }
     let mut state = RENDERER.try_lock().ok()?;
     let gpu = Renderer::acquire(&mut state)?;
+    if stop() {
+        return None;
+    }
+    let layout = budget::Layout::live(gpu, passes, [width, height], ceiling)?;
     if stop() {
         return None;
     }
@@ -216,7 +278,7 @@ pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, scale: f32
         return None;
     }
     let device = gpu.device.clone();
-    let result = checked(&device, || gpu.run_optics(passes, luma, [width, height], scale, linear, stop));
+    let result = checked(&device, || gpu.encode_optics(passes, luma, layout, scale, linear, stop));
     if result.is_none() || gpu.lost.load(Ordering::Acquire) {
         *state = None;
         return None;
@@ -225,16 +287,32 @@ pub(super) fn dispatch(passes: &[Pass], luma: [f32; 3], width: usize, scale: f32
 }
 
 impl Renderer {
+    #[cfg(test)]
     fn run_optics(
         &mut self,
         passes: &[Pass],
         luma: [f32; 3],
-        [width, height]: [usize; 2],
+        size: [usize; 2],
         scale: f32,
         linear: &[Pixel],
         stop: &dyn Fn() -> bool,
     ) -> Option<Vec<Pixel>> {
-        let bytes = linear.len() * 16;
+        let layout = budget::Layout::live(self, passes, size, u64::MAX)?;
+        self.encode_optics(passes, luma, layout, scale, linear, stop)
+    }
+
+    fn encode_optics(
+        &mut self,
+        passes: &[Pass],
+        luma: [f32; 3],
+        budget::Layout { size: [width, height], bytes, direct, in_place, stride, uniform_bytes, .. }: budget::Layout,
+        scale: f32,
+        linear: &[Pixel],
+        stop: &dyn Fn() -> bool,
+    ) -> Option<Vec<Pixel>> {
+        if linear.len().checked_mul(16)? != bytes {
+            return None;
+        }
         let device = &self.device;
         let super::Program { pipeline, layout, .. } = self.pipelines.front()?;
         let create = |size: usize, usage, mapped_at_creation| {
@@ -248,7 +326,6 @@ impl Renderer {
         let usage = Usage::STORAGE | Usage::COPY_SRC;
         // Pointwise stacks write the private upload in place. The shared
         // pipeline still needs a distinct, valid destination binding.
-        let in_place = passes.iter().all(pointwise);
         let (scratch, reservation) = if in_place {
             (create(16, usage, false), None)
         } else {
@@ -257,8 +334,6 @@ impl Renderer {
                 None => (create(bytes, usage | Usage::COPY_DST, false), super::Reservation::claim(bytes)),
             }
         };
-        let dispatches = groups(passes).map(|(p, _)| records(p)).sum::<usize>();
-        let direct = direct_upload_read(device.features(), in_place, dispatches);
         let upload = if direct { Usage::STORAGE | Usage::MAP_READ } else { usage };
         let planes = [create(bytes, upload, true), scratch];
         {
@@ -286,9 +361,7 @@ impl Renderer {
         // until submission so cancellation leaves no queued private uploads.
         let mut tables: [Option<(TableKey, wgpu::Buffer)>; 4] = Default::default();
 
-        let stride = device.limits().min_uniform_buffer_offset_alignment as usize;
-        let stride = CONFIG_BYTES.next_multiple_of(stride.max(1));
-        let uniform = create(stride * dispatches, Usage::UNIFORM, true);
+        let uniform = create(uniform_bytes, Usage::UNIFORM, true);
         {
             let mut mapping = uniform.get_mapped_range_mut(..).ok()?;
             // Each dispatch remains a separate usage scope. Keep the pipeline
@@ -325,6 +398,9 @@ impl Renderer {
                     let mask = if (op == 8 || op == 9) && radius == 1 {
                         if self.diffusion_response.get().is_none() {
                             let table = craft_field::optics::diffusion_response();
+                            if table.len() != budget::RESPONSE_WORDS || stop() {
+                                return None;
+                            }
                             let buffer = create(table.len() * 4, Usage::STORAGE, true);
                             fill_table(&buffer, table.iter().copied(), stop)?;
                             buffer.unmap();
@@ -388,32 +464,7 @@ impl Renderer {
                     Some(())
                 };
 
-                match pass {
-                    Pass::Aperture { radius, threshold, knee, gain, tint, .. } => {
-                        record(13, radius.into(), [threshold, knee, 0.], tint.map(|v| v * gain), [0.; 9])?
-                    }
-                    Pass::Diffusion { radius, threshold, knee, gain, tint, perceptual } => {
-                        let args = [threshold, knee, craft_field::optics::diffusion_decay(radius)];
-                        record(8, u32::from(perceptual), args, [0.0; 3], [0.0; 9])?;
-                        record(9, u32::from(perceptual), args, tint.map(|v| v * gain), [0.0; 9])?;
-                    }
-                    Pass::SoftGlow { radius, threshold, knee, gain, tint } | Pass::Bloom { radius, threshold, knee, gain, tint } => {
-                        let op = if matches!(pass, Pass::SoftGlow { .. }) { 6 } else { 0 };
-                        record(op, radius.into(), [threshold, knee, 0.0], [0.0; 3], [0.0; 9])?;
-                        record(op + 1, radius.into(), [0.0; 3], tint.map(|v| v * gain), [0.0; 9])?;
-                    }
-                    Pass::Lens { bend, fringe, shade } => record(10, 0, [(bend * 2048.).round(), (fringe * 128.).round(), shade], [0.; 3], [0.; 9])?,
-                    Pass::Grain { .. } => record(11, 0, [0.; 3], [0.; 3], [0.; 9])?,
-                    Pass::Contour { threshold, softness, gain, colors, vertical, alpha_edges, background } => {
-                        let flags = u32::from(vertical) | (u32::from(alpha_edges) << 1);
-                        let palette = std::array::from_fn(|i| colors[i / 3][i % 3] * gain);
-                        record(12, flags, [threshold, softness, background], [0.; 3], palette)?;
-                    }
-                    Pass::Outline { threshold, softness, gain, tint } => record(2, 1, [threshold, softness, 0.0], tint.map(|v| v * gain), [0.0; 9])?,
-                    Pass::Raster { lines, depth, phase, gain } => record(5, lines.into(), [depth, phase, gain], [0.0; 3], [0.0; 9])?,
-                    Pass::Crt { pitch, scan, grille, split } => record(3, pitch.into(), [scan, grille, split as f32], [0.0; 3], [0.0; 9])?,
-                    Pass::Kernel { weights, amount, gain, bias } => record(4, 1, [amount, gain, bias], [0.0; 3], weights)?,
-                }
+                emit(pass, &mut record)?;
             }
         }
         if stop() {
