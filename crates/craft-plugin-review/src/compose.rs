@@ -191,7 +191,7 @@ fn lower(path: &[&Node]) -> Result<Command, String> {
         adjustments.push(curves.clone());
     }
     match &root.op {
-        Op::Mask(matte) => Ok(Command::Finish(Finish { matte: matte.clone(), retouch, adjustments })),
+        Op::Mask(matte) => Ok(Command::Finish(Finish { matte: *matte, retouch, adjustments })),
         Op::Channels { blend, invert } => Ok(Command::Develop(Develop { blend: *blend, invert: *invert, adjustments })),
         // A standalone Curves command may run on an unmasked movie clip.
         Op::Selection => Ok(Command::CurveStack(adjustments)),

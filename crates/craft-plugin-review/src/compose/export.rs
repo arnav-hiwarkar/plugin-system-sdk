@@ -14,7 +14,7 @@ impl Graph {
         let mut add = |name: &str, op: Op| nodes.push(Node { name: name.into(), op });
         let rows: &[Curves] = match &tool.command {
             Command::Finish(f) => {
-                add("mask", Op::Mask(f.matte.clone()));
+                add("mask", Op::Mask(f.matte));
                 if let Some(repair) = &f.retouch {
                     add("repair", Op::Repair(repair.clone()));
                 }

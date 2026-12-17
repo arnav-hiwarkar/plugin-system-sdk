@@ -41,7 +41,7 @@ impl<'a> Plane<'a> {
             return None;
         }
         let mut pixels = [0; AREA];
-        for (row, dst) in pixels.chunks_exact_mut(SIDE).enumerate() {
+        for (row, dst) in pixels.as_chunks_mut::<SIDE>().0.iter_mut().enumerate() {
             let start = ((y - HALF + row as i32) * w + x - HALF) as usize;
             dst.copy_from_slice(&self.data[start..start + SIDE]);
         }
@@ -307,7 +307,7 @@ mod tests {
         stamp(&mut data, 20, 16, 0);
         let (mut tracker, _) = Tracker::start(plane(&data), [20, 16], 4).unwrap();
         // Blend a copy shifted one pixel right into the original (one third pixel).
-        for row in data.chunks_exact_mut(48) {
+        for row in data.as_chunks_mut::<48>().0 {
             for x in (1..48).rev() {
                 row[x] = ((2 * u16::from(row[x]) + u16::from(row[x - 1])) / 3) as u8;
             }

@@ -12,7 +12,7 @@ fn weights(reply: &[u8]) -> Result<[f32; 9]> {
     if reply.len() != weights.len() * 12 {
         return Err("Expected nine kernel samples.");
     }
-    for (weight, rgb) in weights.iter_mut().zip(reply.chunks_exact(12)) {
+    for (weight, rgb) in weights.iter_mut().zip(reply.as_chunks::<12>().0) {
         let positive = wire::sample(&rgb[..4])?;
         let negative = wire::sample(&rgb[4..8])?;
         let scale = wire::sample(&rgb[8..])?;
@@ -29,7 +29,7 @@ pub(super) fn decode(domain: wire::Domain, reply: &[u8]) -> Result<Vec<[f32; 9]>
     if !matches!(domain, wire::Domain::Kernel | wire::Domain::Stack(_)) || reply.len() != domain.count() * 12 {
         return Err("Expected one complete kernel per stage.");
     }
-    let kernels = reply.chunks_exact(9 * 12).map(weights).collect::<Result<Vec<_>>>()?;
+    let kernels = reply.as_chunks::<{ 9 * 12 }>().0.iter().map(|chunk| weights(chunk)).collect::<Result<Vec<_>>>()?;
     if kernels.len() > 1 {
         let mut total = 0.0;
         let mut gain = 1.0;
@@ -223,7 +223,7 @@ mod stack_tests {
         assert!(decode(domain, &bytes).is_err());
         for gains in [[16., 0.5, 0.5], [5., 4., 0.5]] {
             bytes.fill(0);
-            for (stage, gain) in bytes.chunks_exact_mut(108).zip(gains) {
+            for (stage, gain) in bytes.as_chunks_mut::<108>().0.iter_mut().zip(gains) {
                 stage[..4].copy_from_slice(&f32::min(gain, 1.).to_le_bytes());
                 stage[8..12].copy_from_slice(&((gain - 1.).max(0.) / 15.).to_le_bytes());
             }

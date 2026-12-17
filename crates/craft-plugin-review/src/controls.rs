@@ -445,7 +445,7 @@ impl Recipe {
         for (slider, &value) in self.sliders.iter().zip(values) {
             slider.write(&mut field, value)?;
         }
-        for (binding, values) in self.colors.iter().zip(values[self.sliders.len()..].chunks_exact(3)) {
+        for (binding, values) in self.colors.iter().zip(values[self.sliders.len()..].as_chunks::<3>().0) {
             let Some(Node::Constant(rgb)) = field.nodes.get_mut(usize::from(binding.node)) else {
                 return Err("A color must target a constant.".into());
             };

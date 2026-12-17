@@ -320,7 +320,8 @@ impl Descriptor {
             .contract
             .optional
             .iter()
-            .filter_map(|(&name, &v)| (available(name) < v).then(|| format!("{name} v{v} unavailable. Use the CPU preview.")))
+            .filter(|&(&name, &v)| available(name) < v)
+            .map(|(&name, &v)| format!("{name} v{v} unavailable. Use the CPU preview."))
             .collect())
     }
 }

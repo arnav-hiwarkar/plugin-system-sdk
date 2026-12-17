@@ -297,7 +297,7 @@ mod tests {
         let out = recipe.render(&input, 8000, 2, || false).unwrap();
         assert_eq!(out.len(), input.len());
         let mut error = 0.0;
-        for (i, pair) in out.chunks_exact(2).enumerate() {
+        for (i, pair) in out.as_chunks::<2>().0.iter().enumerate() {
             assert!((pair[0] * 0.5 + pair[1]).abs() < 1e-6);
             if (1024..7000).contains(&i) {
                 error += (pair[0] - 0.2 * tone(i, 1350.0)).powi(2);

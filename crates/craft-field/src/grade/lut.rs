@@ -46,9 +46,9 @@ impl TryFrom<String> for Lut {
             return Err("Use a 17³ RGB table with 16-bit channels.");
         }
         let mut table = Vec::with_capacity(POINTS);
-        for rgb in text.as_bytes().chunks_exact(12) {
+        for rgb in text.as_bytes().as_chunks::<12>().0 {
             let mut point = [0u16; 3];
-            for (dest, digits) in point.iter_mut().zip(rgb.chunks_exact(4)) {
+            for (dest, digits) in point.iter_mut().zip(rgb.as_chunks::<4>().0) {
                 for &d in digits {
                     let nibble = match d {
                         b'0'..=b'9' => d - b'0',

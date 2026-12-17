@@ -62,7 +62,7 @@ impl ComputePlan {
         for (index, node) in field.nodes.iter().enumerate() {
             if let Node::Constant(rgb) = node {
                 let offset = 16 * (index + 1);
-                for (dst, value) in self.uniforms[offset..offset + 12].chunks_exact_mut(4).zip(rgb) {
+                for (dst, value) in self.uniforms[offset..offset + 12].as_chunks_mut::<4>().0.iter_mut().zip(rgb) {
                     dst.copy_from_slice(&value.to_le_bytes());
                 }
             }

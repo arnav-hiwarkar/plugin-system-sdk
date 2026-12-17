@@ -93,11 +93,11 @@ fn convert(chain: &Chain, wav: &mut Vec<u8>, mut keep_going: impl FnMut() -> boo
             return Err("Audio render cancelled.".into());
         }
         let values = &mut samples[..block.len() / 2];
-        for (value, b) in values.iter_mut().zip(block.chunks_exact(2)) {
+        for (value, b) in values.iter_mut().zip(block.as_chunks::<2>().0) {
             *value = f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0;
         }
         processor.process_block(&mut Pcm::new(format, values)?)?;
-        for (bytes, &sample) in block.chunks_exact_mut(2).zip(values.iter()) {
+        for (bytes, &sample) in block.as_chunks_mut::<2>().0.iter_mut().zip(values.iter()) {
             // Rust float-to-integer casts saturate at the signed PCM endpoints.
             bytes.copy_from_slice(&((sample * 32768.0).round() as i16).to_le_bytes());
         }

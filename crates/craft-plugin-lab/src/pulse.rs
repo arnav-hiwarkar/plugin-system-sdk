@@ -30,7 +30,7 @@ impl Reading {
         if !(COLUMNS..=MAX_SIDE).contains(&width) || !(ROWS..=MAX_SIDE).contains(&height) || rgba.len() != width * height * 4 {
             return Err("Meter one scaled linear image of 8×6 to 192×192 pixels.");
         }
-        let rows = rgba.chunks_exact(4 * width).map(|row| row.chunks_exact(4).map(|p| [p[0], p[1], p[2], p[3]]));
+        let rows = rgba.chunks_exact(4 * width).map(|row| row.as_chunks::<4>().0.iter().map(|p| [p[0], p[1], p[2], p[3]]));
         Self::accumulate::<SIGNALS, true>(width, height, rows, || false)
     }
 

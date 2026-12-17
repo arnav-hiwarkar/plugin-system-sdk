@@ -20,10 +20,14 @@ struct PreviewSlot(&'static AtomicUsize);
 
 impl PreviewSlot {
     fn acquire(active: &'static AtomicUsize) -> Result<Self, String> {
-        active
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| (n < 2).then_some(n + 1))
-            .map(|_| Self(active))
-            .map_err(|_| "Two previews are still running. Wait for one to finish and preview again.".to_string())
+        let mut count = active.load(Ordering::Relaxed);
+        while count < 2 {
+            match active.compare_exchange_weak(count, count + 1, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => return Ok(Self(active)),
+                Err(current) => count = current,
+            }
+        }
+        Err("Two previews are still running. Wait for one to finish and preview again.".to_string())
     }
 }
 

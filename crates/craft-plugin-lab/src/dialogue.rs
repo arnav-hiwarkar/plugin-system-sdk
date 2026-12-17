@@ -60,7 +60,7 @@ impl Levels {
             return Err(Refusal::Duration);
         }
         let mut out = Self { len: frames / WINDOW, ..Default::default() };
-        for (total, (l, r)) in out.values.iter_mut().zip(left.chunks_exact(WINDOW).zip(right.chunks_exact(WINDOW))) {
+        for (total, (l, r)) in out.values.iter_mut().zip(left.as_chunks::<WINDOW>().0.iter().zip(right.as_chunks::<WINDOW>().0)) {
             let mut sum = 0;
             for (&a, &b) in l.iter().zip(r) {
                 let mono = (a + b) * 0.5;
@@ -132,7 +132,7 @@ impl Tracks {
             return Err("Expected one complete pair of microphone blocks.");
         }
         let mut pair = [Levels { len: windows, ..Levels::default() }; 2];
-        for (i, window) in data.chunks_exact(WINDOW * 4).enumerate() {
+        for (i, window) in data.as_chunks::<{ WINDOW * 4 }>().0.iter().enumerate() {
             for &[a, b, c, d] in window.as_chunks::<4>().0 {
                 pair[0].values[i] += i64::from(i16::from_le_bytes([a, b])).pow(2);
                 pair[1].values[i] += i64::from(i16::from_le_bytes([c, d])).pow(2);
@@ -368,7 +368,7 @@ impl Detector {
         if !left.len().is_multiple_of(WINDOW) || left.len() / WINDOW > self.windows - self.seen {
             return Err(Refusal::Duration);
         }
-        for (l, r) in left.chunks_exact(WINDOW).zip(right.chunks_exact(WINDOW)) {
+        for (l, r) in left.as_chunks::<WINDOW>().0.iter().zip(right.as_chunks::<WINDOW>().0) {
             self.vote(energy(l), energy(r));
         }
         Ok(())

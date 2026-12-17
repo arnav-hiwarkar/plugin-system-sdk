@@ -83,7 +83,7 @@ impl Picture {
         bytes.extend_from_slice(&[4, u8::from(profile == Profile::Linear)]);
         let mut previous: &[u8] = &[0, 0, 0, 255];
         let mut run = 0u8;
-        for (index, pixel) in rgba.chunks_exact(4).enumerate() {
+        for (index, pixel) in rgba.as_chunks::<4>().0.iter().enumerate() {
             if index % 4096 == 0 {
                 check(&mut cancelled)?;
             }

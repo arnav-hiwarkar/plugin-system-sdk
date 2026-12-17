@@ -65,7 +65,7 @@ impl Holdout {
             return Err(INVALID);
         }
         let mut pixels = Vec::with_capacity(w * h);
-        for group in data.as_bytes().chunks_exact(4) {
+        for group in data.as_bytes().as_chunks::<4>().0 {
             let word = std::str::from_utf8(group)
                 .ok()
                 .filter(|s| s.bytes().all(|c| c.is_ascii_hexdigit()))

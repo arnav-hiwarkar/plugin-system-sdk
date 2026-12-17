@@ -39,7 +39,7 @@ fn hash(pixels: &[[f32; 4]]) -> String {
     let mut block = [0; 16384];
     for row in pixels.chunks(block.len() / 16) {
         let bytes = &mut block[..row.len() * 16];
-        for (dst, channel) in bytes.chunks_exact_mut(4).zip(row.iter().flatten()) {
+        for (dst, channel) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(row.iter().flatten()) {
             dst.copy_from_slice(&channel.to_le_bytes());
         }
         sha.update(bytes);

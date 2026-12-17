@@ -207,7 +207,7 @@ pub fn bake(domain: Domain, source: &[u8], current: impl Fn() -> bool) -> Result
     request(domain, source, current, |reply| {
         let curve = domain == Domain::Curve;
         let mut cube = if curve { String::from(r#"{"schema":"craft.samples.1","values":["#) } else { format!("LUT_3D_SIZE {EDGE}\n") };
-        for (index, triplet) in reply.chunks_exact(12).enumerate() {
+        for (index, triplet) in reply.as_chunks::<12>().0.iter().enumerate() {
             if curve {
                 if index > 0 {
                     cube.push(',');
@@ -215,7 +215,7 @@ pub fn bake(domain: Domain, source: &[u8], current: impl Fn() -> bool) -> Result
                 cube.push('[');
             }
             use std::fmt::Write as _;
-            for (i, word) in triplet.chunks_exact(4).enumerate() {
+            for (i, word) in triplet.as_chunks::<4>().0.iter().enumerate() {
                 let v = sample(word)?;
                 let end = match (curve, i == 2) {
                     (true, true) => ']',

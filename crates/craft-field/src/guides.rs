@@ -67,10 +67,10 @@ impl Guides {
                 return Err("A gutter requires at least two tracks and a width within 0 to 300000 px.");
             }
         }
-        if let Some(b) = self.baseline {
-            if !range.contains(&b.offset_px) || !(EPS..=f64::from(MAX_SIDE)).contains(&b.step_px) {
-                return Err("Use a baseline offset of 0 to 300000 px and step of 0.01 to 300000 px.");
-            }
+        if let Some(b) = self.baseline
+            && (!range.contains(&b.offset_px) || !(EPS..=f64::from(MAX_SIDE)).contains(&b.step_px))
+        {
+            return Err("Use a baseline offset of 0 to 300000 px and step of 0.01 to 300000 px.");
         }
         for inset in [self.action_safe_percent, self.title_safe_percent].into_iter().flatten() {
             if !(0.0..50.0).contains(&inset) {

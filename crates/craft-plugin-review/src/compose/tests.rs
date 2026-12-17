@@ -32,7 +32,7 @@ fn edge_order_survives_all_three_photo_routes() {
     assert_eq!(g.compile().unwrap().command, Command::Develop(Develop { blend: Combine::Subtract, invert: true, adjustments: adjustments.clone() }));
 
     let matte = Matte { limit_to_selection: true, ..Default::default() };
-    g.nodes[0].op = Op::Mask(matte.clone());
+    g.nodes[0].op = Op::Mask(matte);
     g.edges[1].port = Port::Mask;
     let mut plan = Finish { matte, retouch: None, adjustments };
     assert_eq!(g.compile().unwrap().command, Command::Finish(plan.clone()));

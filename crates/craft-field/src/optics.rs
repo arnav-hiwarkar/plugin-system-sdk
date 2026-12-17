@@ -1522,7 +1522,7 @@ mod plane_tests {
             let mut pixels = vec![[1.1, 0.25, -0.2, 0.7]; 31 * 17];
             let expected = stack.render_indexed_checked(size, scale, Primaries::Rec709, |i| pixels[i], || false, None).unwrap();
             for pattern in patterns {
-                for (row, gain) in pixels.chunks_exact_mut(31).zip(pattern.rows) {
+                for (row, gain) in pixels.as_chunks_mut::<31>().0.iter_mut().zip(pattern.rows) {
                     for (p, col) in row.iter_mut().zip(&pattern.columns) {
                         for i in 0..3 {
                             p[i] *= gain * col[i];

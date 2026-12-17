@@ -298,7 +298,7 @@ mod tests {
         chain(vec![compressor()]).render(&mut Pcm::new(Format::new(8000, 2).unwrap(), &mut samples).unwrap(), || true).unwrap();
         assert!(samples[1998] < samples[0]);
         assert!(samples[2000] < samples[5998]);
-        assert!(samples.chunks_exact(2).all(|s| s[0] == 4.0 * s[1]));
+        assert!(samples.as_chunks::<2>().0.iter().all(|s| s[0] == 4.0 * s[1]));
     }
 
     #[test]
@@ -343,6 +343,6 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(values[0], f32::MAX);
         assert_eq!(values[2047], f32::MAX / 2.0);
-        assert!(values.chunks_exact(2).all(|s| s[0] == s[1]));
+        assert!(values.as_chunks::<2>().0.iter().all(|s| s[0] == s[1]));
     }
 }

@@ -22,7 +22,7 @@ pub(super) fn reduce(source: &[Pixel], width: usize, cancel: &impl Fn() -> bool)
     let mut out = reserve(source.len() / 4)?;
     for pair in source.chunks_exact(2 * width) {
         let (top, bottom) = pair.split_at(width);
-        for (a, b) in top.chunks_exact(2).zip(bottom.chunks_exact(2)) {
+        for (a, b) in top.as_chunks::<2>().0.iter().zip(bottom.as_chunks::<2>().0) {
             if out.len().is_multiple_of(1024) {
                 check(cancel)?;
             }

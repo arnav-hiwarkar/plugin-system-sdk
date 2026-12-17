@@ -92,7 +92,7 @@ impl Shot<'_> {
     fn distribution(&self, cancelled: &mut impl FnMut() -> bool) -> Result<([Levels; 3], f32), &'static str> {
         let mut hist = [[0_u64; 256]; 3];
         let mut total = 0;
-        for (i, pixel) in self.rgba.chunks_exact(4).enumerate() {
+        for (i, pixel) in self.rgba.as_chunks::<4>().0.iter().enumerate() {
             if i.is_multiple_of(4096) && cancelled() {
                 return Err(CANCELLED);
             }
@@ -216,7 +216,7 @@ mod tests {
     fn partial_alpha_and_coverage_multiply_and_reduce_confidence() {
         let pixels = ramp();
         let mut faded = pixels.clone();
-        for p in faded.chunks_exact_mut(4) {
+        for p in faded.as_chunks_mut::<4>().0 {
             p[3] = 128;
         }
         let fit = |s| Transfer::default().estimate(shot(&pixels), s, || false);

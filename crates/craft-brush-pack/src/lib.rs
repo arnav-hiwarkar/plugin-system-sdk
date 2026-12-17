@@ -483,7 +483,7 @@ mod bounds {
             brush.paint(&mut expected, stroke).unwrap();
         }
         assert_eq!(mask, expected);
-        for (y, row) in mask.data().chunks_exact(32).enumerate() {
+        for (y, row) in mask.data().as_chunks::<32>().0.iter().enumerate() {
             let a = row.iter().position(|&v| v > 0);
             let b = row.iter().rposition(|&v| v > 0);
             assert_eq!(mask.painted_span(y), a.zip(b).map(|(a, b)| a..b + 1));
