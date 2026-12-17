@@ -83,7 +83,9 @@ const _: () = {
             .filter(|line| line.contains(": error") || line.starts_with("error") && !line.starts_with("error: could not compile"))
             .collect();
         assert_eq!(errors.len(), 1, "{messages}");
-        assert!(errors[0].contains("src/lib.rs:11:1: error[E0603]: module `recipe` is private"), "{messages}");
+        let path = Path::new("src").join("lib.rs");
+        let diagnostic = format!("{}:11:1: error[E0603]: module `recipe` is private", path.display());
+        assert!(errors[0].contains(&diagnostic), "{messages}");
     } else {
         assert!(output.status.success(), "{case:?}: {messages}");
     }
