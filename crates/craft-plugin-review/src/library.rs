@@ -49,21 +49,69 @@ pub struct Descriptor {
     pub targets: Vec<Target>,
 }
 
+#[derive(Debug, Default)]
+pub enum Illustration {
+    Card {
+        headline: String,
+        badge: Option<String>,
+    },
+    Wipe {
+        slant: f32,
+        reverse: bool,
+        softness: f32,
+    },
+    Defaults {
+        colors: Vec<[u8; 3]>,
+        levels: Vec<(String, f32)>,
+    },
+    #[default]
+    None,
+}
+
+impl Illustration {
+    fn defaults(offer: &crate::Offer) -> Self {
+        let colors: Vec<_> = offer.colors.iter().take(6).map(|c| c.default.map(|v| (v * 255.).round() as u8)).collect();
+        let levels: Vec<_> = offer
+            .controls
+            .iter()
+            .take(3)
+            .filter_map(|c| {
+                let fraction = (c.default - c.min) / (c.max - c.min);
+                (c.max > c.min && fraction.is_finite()).then(|| (c.label.chars().take(32).collect(), fraction.clamp(0., 1.)))
+            })
+            .collect();
+        if colors.is_empty() && levels.is_empty() { Self::None } else { Self::Defaults { colors, levels } }
+    }
+}
+
 impl Review {
     pub fn descriptor(&self) -> Result<Descriptor, String> {
+        self.describe(&mut Illustration::None)
+    }
+
+    fn describe(&self, illustration: &mut Illustration) -> Result<Descriptor, String> {
         let import = self.0.as_ref().ok_or("Open a package first.")?;
         let status = import.status();
         let title = status.id.rsplit('.').next().unwrap_or(&status.id).replace(['-', '_'], " ");
         match &import.package {
-            ReviewedPackage::Tool { tool, .. } => Ok(Descriptor {
-                title: tool.title.clone(),
-                status,
-                operation: tool.command.name().into(),
-                permission: tool.command.permission().into(),
-                detail: "One native operation · review each input before enabling".into(),
-                targets: tool.command.targets(),
-            }),
+            ReviewedPackage::Tool { tool, .. } => {
+                if let crate::tool::Command::Wipe(w) = &tool.command {
+                    *illustration = Illustration::Wipe { slant: w.slant, reverse: w.reverse, softness: w.softness };
+                }
+                Ok(Descriptor {
+                    title: tool.title.clone(),
+                    status,
+                    operation: tool.command.name().into(),
+                    permission: tool.command.permission().into(),
+                    detail: "One native operation · review each input before enabling".into(),
+                    targets: tool.command.targets(),
+                })
+            }
             ReviewedPackage::Card { card, .. } => {
+                *illustration = Illustration::Card {
+                    headline: card.headline.default.chars().take(64).collect(),
+                    badge: card.badge.default.then(|| card.badge.label.clone()),
+                };
                 let targets = [
                     (Host::EffectCraft, "Effect → Plugin Package…", "One precomposition with published text and a static checkbox."),
                     (Host::FilmCraft, "Clip → Fill Template…", "One placed template graphic with text and layer visibility controls."),
@@ -104,6 +152,7 @@ impl Review {
             ReviewedPackage::Recipe { .. } | ReviewedPackage::Reference { .. } => {
                 let op = self.operation().ok_or("Missing operation.")?;
                 let offer = self.offer_with(op, Capabilities::ALL)?;
+                *illustration = Illustration::defaults(&offer);
                 let targets = offer
                     .destinations()
                     .into_iter()
@@ -187,6 +236,10 @@ pub struct Catalog {
 impl Catalog {
     /// Inspect one user-selected directory. Refuse truncation rather than silently missing a conflict.
     pub fn scan(folder: &Path, stopped: impl Fn() -> bool) -> Result<Self, String> {
+        Self::scan_with(folder, stopped, |_| {})
+    }
+
+    fn scan_with(folder: &Path, stopped: impl Fn() -> bool, mut collect: impl FnMut(Illustration)) -> Result<Self, String> {
         if !folder.symlink_metadata().map_err(|e| e.to_string())?.is_dir() {
             return Err("Select a local directory, not a link.".into());
         }
@@ -214,7 +267,8 @@ impl Catalog {
             if stopped() {
                 return Err("Scan cancelled.".into());
             }
-            match review.import_file(&path).and_then(|_| review.descriptor()) {
+            let mut illustration = Illustration::None;
+            match review.import_file(&path).and_then(|_| review.describe(&mut illustration)) {
                 Ok(descriptor) => {
                     let s = &descriptor.status;
                     let key = (s.id.clone(), s.version);
@@ -224,6 +278,7 @@ impl Catalog {
                     if conflict {
                         catalog.entries[first].conflict = true;
                     }
+                    collect(illustration);
                     catalog.entries.push(Entry { path, descriptor, conflict });
                 }
                 Err(reason) => catalog.rejected.push((path, reason)),
@@ -242,11 +297,38 @@ impl Catalog {
     }
 }
 
+#[derive(Debug)]
+struct Scan {
+    catalog: Catalog,
+    illustrations: Vec<Illustration>,
+}
+
+impl Scan {
+    fn read(folder: &Path, stopped: impl Fn() -> bool) -> Result<Self, String> {
+        let mut illustrations = Vec::new();
+        let catalog = Catalog::scan_with(folder, stopped, |item| illustrations.push(item))?;
+        Ok(Self { catalog, illustrations })
+    }
+}
+
+#[derive(Debug)]
+pub struct Alias {
+    pub name: String,
+    pub path: PathBuf,
+    pub id: String,
+    pub version: [u32; 3],
+    pub digest: String,
+}
+
 #[derive(Default, Debug)]
 pub struct Library {
     folder: Option<PathBuf>,
-    job: Option<PreviewTask<Catalog>>,
-    report: Option<Catalog>,
+    job: Option<PreviewTask<Scan>>,
+    report: Option<Scan>,
+    aliases: BTreeMap<String, Alias>,
+    pub alias_query: String,
+    pub alias_name: String,
+    pub alias_message: Option<String>,
     error: Option<String>,
     pub query: String,
     pub cursor: Option<usize>,
@@ -256,12 +338,14 @@ pub struct Library {
 
 impl Library {
     pub fn start(&mut self, folder: PathBuf) -> Result<(), String> {
+        self.alias_name.clear();
+        self.alias_message = None;
         self.job = None;
         self.report = None;
         self.error = None;
         self.cursor = None;
         self.folder = Some(folder.clone());
-        match PreviewTask::start_interruptible(move |stop| Catalog::scan(&folder, || stop.load(Ordering::Acquire)), || {}) {
+        match PreviewTask::start_interruptible(move |stop| Scan::read(&folder, || stop.load(Ordering::Acquire)), || {}) {
             Ok(job) => {
                 self.job = Some(job);
                 Ok(())
@@ -292,7 +376,71 @@ impl Library {
         self.folder.as_deref()
     }
     pub fn report(&self) -> Option<&Catalog> {
-        self.report.as_ref()
+        self.report.as_ref().map(|scan| &scan.catalog)
+    }
+    pub fn illustration(&self, index: usize) -> Option<&Illustration> {
+        self.report.as_ref()?.illustrations.get(index)
+    }
+    pub fn save_alias(&mut self, name: &str, host: Host, routes: &[Route]) -> Result<(), String> {
+        let name = name.trim();
+        if name.is_empty()
+            || name.chars().count() > 48
+            || name.chars().any(|c| c.is_control() || matches!(c,'\u{2028}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
+        {
+            return Err("Use a single line of 1–48 visible characters.".into());
+        }
+        let key = name.to_lowercase();
+        if self.aliases.contains_key(&key) {
+            return Err("That action already exists. Remove it before assigning the name again.".into());
+        }
+        if self.aliases.len() >= 32 {
+            return Err("Remove an action before adding more than 32.".into());
+        }
+        let entry = self.report().and_then(|r| r.entries.get(self.cursor?)).ok_or("Select a package first.")?;
+        entry.panel_eligibility(host, routes)?;
+        let s = &entry.descriptor.status;
+        let alias = Alias { name: name.into(), path: entry.path.clone(), id: s.id.clone(), version: s.version, digest: s.digest.clone() };
+        self.aliases.insert(key, alias);
+        Ok(())
+    }
+    pub fn remove_alias(&mut self, name: &str) {
+        self.aliases.remove(&name.trim().to_lowercase());
+    }
+    pub fn has_aliases(&self) -> bool {
+        !self.aliases.is_empty()
+    }
+    pub fn keyboard_alias(&self) -> Option<&Alias> {
+        let key = self.alias_query.trim().to_lowercase();
+        if key.is_empty() {
+            return None;
+        }
+        if let Some(alias) = self.aliases.get(&key) {
+            return Some(alias);
+        }
+        let matches = self.matching_aliases();
+        match matches.as_slice() {
+            [alias] => Some(*alias),
+            _ => None,
+        }
+    }
+    pub fn matching_aliases(&self) -> Vec<&Alias> {
+        let query = self.alias_query.trim().to_lowercase();
+        let mut found: Vec<_> = self.aliases.iter().filter(|(key, _)| key.contains(&query)).map(|(_, alias)| alias).collect();
+        found.sort_by_key(|a| a.name.to_lowercase() != query);
+        found
+    }
+    pub fn resolve_alias(&self, name: &str, host: Host, routes: &[Route]) -> Result<&Entry, String> {
+        let alias = self.aliases.get(&name.trim().to_lowercase()).ok_or("Unknown action.")?;
+        let entry = self
+            .report()
+            .and_then(|r| r.entries.iter().find(|e| e.path == alias.path))
+            .ok_or("Package missing. Restore the original file and refresh, or remove this action.")?;
+        let s = &entry.descriptor.status;
+        if s.digest != alias.digest || s.id != alias.id || s.version != alias.version {
+            return Err("Package changed. Remove this action and select the new package to save it again.".into());
+        }
+        entry.panel_eligibility(host, routes)?;
+        Ok(entry)
     }
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
@@ -303,6 +451,111 @@ impl Library {
 mod tests {
     use super::*;
     use crate::{card::Card, reference::Reference};
+
+    fn cards() -> Scan {
+        Scan::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cards"), || false).unwrap()
+    }
+
+    #[test]
+    fn actions_search_exact_or_unique_and_open_off_after_refresh() {
+        let mut library = Library { report: Some(cards()), cursor: Some(1), ..Library::default() };
+        let host = Host::EffectCraft;
+        let routes = &[Route::Card];
+        let selected = library.report().unwrap().entries[1].clone();
+        assert!(library.save_alias("   ", host, routes).is_err());
+        assert!(library.save_alias(&"a".repeat(49), host, routes).is_err());
+        assert!(library.save_alias("Title", host, &[Route::Layer]).is_err());
+        library.save_alias(" Title ", host, routes).unwrap();
+        library.cursor = Some(0);
+        assert!(library.save_alias("TITLE", host, routes).is_err());
+        library.save_alias("Title alternate", host, routes).unwrap();
+        library.alias_query = "tit".into();
+        assert!(library.keyboard_alias().is_none());
+        library.alias_query = "Alter".into();
+        assert_eq!(library.keyboard_alias().unwrap().name, "Title alternate");
+        library.alias_query = "TITLE".into();
+        library.report = Some(cards());
+        let name = &library.keyboard_alias().unwrap().name;
+        let entry = library.resolve_alias(name, host, routes).unwrap();
+        assert_eq!(entry.path, selected.path);
+        assert!(library.resolve_alias(name, host, &[Route::Layer]).is_err());
+        let mut review = Review::default();
+        entry.open(&mut review).unwrap();
+        let grant = review.enable_card(&review.card_offer().unwrap(), 1).unwrap();
+        assert!(!entry.open(&mut review).unwrap().enabled);
+        assert!(grant.cancellation().is_cancelled());
+        library.clear();
+        assert!(!library.has_aliases());
+    }
+
+    #[test]
+    fn actions_never_follow_a_copy_or_substitution() {
+        let mut library = Library { report: Some(cards()), cursor: Some(0), ..Library::default() };
+        let host = Host::Studio;
+        library.save_alias("Score", host, &[]).unwrap();
+        let entries = &mut library.report.as_mut().unwrap().catalog.entries;
+        let mut copy = entries[0].clone();
+        copy.path = "copy.craftplugin".into();
+        entries.push(copy);
+        let original = entries.remove(0);
+        assert!(library.resolve_alias("score", host, &[]).is_err());
+        let entries = &mut library.report.as_mut().unwrap().catalog.entries;
+        entries[0].path = original.path.clone();
+        entries[0].descriptor = original.descriptor.clone();
+        entries[0].descriptor.status.digest.push('0');
+        assert!(library.resolve_alias("score", host, &[]).is_err());
+        let entry = &mut library.report.as_mut().unwrap().catalog.entries[0];
+        *entry = original;
+        entry.conflict = true;
+        assert!(library.resolve_alias("score", host, &[]).is_err());
+        library.remove_alias("score");
+        assert!(library.save_alias("Score", host, &[]).is_err());
+        library.report = Some(cards());
+        library.save_alias("Score", host, &[]).unwrap();
+        assert!(library.resolve_alias("score", host, &[]).is_ok());
+    }
+
+    #[test]
+    fn illustrations_are_bounded_and_follow_the_scanned_card() {
+        let library = Library { report: Some(cards()), ..Library::default() };
+        for (i, entry) in library.report().unwrap().entries.iter().enumerate() {
+            let mut review = Review::default();
+            assert!(!entry.open(&mut review).unwrap().enabled);
+            let card = review.card_offer().unwrap().card;
+            let Some(Illustration::Card { headline, badge }) = library.illustration(i) else { panic!("missing card defaults") };
+            assert!(card.headline.default.starts_with(headline.as_str()));
+            assert_eq!(badge.is_some(), card.badge.default);
+        }
+        let mut card = Card::guest();
+        card.headline.default = "x".repeat(120);
+        card.badge.default = false;
+        let mut review = Review::default();
+        review.import(&card.pack().unwrap()).unwrap();
+        let mut sample = Illustration::None;
+        let descriptor = review.describe(&mut sample).unwrap();
+        let Illustration::Card { headline, badge } = sample else { panic!("missing card sample") };
+        assert!(headline.len() < card.headline.default.len());
+        assert!(badge.is_none());
+        assert!(!descriptor.status.enabled);
+    }
+
+    #[test]
+    fn wipe_sample_uses_declared_geometry_without_a_grant() {
+        let tool = crate::tool::Tool {
+            schema: crate::tool::SCHEMA_ID.into(),
+            id: "studio.example.sweep".into(),
+            version: [1, 0, 0],
+            title: "Sweep".into(),
+            command: crate::tool::Command::Wipe(craft_field::frames::Wipe { slant: -0.25, reverse: true, softness: 0.4 }),
+        };
+        let mut review = Review::default();
+        review.import(&tool.pack().unwrap()).unwrap();
+        let mut sample = Illustration::None;
+        let descriptor = review.describe(&mut sample).unwrap();
+        let Illustration::Wipe { slant, reverse, softness } = sample else { panic!("missing edge") };
+        assert!(reverse && slant < 0. && softness > 0.);
+        assert!(!descriptor.status.enabled);
+    }
 
     #[test]
     fn references_expose_only_real_routes_without_author_mode() {

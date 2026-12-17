@@ -1,0 +1,7 @@
+# Saved actions and package previews
+
+Select an eligible package in the local library, give it a name and choose **Save action for this session**. Expand **Saved actions**, type a name and press Enter. Search ignores case. Enter opens an exact name or a single unambiguous match. With several matches, choose a review button or narrow the search. Studio opens inspection only.
+
+Each library holds up to 32 names of 1–48 characters. Refresh keeps them. Forget or closing the library instance clears them. An action records only the name, file path, package ID, version and digest. A missing, changed, conflicting or incompatible package cannot open through the action. Restore the exact file and refresh, or remove the action and save a new one on the selected replacement. Opening still goes through the host’s ordinary file check and starts Off. No access or previous settings carry over.
+
+The selected package can show a sample card with up to 64 headline characters and badge state, a wipe edge diagram, or up to six color swatches and three control positions. Bar percentages show positions within declared ranges. These are static illustrations of metadata. Browsing reads no document, runs no plugin and never renders a frame.

@@ -64,6 +64,120 @@ impl Library {
 #[macro_export]
 macro_rules! library_panel {
     ($ui:expr, $library:expr, $host:expr, $routes:expr $(,)?) => {{
+        fn show_defaults(ui: &mut egui::Ui, illustration: &$crate::library::Illustration) {
+            use $crate::library::Illustration;
+            match illustration {
+                Illustration::Card { headline, badge } => {
+                    ui.small("Card defaults · sample layout");
+                    ui.group(|ui| {
+                        ui.add(egui::Label::new(egui::RichText::new(headline.as_str()).strong()).truncate()).on_hover_text(headline.as_str());
+                        if let Some(label) = badge {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.strong("◆");
+                                ui.label(format!("{label} · shown"));
+                            });
+                        } else {
+                            ui.small("Badge hidden");
+                        }
+                    });
+                }
+                Illustration::Defaults { colors, levels } => {
+                    ui.small("Declared defaults · sample");
+                    if !colors.is_empty() {
+                        ui.horizontal_wrapped(|ui| {
+                            for &[r, g, b] in colors {
+                                let (rect, _) = ui.allocate_exact_size(egui::vec2(20., 16.), egui::Sense::hover());
+                                ui.painter().rect_filled(rect, 2., egui::Color32::from_rgb(r, g, b));
+                                ui.small(format!("#{r:02X}{g:02X}{b:02X}"));
+                            }
+                        });
+                    }
+                    for (label, level) in levels {
+                        ui.horizontal_wrapped(|ui| {
+                            let (rect, _) = ui.allocate_exact_size(egui::vec2(80., 8.), egui::Sense::hover());
+                            ui.painter().rect_filled(rect, 2., ui.visuals().extreme_bg_color);
+                            let fill = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * *level, rect.height()));
+                            ui.painter().rect_filled(fill, 2., ui.visuals().selection.bg_fill);
+                            ui.small(format!("{label} · {:.0}% of range", *level * 100.));
+                        });
+                    }
+                }
+                Illustration::Wipe { slant, reverse, softness } => {
+                    let direction = if *reverse { "←" } else { "→" };
+                    ui.small(format!("Wipe edge {direction} · slant {slant:.2} · softness {softness:.3}"));
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(96., 48.), egui::Sense::hover());
+                    ui.painter().rect_filled(rect, 2., ui.visuals().extreme_bg_color);
+                    let offset = rect.width() * 0.5 * *slant;
+                    let x = if *reverse { -offset } else { offset };
+                    ui.painter().line_segment(
+                        [rect.center_top() - egui::vec2(x, 0.), rect.center_bottom() + egui::vec2(x, 0.)],
+                        egui::Stroke::new(2., ui.visuals().text_color()),
+                    );
+                }
+                Illustration::None => {
+                    ui.small("No visual defaults available.");
+                }
+            }
+        }
+        fn saved_actions(
+            ui: &mut egui::Ui,
+            library: &mut $crate::library::Library,
+            host: $crate::library::Host,
+            routes: &[$crate::library::Route],
+        ) -> Option<$crate::library::Action> {
+            use $crate::library::{Action, Host};
+            let label = ui.label("Find a saved action");
+            let search = ui.make_persistent_id("alias-search");
+            let enter = ui.is_enabled()
+                && ui.ctx().memory(|m| m.has_focus(search))
+                && ui.ctx().input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+            ui.add(egui::TextEdit::singleline(&mut library.alias_query).id(search).char_limit(48).hint_text("Enter opens an exact or unique match"))
+                .labelled_by(label.id);
+            let keyboard = if enter { library.keyboard_alias() } else { None };
+            let found = library.matching_aliases();
+            if found.is_empty() {
+                ui.small("No matching actions. Clear the action search to see all.");
+            }
+            let mut remove = None;
+            let mut action = None;
+            for alias in &found {
+                let selected = keyboard.is_some_and(|a| a.name == alias.name);
+                let result = library.resolve_alias(&alias.name, host, routes);
+                ui.push_id(&alias.name, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        let verb = if host == Host::Studio { "Inspect" } else { "Review" };
+                        let open = ui.add_enabled(result.is_ok(), egui::Button::new(format!("{verb} · {}", alias.name))).clicked();
+                        if open || selected {
+                            action = result.as_ref().ok().map(|entry| Action::Review((*entry).clone()));
+                        }
+                        if ui.button(format!("Remove {}", alias.name)).clicked() {
+                            remove = Some(alias.name.clone());
+                        }
+                    });
+                    let [major, minor, patch] = alias.version;
+                    ui.add(
+                        egui::Label::new(format!(
+                            "{} · {major}.{minor}.{patch} · {}",
+                            alias.id,
+                            alias.path.file_name().unwrap_or_default().to_string_lossy()
+                        ))
+                        .truncate(),
+                    )
+                    .on_hover_text(format!("{}\n{}", alias.path.display(), alias.digest));
+                    if let Err(reason) = result {
+                        ui.colored_label(ui.visuals().error_fg_color, reason);
+                    }
+                });
+            }
+            if let Some(name) = remove {
+                library.remove_alias(&name);
+                library.alias_message = None;
+                library.alias_query.clear();
+                ui.ctx().request_repaint();
+                return None;
+            }
+            action
+        }
         fn browse(
             ui: &mut egui::Ui,
             library: &mut $crate::library::Library,
@@ -109,6 +223,12 @@ macro_rules! library_panel {
             if let Some(reason) = library.error() {
                 ui.colored_label(ui.visuals().error_fg_color, reason);
                 return None;
+            }
+            if library.has_aliases() {
+                let action = ui.collapsing("Saved actions · this session", |ui| saved_actions(ui, library, host, routes)).body_returned.flatten();
+                if action.is_some() {
+                    return action;
+                }
             }
             let Some(report) = library.report() else {
                 ui.weak("Browse local .craftplugin files. Packages stay Off until you approve them.");
@@ -214,6 +334,9 @@ macro_rules! library_panel {
                 d.status.digest
             ));
             ui.label(format!("{} — {}", d.operation, d.detail));
+            if let Some(preview) = library.illustration(index) {
+                show_defaults(ui, preview);
+            }
             ui.label(format!("Permission requested — {}", d.permission));
             for target in &d.targets {
                 if host == Host::Studio || target.host == host {
@@ -240,7 +363,33 @@ macro_rules! library_panel {
                 .inner;
             let action = (eligible.is_ok() && (quick_open || open || enter)).then(|| Action::Review(entry.clone()));
             let digest = toggle.then(|| d.status.digest.clone());
+            let name_id = ui.make_persistent_id(("action-name", &entry.path, &d.status.digest));
+            if library.cursor != Some(index) {
+                library.alias_name.clear();
+                library.alias_message = None;
+            }
             library.cursor = Some(index);
+            if eligible.is_ok() {
+                let label = ui.label("Name an action for this package");
+                if ui.add(egui::TextEdit::singleline(&mut library.alias_name).id(name_id).char_limit(48)).labelled_by(label.id).changed() {
+                    library.alias_message = None;
+                }
+                if ui.button("Save action for this session").clicked() {
+                    let name = library.alias_name.trim().to_owned();
+                    library.alias_message = Some(match library.save_alias(&name, host, routes) {
+                        Ok(()) => {
+                            library.alias_name.clear();
+                            library.alias_query.clear();
+                            format!("Saved {name}. Open Saved actions above to find it.")
+                        }
+                        Err(reason) => reason,
+                    });
+                    ui.ctx().request_repaint();
+                }
+                if let Some(message) = &library.alias_message {
+                    ui.label(message.as_str());
+                }
+            }
             if let Some(digest) = digest {
                 if favorite {
                     library.favorites.insert(digest);
