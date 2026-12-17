@@ -275,6 +275,26 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn output_directory_replacement_requires_another_picker_decision() {
+        use crate::output::Destination;
+        let folder = Folder::new();
+        let parent = folder.0.join("chosen");
+        let moved = folder.0.join("moved");
+        fs::create_dir(&parent).unwrap();
+        let file = parent.join("strokes");
+        let chosen = Destination::capture(&file).unwrap();
+        let staged = chosen.stage(b"strokes", || Ok(())).unwrap();
+        fs::rename(&parent, &moved).unwrap();
+        fs::create_dir(&parent).unwrap();
+        assert!(chosen.stage(b"changed", || Ok(())).is_err());
+        assert!(staged.publish().is_err());
+        assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
+        Destination::capture(&file).unwrap().stage(b"confirmed", || Ok(())).unwrap().publish().unwrap();
+        assert_eq!(fs::read(file).unwrap(), b"confirmed");
+    }
+
     #[test]
     fn retiring_a_source_between_preview_and_adoption_revokes_sibling_grants() {
         let folder = Folder::new();
